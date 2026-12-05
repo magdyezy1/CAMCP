@@ -2,6 +2,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, familyStateErrors, readOf, type StateFlaggedRefusal} from './family-kit.js';
 import {googleJson, assertGoogleAdsScope} from './google-contracts.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {checkHashes} from './verification-core.js';
 import {changedComparableFields} from './review-state-core.js';
 import {googleAdsReviewVolatile} from './google-review-volatile.js';
@@ -49,23 +50,39 @@ const targets = (p: CompiledRequest): string[] =>
   googleJson(p.body).operations.map((op: JsonObject) => resource(p, op.resourceName));
 export function assertGoogleDismissal(p: CompiledRequest): void {
   const body = googleJson(p.body);
-  if (!object(body)) fail('Provide native dismissal operations.');
-  only(body, ['operations', 'partialFailure']);
-  if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    fail('Use the exact customer route without query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the body and the operation list are guards, and the duplicate
+  // rule reads the names of operations that held.
+  const set = violationSet('INVALID_RECOMMENDATION_DISMISSAL');
+  if (!set.rule('body', () => !object(body) && fail('Provide native dismissal operations.'))) return set.done();
+  set.rule('body', () => only(body, ['operations', 'partialFailure']));
+  set.rule('path', () => {
+    if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      fail('Use the exact customer route without query or header overrides.');
+  });
   if (
-    !Array.isArray(body.operations) ||
-    !body.operations.length ||
-    body.operations.length > 100 ||
-    (body.partialFailure !== undefined && body.partialFailure !== false)
+    !set.rule('operations', () => {
+      if (
+        !Array.isArray(body.operations) ||
+        !body.operations.length ||
+        body.operations.length > 100 ||
+        (body.partialFailure !== undefined && body.partialFailure !== false)
+      )
+        fail('Dismiss 1–100 recommendations atomically, with partialFailure omitted or false.');
+    })
   )
-    fail('Dismiss 1–100 recommendations atomically, with partialFailure omitted or false.');
-  for (const op of body.operations) {
-    if (!object(op)) fail('Each operation identifies one recommendation.');
-    only(op, ['resourceName']);
-    resource(p, op.resourceName);
-  }
-  if (new Set(targets(p)).size !== body.operations.length) fail('Each recommendation must occur only once.');
+    return set.done();
+  const names: string[] = [];
+  (body.operations as unknown[]).forEach((op, i) => {
+    const at = 'operations[' + i + ']';
+    if (!set.rule(at, () => !object(op) && fail('Each operation identifies one recommendation.'))) return;
+    const o = op as JsonObject;
+    set.rule(at, () => only(o, ['resourceName']));
+    if (set.rule(at + '.resourceName', () => void resource(p, o.resourceName))) names.push(String(o.resourceName));
+  });
+  set.rule('operations', () => {
+    if (new Set(names).size !== names.length) fail('Each recommendation must occur only once.');
+  });
+  set.done();
 }
 function read(p: CompiledRequest, kind: 'customer' | 'recommendation'): CompiledRequest {
   const query =

@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Removal of automatically created assets, Google Ads API v23 (pinned Discovery document:
@@ -67,52 +68,83 @@ export function assertGoogleAutoAssets(p: CompiledRequest): void {
     asset = new RegExp('^customers/' + id + '/assets/[1-9][0-9]*$');
   if (p.path.split('/')[3] !== id && !p.path.startsWith(googleAdsCustomers + id + ':'))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('These reviews take no query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the request object is the guard, the list size stops the walk
+  // of its entries, and the duplicate rule reads the entries once every one of them held.
+  const set = violationSet('INVALID_GOOGLE_AUTO_ASSET_REMOVAL');
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('These reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
-  if (!object(b)) invalid('Send the native request object.');
+  if (!set.rule('body', () => !object(b) && invalid('Send the native request object.'))) return set.done();
+  let entries = false;
+  const before = () => set.found.length;
   if (kind === 'ad') {
-    if (!new RegExp('^customers/' + id + '/adGroupAds/[1-9][0-9]*~[1-9][0-9]*$').test(adOf(p)))
-      invalid('The path names customers/{customer}/adGroupAds/{ad group}~{ad} of the selected customer.');
-    if (
-      Object.keys(b).some(k => k !== 'assetsWithFieldType') ||
-      !Array.isArray(b.assetsWithFieldType) ||
-      !b.assetsWithFieldType.length ||
-      b.assetsWithFieldType.length > maxLinks
-    )
-      invalid('Send assetsWithFieldType with 1–' + maxLinks + ' {asset, assetFieldType} entries.');
-    b.assetsWithFieldType.forEach((a: unknown, i: number) => {
-      if (
-        !object(a) ||
-        Object.keys(a).some(k => !['asset', 'assetFieldType'].includes(k)) ||
-        typeof a.asset !== 'string' ||
-        !asset.test(a.asset) ||
-        !fieldTypes(a.assetFieldType)
-      )
-        invalid('assetsWithFieldType[' + i + '] is {asset: customers/{customer}/assets/{asset}, assetFieldType}.');
+    set.rule('path', () => {
+      if (!new RegExp('^customers/' + id + '/adGroupAds/[1-9][0-9]*~[1-9][0-9]*$').test(adOf(p)))
+        invalid('The path names customers/{customer}/adGroupAds/{ad group}~{ad} of the selected customer.');
     });
+    const start = before();
+    entries = set.rule('assetsWithFieldType', () => {
+      if (
+        Object.keys(b).some(k => k !== 'assetsWithFieldType') ||
+        !Array.isArray(b.assetsWithFieldType) ||
+        !b.assetsWithFieldType.length ||
+        b.assetsWithFieldType.length > maxLinks
+      )
+        invalid('Send assetsWithFieldType with 1–' + maxLinks + ' {asset, assetFieldType} entries.');
+    });
+    if (entries)
+      b.assetsWithFieldType.forEach((a: unknown, i: number) => {
+        set.rule('assetsWithFieldType[' + i + ']', () => {
+          if (
+            !object(a) ||
+            Object.keys(a).some(k => !['asset', 'assetFieldType'].includes(k)) ||
+            typeof a.asset !== 'string' ||
+            !asset.test(a.asset) ||
+            !fieldTypes(a.assetFieldType)
+          )
+            invalid('assetsWithFieldType[' + i + '] is {asset: customers/{customer}/assets/{asset}, assetFieldType}.');
+        });
+      });
+    entries = entries && before() === start;
   } else {
-    if (Object.keys(b).some(k => !['operations', 'partialFailure'].includes(k)))
-      invalid('Send {operations, partialFailure: false}.');
-    if (b.partialFailure !== false)
-      invalid('partialFailure is required and must be false: every removal happens, or none.');
-    if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxLinks)
-      invalid('Send 1–' + maxLinks + ' operations.');
-    b.operations.forEach((o: unknown, i: number) => {
-      if (
-        !object(o) ||
-        Object.keys(o).some(k => !['campaign', 'asset', 'fieldType'].includes(k)) ||
-        typeof o.campaign !== 'string' ||
-        !new RegExp('^customers/' + id + '/campaigns/[1-9][0-9]*$').test(o.campaign) ||
-        typeof o.asset !== 'string' ||
-        !asset.test(o.asset) ||
-        !fieldTypes(o.fieldType)
-      )
-        invalid('operations[' + i + '] is {campaign, asset, fieldType} of the selected customer.');
+    set.rule('body', () => {
+      if (Object.keys(b).some(k => !['operations', 'partialFailure'].includes(k)))
+        invalid('Send {operations, partialFailure: false}.');
     });
+    set.rule('partialFailure', () => {
+      if (b.partialFailure !== false)
+        invalid('partialFailure is required and must be false: every removal happens, or none.');
+    });
+    entries = set.rule('operations', () => {
+      if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxLinks)
+        invalid('Send 1–' + maxLinks + ' operations.');
+    });
+    const start = before();
+    if (entries)
+      b.operations.forEach((o: unknown, i: number) => {
+        set.rule('operations[' + i + ']', () => {
+          if (
+            !object(o) ||
+            Object.keys(o).some(k => !['campaign', 'asset', 'fieldType'].includes(k)) ||
+            typeof o.campaign !== 'string' ||
+            !new RegExp('^customers/' + id + '/campaigns/[1-9][0-9]*$').test(o.campaign) ||
+            typeof o.asset !== 'string' ||
+            !asset.test(o.asset) ||
+            !fieldTypes(o.fieldType)
+          )
+            invalid('operations[' + i + '] is {campaign, asset, fieldType} of the selected customer.');
+        });
+      });
+    entries = entries && before() === start;
   }
-  const all = links(p);
-  if (new Set(all.map(key)).size !== all.length) invalid('Each asset and field type appears once per owner.');
+  if (entries)
+    set.rule('request', () => {
+      const all = links(p);
+      if (new Set(all.map(key)).size !== all.length) invalid('Each asset and field type appears once per owner.');
+    });
+  set.done();
 }
 const quote = (v: string[]) => v.map(n => "'" + n + "'").join(', ');
 function read(p: CompiledRequest, query: string): Read {

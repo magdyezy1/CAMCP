@@ -2,6 +2,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Business Profile location hours and contact details, per the pinned Business Information API v1 Discovery document
@@ -83,51 +84,65 @@ function date(v: unknown, label: string): number {
     invalid(label + ' is a real calendar date.');
   return t / 86400000;
 }
-function regularHours(v: unknown): void {
-  if (
-    !obj(v) ||
-    Object.keys(v).join() !== 'periods' ||
-    !Array.isArray(v.periods) ||
-    !v.periods.length ||
-    v.periods.length > maxPeriods
-  )
-    invalid('regularHours is {periods: [...]} with 1–' + maxPeriods + ' periods.');
-  (v.periods as unknown[]).forEach((p, i) => {
+/** One rule of the request's set (r25-violations-waves-3a): judges it, records a refusal and goes on; true when it held. */
+type Rule = (field: string, check: () => void) => boolean;
+// A period is one rule: its own first problem is its violation, and a period that was refused never reads another's value.
+function regularHours(v: unknown, rule: Rule): void {
+  const shaped = rule('regularHours', () => {
+    if (
+      !obj(v) ||
+      Object.keys(v).join() !== 'periods' ||
+      !Array.isArray(v.periods) ||
+      !v.periods.length ||
+      v.periods.length > maxPeriods
+    )
+      invalid('regularHours is {periods: [...]} with 1–' + maxPeriods + ' periods.');
+  });
+  if (!shaped) return;
+  ((v as JsonObject).periods as unknown[]).forEach((p, i) => {
     const at = 'regularHours.periods[' + i + ']';
-    if (!obj(p) || Object.keys(p).some(k => !['openDay', 'openTime', 'closeDay', 'closeTime'].includes(k)))
-      invalid(at + ' has openDay, openTime, closeDay and closeTime.');
-    if (!days.includes(String(p.openDay)) || !days.includes(String(p.closeDay)))
-      invalid(at + ' names days MONDAY to SUNDAY.');
-    const open = days.indexOf(String(p.openDay)) * 1440 + minutes(p.openTime, at + '.openTime'),
-      close = days.indexOf(String(p.closeDay)) * 1440 + minutes(p.closeTime, at + '.closeTime');
-    if ((close - open + 7 * 1440) % (7 * 1440) === 0) invalid(at + ' closes after it opens.');
+    rule(at, () => {
+      if (!obj(p) || Object.keys(p).some(k => !['openDay', 'openTime', 'closeDay', 'closeTime'].includes(k)))
+        invalid(at + ' has openDay, openTime, closeDay and closeTime.');
+      if (!days.includes(String(p.openDay)) || !days.includes(String(p.closeDay)))
+        invalid(at + ' names days MONDAY to SUNDAY.');
+      const open = days.indexOf(String(p.openDay)) * 1440 + minutes(p.openTime, at + '.openTime'),
+        close = days.indexOf(String(p.closeDay)) * 1440 + minutes(p.closeTime, at + '.closeTime');
+      if ((close - open + 7 * 1440) % (7 * 1440) === 0) invalid(at + ' closes after it opens.');
+    });
   });
 }
-function specialHours(v: unknown): void {
-  if (
-    !obj(v) ||
-    Object.keys(v).join() !== 'specialHourPeriods' ||
-    !Array.isArray(v.specialHourPeriods) ||
-    v.specialHourPeriods.length > maxSpecial
-  )
-    invalid('specialHours is {specialHourPeriods: [...]} with at most ' + maxSpecial + ' periods.');
-  (v.specialHourPeriods as unknown[]).forEach((p, i) => {
+function specialHours(v: unknown, rule: Rule): void {
+  const shaped = rule('specialHours', () => {
+    if (
+      !obj(v) ||
+      Object.keys(v).join() !== 'specialHourPeriods' ||
+      !Array.isArray(v.specialHourPeriods) ||
+      v.specialHourPeriods.length > maxSpecial
+    )
+      invalid('specialHours is {specialHourPeriods: [...]} with at most ' + maxSpecial + ' periods.');
+  });
+  if (!shaped) return;
+  ((v as JsonObject).specialHourPeriods as unknown[]).forEach((p, i) => {
     const at = 'specialHours.specialHourPeriods[' + i + ']';
-    if (!obj(p) || Object.keys(p).some(k => !['startDate', 'endDate', 'openTime', 'closeTime', 'closed'].includes(k)))
-      invalid(at + ' has startDate, endDate, openTime, closeTime and closed.');
-    const start = date(p.startDate, at + '.startDate'),
-      end = p.endDate === undefined ? start : date(p.endDate, at + '.endDate');
-    if (p.closed !== undefined && typeof p.closed !== 'boolean') invalid(at + '.closed is true or false.');
-    if (p.closed === true) {
-      if (p.openTime !== undefined || p.closeTime !== undefined || p.endDate !== undefined)
-        invalid(at + ' is closed all day: only startDate applies.');
-      return;
-    }
-    if (p.openTime === undefined || p.closeTime === undefined)
-      invalid(at + ' needs openTime and closeTime unless it is closed.');
-    if (end < start || end - start > 1) invalid(at + ' ends on its start date or the next day.');
-    const span = (end - start) * 1440 + minutes(p.closeTime, at + '.closeTime') - minutes(p.openTime, at + '.openTime');
-    if (span <= 0 || span >= 1440) invalid(at + ' spans less than 24 hours and closes after it opens.');
+    rule(at, () => {
+      if (!obj(p) || Object.keys(p).some(k => !['startDate', 'endDate', 'openTime', 'closeTime', 'closed'].includes(k)))
+        invalid(at + ' has startDate, endDate, openTime, closeTime and closed.');
+      const start = date(p.startDate, at + '.startDate'),
+        end = p.endDate === undefined ? start : date(p.endDate, at + '.endDate');
+      if (p.closed !== undefined && typeof p.closed !== 'boolean') invalid(at + '.closed is true or false.');
+      if (p.closed === true) {
+        if (p.openTime !== undefined || p.closeTime !== undefined || p.endDate !== undefined)
+          invalid(at + ' is closed all day: only startDate applies.');
+        return;
+      }
+      if (p.openTime === undefined || p.closeTime === undefined)
+        invalid(at + ' needs openTime and closeTime unless it is closed.');
+      if (end < start || end - start > 1) invalid(at + ' ends on its start date or the next day.');
+      const span =
+        (end - start) * 1440 + minutes(p.closeTime, at + '.closeTime') - minutes(p.openTime, at + '.openTime');
+      if (span <= 0 || span >= 1440) invalid(at + ' spans less than 24 hours and closes after it opens.');
+    });
   });
 }
 const phone = (v: unknown) => typeof v === 'string' && /^\+?[0-9][0-9 ()./-]{3,30}[0-9]$/.test(v);
@@ -140,76 +155,99 @@ export function assertBusinessLocationEdit(p: CompiledRequest): void {
       {},
       403,
     );
-  if (Object.keys(p.headers ?? {}).length) invalid('Location edits take no header overrides.');
-  if (Object.keys(p.query).some(k => k !== 'updateMask') || typeof p.query.updateMask !== 'string')
-    invalid('A location edit takes only updateMask in the query; validateOnly and other options stay out.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The body is the guard of the rules that read it; the mask rule
+  // judges only a string mask, and the body-against-mask rule only a held mask.
+  const set = violationSet('INVALID_BUSINESS_LOCATION_EDIT');
+  set.rule('headers', () => {
+    if (Object.keys(p.headers ?? {}).length) invalid('Location edits take no header overrides.');
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).some(k => k !== 'updateMask') || typeof p.query.updateMask !== 'string')
+      invalid('A location edit takes only updateMask in the query; validateOnly and other options stay out.');
+  });
   const mask = maskOf(p);
-  if (!mask.length || mask.some(f => !editable.includes(f)) || new Set(mask).size !== mask.length)
-    invalid(
-      'updateMask lists ' +
-        editable.join(', ') +
-        '; the title, address, categories, open status, profile, store code and service data stay out.',
-    );
-  const b = p.body;
-  if (!obj(b)) invalid('Provide the Location body.');
-  const fields = Object.keys(b).filter(k => k !== 'name');
-  if (b.name !== undefined && b.name !== locationOf(p)) invalid('name, when sent, is the location in the path.');
-  if (fields.some(k => !mask.includes(k)) || mask.some(k => !Object.hasOwn(b, k)))
-    invalid('The body carries exactly the fields named in updateMask.');
-  if (b.regularHours !== undefined) regularHours(b.regularHours);
-  if (b.specialHours !== undefined) specialHours(b.specialHours);
-  if (b.phoneNumbers !== undefined) {
-    const n = b.phoneNumbers;
-    if (
-      !obj(n) ||
-      Object.keys(n).sort().join() !== 'additionalPhones,primaryPhone' ||
-      !phone(n.primaryPhone) ||
-      !Array.isArray(n.additionalPhones) ||
-      n.additionalPhones.length > 2 ||
-      n.additionalPhones.some(x => !phone(x))
-    )
-      invalid(
-        'phoneNumbers sets both primaryPhone and additionalPhones (at most two, [] for none), as Business Profile requires.',
-      );
-  }
-  if (b.websiteUri !== undefined) {
-    let u: URL;
-    try {
-      u = new URL(String(b.websiteUri));
-    } catch {
-      return invalid('websiteUri is a complete http(s) URL.');
-    }
-    if (
-      typeof b.websiteUri !== 'string' ||
-      !['https:', 'http:'].includes(u.protocol) ||
-      u.username ||
-      u.password ||
-      b.websiteUri.length > 2048
-    )
-      invalid('websiteUri is an http(s) URL without embedded credentials.');
-  }
-  if (
-    b.labels !== undefined &&
-    (!Array.isArray(b.labels) ||
-      b.labels.length > maxLabels ||
-      b.labels.some(
-        l =>
-          typeof l !== 'string' ||
-          !l.trim() ||
-          l !== l.trim() ||
-          [...l].length > 255 ||
-          /[\u0000-\u001f\u007f]/.test(l),
-      ) ||
-      new Set(b.labels).size !== b.labels.length)
-  )
-    invalid('labels lists at most ' + maxLabels + ' distinct labels of 1–255 characters.');
-  if (
-    b.adWordsLocationExtensions !== undefined &&
-    (!obj(b.adWordsLocationExtensions) ||
-      Object.keys(b.adWordsLocationExtensions).join() !== 'adPhone' ||
-      !phone(b.adWordsLocationExtensions.adPhone))
-  )
-    invalid('adWordsLocationExtensions is {adPhone} with a phone number.');
+  const masked =
+    typeof p.query.updateMask === 'string' &&
+    set.rule('updateMask', () => {
+      if (!mask.length || mask.some(f => !editable.includes(f)) || new Set(mask).size !== mask.length)
+        invalid(
+          'updateMask lists ' +
+            editable.join(', ') +
+            '; the title, address, categories, open status, profile, store code and service data stay out.',
+        );
+    });
+  const shaped = set.rule('body', () => {
+    if (!obj(p.body)) invalid('Provide the Location body.');
+  });
+  if (!shaped) return set.done();
+  const b = p.body as JsonObject;
+  set.rule('name', () => {
+    if (b.name !== undefined && b.name !== locationOf(p)) invalid('name, when sent, is the location in the path.');
+  });
+  if (masked)
+    set.rule('body', () => {
+      const fields = Object.keys(b).filter(k => k !== 'name');
+      if (fields.some(k => !mask.includes(k)) || mask.some(k => !Object.hasOwn(b, k)))
+        invalid('The body carries exactly the fields named in updateMask.');
+    });
+  if (b.regularHours !== undefined) regularHours(b.regularHours, set.rule);
+  if (b.specialHours !== undefined) specialHours(b.specialHours, set.rule);
+  if (b.phoneNumbers !== undefined)
+    set.rule('phoneNumbers', () => {
+      const n = b.phoneNumbers;
+      if (
+        !obj(n) ||
+        Object.keys(n).sort().join() !== 'additionalPhones,primaryPhone' ||
+        !phone(n.primaryPhone) ||
+        !Array.isArray(n.additionalPhones) ||
+        n.additionalPhones.length > 2 ||
+        n.additionalPhones.some(x => !phone(x))
+      )
+        invalid(
+          'phoneNumbers sets both primaryPhone and additionalPhones (at most two, [] for none), as Business Profile requires.',
+        );
+    });
+  if (b.websiteUri !== undefined)
+    set.rule('websiteUri', () => {
+      let u: URL;
+      try {
+        u = new URL(String(b.websiteUri));
+      } catch {
+        return invalid('websiteUri is a complete http(s) URL.');
+      }
+      if (
+        typeof b.websiteUri !== 'string' ||
+        !['https:', 'http:'].includes(u.protocol) ||
+        u.username ||
+        u.password ||
+        b.websiteUri.length > 2048
+      )
+        invalid('websiteUri is an http(s) URL without embedded credentials.');
+    });
+  if (b.labels !== undefined)
+    set.rule('labels', () => {
+      if (
+        !Array.isArray(b.labels) ||
+        b.labels.length > maxLabels ||
+        b.labels.some(
+          l =>
+            typeof l !== 'string' ||
+            !l.trim() ||
+            l !== l.trim() ||
+            [...l].length > 255 ||
+            /[\u0000-\u001f\u007f]/.test(l),
+        ) ||
+        new Set(b.labels).size !== b.labels.length
+      )
+        invalid('labels lists at most ' + maxLabels + ' distinct labels of 1–255 characters.');
+    });
+  if (b.adWordsLocationExtensions !== undefined)
+    set.rule('adWordsLocationExtensions', () => {
+      const x = b.adWordsLocationExtensions;
+      if (!obj(x) || Object.keys(x).join() !== 'adPhone' || !phone(x.adPhone))
+        invalid('adWordsLocationExtensions is {adPhone} with a phone number.');
+    });
+  set.done();
 }
 export function assertBusinessLocationEditScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))

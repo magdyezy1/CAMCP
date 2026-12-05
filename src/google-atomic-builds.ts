@@ -47,6 +47,7 @@ import {isValidateOnlyKey, validateOnlySentence, type TreeNode} from './google-t
 import {googleStateReads} from './google-state-reads.js';
 import {normalizeAccount} from './account-id.js';
 import {googleAdsCustomers} from './google-version.js';
+import {violationSet} from './violation-set.js';
 import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
 import {
   groupEditExpected,
@@ -225,25 +226,37 @@ interface Op {
 function envelope(plan: CompiledRequest): {account: string; body: JsonObject} {
   const account = /\/customers\/(\d+)\//.exec(plan.path)![1]!,
     body = snakeKeys(plan.body) as JsonObject;
-  if (!object(body)) invalid('Send the build as {mutate_operations: [...]}.', 'payload');
-  const unknown = Object.keys(body).filter(k => !['mutate_operations', 'partial_failure'].includes(k));
-  // validate_only has a sentence of its own, which names what validates a review (r25-fr-listings, the owner's friction report A3).
-  const validating = unknown.find(isValidateOnlyKey);
-  if (validating)
-    invalid(validateOnlySentence, validating, {
-      allowed: ['mutate_operations', 'partial_failure'],
-      instead: 'provider_check',
+  // r25-violations-waves-3a: every broken rule of the envelope at once, in the old order; the body object is the guard.
+  const set = violationSet('INVALID_GOOGLE_BUILD');
+  if (set.rule('payload', () => !object(body) && invalid('Send the build as {mutate_operations: [...]}.', 'payload'))) {
+    const unknown = Object.keys(body).filter(k => !['mutate_operations', 'partial_failure'].includes(k));
+    // validate_only has a sentence of its own, which names what validates a review (r25-fr-listings, the owner's friction report A3).
+    const validating = unknown.find(isValidateOnlyKey);
+    if (validating)
+      set.rule(validating, () =>
+        invalid(validateOnlySentence, validating, {
+          allowed: ['mutate_operations', 'partial_failure'],
+          instead: 'provider_check',
+        }),
+      );
+    // The sentence above names the validate_only key, so the list below holds the other keys.
+    const others = unknown.filter(k => !isValidateOnlyKey(k));
+    if (others.length)
+      set.rule(others[0]!, () =>
+        invalid(
+          'A build takes mutate_operations and optionally partial_failure: false; ' +
+            others.join(', ') +
+            ' is not accepted.',
+          others[0]!,
+          {allowed: ['mutate_operations', 'partial_failure']},
+        ),
+      );
+    set.rule('partial_failure', () => {
+      if (body.partial_failure !== undefined && body.partial_failure !== false)
+        invalid('A build is all or nothing: partial_failure must be false or omitted.', 'partial_failure');
     });
-  if (unknown.length)
-    invalid(
-      'A build takes mutate_operations and optionally partial_failure: false; ' +
-        unknown.join(', ') +
-        ' is not accepted.',
-      unknown[0]!,
-      {allowed: ['mutate_operations', 'partial_failure']},
-    );
-  if (body.partial_failure !== undefined && body.partial_failure !== false)
-    invalid('A build is all or nothing: partial_failure must be false or omitted.', 'partial_failure');
+  }
+  set.done();
   return {account, body};
 }
 /**

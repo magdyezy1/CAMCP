@@ -9,6 +9,7 @@ import {googleAdsReviewVolatile} from './google-review-volatile.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'google_ads_native_action',
   ranks: Record<string, number> = {EMAIL_ONLY: 0, READ_ONLY: 1, STANDARD: 2, ADMIN: 3};
@@ -93,45 +94,75 @@ export function assertGoogleAccess(p: CompiledRequest): void {
   const kind = googleAccessKind(p);
   if (!kind) return;
   const b = googleJson(p.body);
-  if (!object(b)) fail('Provide one native operation.');
-  only(b, ['operation']);
-  if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    fail('Use the exact customer route without query/header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The body, the operation, the verb and the supported-verb rules
+  // are guards of the rules that read them; the account selection is collected (its sentence is true), as in the customer labels.
+  const set = violationSet('INVALID_GOOGLE_ACCESS');
+  if (!set.rule('body', () => !object(b) && fail('Provide one native operation.'))) return set.done();
+  set.rule('body', () => only(b, ['operation']));
+  set.rule('path', () => {
+    if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      fail('Use the exact customer route without query/header overrides.');
+  });
   const op = b.operation;
-  if (!object(op))
-    fail('These native services take singular operation, not operations, partialFailure or validateOnly.');
-  only(op, ['create', 'update', 'remove', 'updateMask']);
-  const verbs = ['create', 'update', 'remove'].filter(k => Object.hasOwn(op, k));
-  if (verbs.length !== 1) fail('Choose exactly one supported operation.');
-  const verb = verbs[0]!;
   if (
-    (p.action.startsWith('CREATE_') && verb !== 'create') ||
-    (p.action.startsWith('UPDATE_') && verb !== 'update') ||
-    (p.action.startsWith('REMOVE_') && verb !== 'remove')
+    !set.rule(
+      'operation',
+      () =>
+        !object(op) &&
+        fail('These native services take singular operation, not operations, partialFailure or validateOnly.'),
+    )
   )
-    fail('The legacy action must match the native operation.');
+    return set.done();
+  set.rule('operation', () => only(op, ['create', 'update', 'remove', 'updateMask']));
+  const verbs = ['create', 'update', 'remove'].filter(k => Object.hasOwn(op, k));
+  if (!set.rule('operation', () => verbs.length !== 1 && fail('Choose exactly one supported operation.')))
+    return set.done();
+  const verb = verbs[0]!;
+  set.rule('operation', () => {
+    if (
+      (p.action.startsWith('CREATE_') && verb !== 'create') ||
+      (p.action.startsWith('UPDATE_') && verb !== 'update') ||
+      (p.action.startsWith('REMOVE_') && verb !== 'remove')
+    )
+      fail('The legacy action must match the native operation.');
+  });
   if (verb === 'remove') {
-    name(p, op.remove, kind);
-    if (op.updateMask !== undefined) fail('Removal has no updateMask.');
-    return;
+    set.rule('operation.remove', () => void name(p, op.remove, kind));
+    set.rule('operation.updateMask', () => op.updateMask !== undefined && fail('Removal has no updateMask.'));
+    return set.done();
   }
-  if ((kind === 'members' && verb !== 'update') || (kind === 'invitations' && verb !== 'create'))
-    fail('User access supports update/remove; invitations support create/remove.');
+  if (
+    !set.rule('operation', () => {
+      if ((kind === 'members' && verb !== 'update') || (kind === 'invitations' && verb !== 'create'))
+        fail('User access supports update/remove; invitations support create/remove.');
+    })
+  )
+    return set.done();
   const row = op[verb];
-  if (!object(row)) fail('Provide a native user access or invitation object.');
+  if (!set.rule('operation.' + verb, () => !object(row) && fail('Provide a native user access or invitation object.')))
+    return set.done();
   if (verb === 'create') {
-    only(row, ['emailAddress', 'accessRole']);
-    email(row.emailAddress);
-    if (op.updateMask !== undefined) fail('Invitations are immutable and have no updateMask.');
-  } else {
-    only(row, ['resourceName', 'accessRole']);
-    name(p, row.resourceName, kind);
-    if (op.updateMask !== 'accessRole') fail('Update exactly accessRole with its explicit native field mask.');
-  }
-  if (typeof row.accessRole !== 'string' || !Object.hasOwn(ranks, row.accessRole))
-    fail(
-      'Choose ADMIN, STANDARD, READ_ONLY or EMAIL_ONLY; the provider enforces eligibility for the selected principal.',
+    set.rule('operation.create', () => only(row, ['emailAddress', 'accessRole']));
+    set.rule('operation.create.emailAddress', () => void email(row.emailAddress));
+    set.rule(
+      'operation.updateMask',
+      () => op.updateMask !== undefined && fail('Invitations are immutable and have no updateMask.'),
     );
+  } else {
+    set.rule('operation.update', () => only(row, ['resourceName', 'accessRole']));
+    set.rule('operation.update.resourceName', () => void name(p, row.resourceName, kind));
+    set.rule(
+      'operation.updateMask',
+      () => op.updateMask !== 'accessRole' && fail('Update exactly accessRole with its explicit native field mask.'),
+    );
+  }
+  set.rule('operation.' + verb + '.accessRole', () => {
+    if (typeof row.accessRole !== 'string' || !Object.hasOwn(ranks, row.accessRole))
+      fail(
+        'Choose ADMIN, STANDARD, READ_ONLY or EMAIL_ONLY; the provider enforces eligibility for the selected principal.',
+      );
+  });
+  set.done();
 }
 function read(p: CompiledRequest, kind: keyof typeof fields): CompiledRequest {
   const query =

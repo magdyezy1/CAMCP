@@ -4,6 +4,16 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
+
+/** One rule that returns a value: the value when the rule held, undefined when it was recorded as broken. */
+function got<T>(set: ReturnType<typeof violationSet>, field: string, fn: () => T): T | undefined {
+  let out: T | undefined;
+  set.rule(field, () => {
+    out = fn();
+  });
+  return out;
+}
 
 /**
  * Brand guidelines of existing Performance Max campaigns, Google Ads API v23 (pinned Discovery document:
@@ -64,77 +74,136 @@ export function assertGoogleBrandGuidelines(p: CompiledRequest): void {
   if (!googleBrandGuidelinesKind(p)) return;
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Brand guideline reviews take no query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The body and the operation list are guards (a list over its
+  // limit is not walked); an operation that is not an object stops its own rules; the asset rules of brandAssets read lists that held; the
+  // repeat rules read the assets and the campaign that held.
+  const set = violationSet('INVALID_BRAND_GUIDELINES');
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Brand guideline reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
   if (
-    !object(b) ||
-    Object.keys(b).some(k => k !== 'operations') ||
-    !Array.isArray(b.operations) ||
-    !b.operations.length ||
-    b.operations.length > 10
+    !set.rule('operations', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => k !== 'operations') ||
+        !Array.isArray(b.operations) ||
+        !b.operations.length ||
+        b.operations.length > 10
+      )
+        invalid('Send 1–10 enable operations in operations.');
+    })
   )
-    invalid('Send 1–10 enable operations in operations.');
+    return set.done();
   const seen = new Set<string>();
   (b.operations as unknown[]).forEach((op, i) => {
     const at = 'operations[' + i + ']';
-    if (!object(op)) invalid(at + ' is an object.');
-    const extra = Object.keys(op).filter(
-      k =>
-        ![
-          'campaign',
-          'autoPopulateBrandAssets',
-          'brandAssets',
-          'finalUriDomain',
-          'mainColor',
-          'accentColor',
-          'fontFamily',
-        ].includes(k),
-    );
-    if (extra.length) invalid(at + ': unqualified fields ' + extra.join(', ') + '.');
-    const c = rn(p, op.campaign, 'campaigns', at + '.campaign');
-    if (seen.has(c)) invalid('Each campaign appears once.');
-    seen.add(c);
-    if (typeof op.autoPopulateBrandAssets !== 'boolean')
-      invalid(at + '.autoPopulateBrandAssets is true or false; it is required.');
-    if (op.autoPopulateBrandAssets) {
-      if (op.brandAssets !== undefined)
-        invalid(
-          at +
-            ': with autoPopulateBrandAssets true Google chooses the brand assets; omit brandAssets, or set autoPopulateBrandAssets to false.',
-        );
-    } else {
-      const a = op.brandAssets;
-      if (!object(a)) invalid(at + '.brandAssets is required when autoPopulateBrandAssets is false.');
-      const x = Object.keys(a).filter(k => !['businessNameAsset', 'logoAsset', 'landscapeLogoAsset'].includes(k));
-      if (x.length) invalid(at + '.brandAssets: unqualified fields ' + x.join(', ') + '.');
-      rn(p, a.businessNameAsset, 'assets', at + '.brandAssets.businessNameAsset');
-      if (!Array.isArray(a.logoAsset) || !a.logoAsset.length)
-        invalid(at + '.brandAssets.logoAsset lists at least one square logo asset.');
-      if (a.landscapeLogoAsset !== undefined && !Array.isArray(a.landscapeLogoAsset))
-        invalid(at + '.brandAssets.landscapeLogoAsset lists landscape logo assets.');
-      const logos = [...a.logoAsset, ...(a.landscapeLogoAsset ?? [])];
-      logos.forEach((v, j) => rn(p, v, 'assets', at + '.brandAssets logo ' + j));
-      if (logos.length > maxLogos)
-        invalid(
-          at +
-            ': a campaign takes at most ' +
-            maxLogos +
-            ' logos (one square logo and up to four more square or landscape logos).',
-        );
-      if (new Set(logos).size !== logos.length || logos.includes(a.businessNameAsset))
-        invalid(at + ': an asset appears twice.');
+    if (!set.rule(at, () => !object(op) && invalid(at + ' is an object.'))) return;
+    const o = op as JsonObject;
+    set.rule(at, () => {
+      const extra = Object.keys(o).filter(
+        k =>
+          ![
+            'campaign',
+            'autoPopulateBrandAssets',
+            'brandAssets',
+            'finalUriDomain',
+            'mainColor',
+            'accentColor',
+            'fontFamily',
+          ].includes(k),
+      );
+      if (extra.length) invalid(at + ': unqualified fields ' + extra.join(', ') + '.');
+    });
+    const c = got(set, at + '.campaign', () => rn(p, o.campaign, 'campaigns', at + '.campaign'));
+    if (c !== undefined) {
+      set.rule(at + '.campaign', () => {
+        if (seen.has(c)) invalid('Each campaign appears once.');
+      });
+      seen.add(c);
     }
-    if ((op.mainColor === undefined) !== (op.accentColor === undefined))
-      invalid(at + ': mainColor and accentColor are set together.');
+    const auto = set.rule(at + '.autoPopulateBrandAssets', () => {
+      if (typeof o.autoPopulateBrandAssets !== 'boolean')
+        invalid(at + '.autoPopulateBrandAssets is true or false; it is required.');
+    });
+    // The brand assets are judged by the flag, so they wait for it to be a boolean.
+    if (auto && o.autoPopulateBrandAssets) {
+      set.rule(at + '.brandAssets', () => {
+        if (o.brandAssets !== undefined)
+          invalid(
+            at +
+              ': with autoPopulateBrandAssets true Google chooses the brand assets; omit brandAssets, or set autoPopulateBrandAssets to false.',
+          );
+      });
+    } else if (auto) {
+      const a = o.brandAssets;
+      if (
+        set.rule(
+          at + '.brandAssets',
+          () => !object(a) && invalid(at + '.brandAssets is required when autoPopulateBrandAssets is false.'),
+        )
+      ) {
+        const m = a as JsonObject;
+        set.rule(at + '.brandAssets', () => {
+          const x = Object.keys(m).filter(k => !['businessNameAsset', 'logoAsset', 'landscapeLogoAsset'].includes(k));
+          if (x.length) invalid(at + '.brandAssets: unqualified fields ' + x.join(', ') + '.');
+        });
+        const named = got(set, at + '.brandAssets.businessNameAsset', () =>
+          rn(p, m.businessNameAsset, 'assets', at + '.brandAssets.businessNameAsset'),
+        );
+        const square = set.rule(at + '.brandAssets.logoAsset', () => {
+          if (!Array.isArray(m.logoAsset) || !m.logoAsset.length)
+            invalid(at + '.brandAssets.logoAsset lists at least one square logo asset.');
+        });
+        const wide = set.rule(at + '.brandAssets.landscapeLogoAsset', () => {
+          if (m.landscapeLogoAsset !== undefined && !Array.isArray(m.landscapeLogoAsset))
+            invalid(at + '.brandAssets.landscapeLogoAsset lists landscape logo assets.');
+        });
+        // The logo rules read both lists, so they wait for both.
+        if (square && wide) {
+          const logos = [...(m.logoAsset as unknown[]), ...((m.landscapeLogoAsset as unknown[]) ?? [])];
+          let held = true;
+          logos.forEach((v, j) => {
+            if (!set.rule(at + '.brandAssets.logo' + j, () => void rn(p, v, 'assets', at + '.brandAssets logo ' + j)))
+              held = false;
+          });
+          set.rule(at + '.brandAssets', () => {
+            if (logos.length > maxLogos)
+              invalid(
+                at +
+                  ': a campaign takes at most ' +
+                  maxLogos +
+                  ' logos (one square logo and up to four more square or landscape logos).',
+              );
+          });
+          if (held && named !== undefined)
+            set.rule(at + '.brandAssets', () => {
+              if (new Set(logos).size !== logos.length || logos.includes(m.businessNameAsset))
+                invalid(at + ': an asset appears twice.');
+            });
+        }
+      }
+    }
+    set.rule(at, () => {
+      if ((o.mainColor === undefined) !== (o.accentColor === undefined))
+        invalid(at + ': mainColor and accentColor are set together.');
+    });
     for (const k of ['mainColor', 'accentColor'])
-      if (op[k] !== undefined && (typeof op[k] !== 'string' || !color.test(op[k])))
-        invalid(at + '.' + k + ' is a hex color such as #00ff00.');
-    if (op.fontFamily !== undefined && !googleBrandGuidelineFonts.includes(op.fontFamily))
-      invalid(at + '.fontFamily is one of ' + googleBrandGuidelineFonts.join(', ') + '.');
-    if (op.finalUriDomain !== undefined && (typeof op.finalUriDomain !== 'string' || !domain.test(op.finalUriDomain)))
-      invalid(at + '.finalUriDomain is a domain such as example.com, without scheme or path.');
+      set.rule(at + '.' + k, () => {
+        if (o[k] !== undefined && (typeof o[k] !== 'string' || !color.test(o[k])))
+          invalid(at + '.' + k + ' is a hex color such as #00ff00.');
+      });
+    set.rule(at + '.fontFamily', () => {
+      if (o.fontFamily !== undefined && !googleBrandGuidelineFonts.includes(o.fontFamily))
+        invalid(at + '.fontFamily is one of ' + googleBrandGuidelineFonts.join(', ') + '.');
+    });
+    set.rule(at + '.finalUriDomain', () => {
+      if (o.finalUriDomain !== undefined && (typeof o.finalUriDomain !== 'string' || !domain.test(o.finalUriDomain)))
+        invalid(at + '.finalUriDomain is a domain such as example.com, without scheme or path.');
+    });
   });
+  set.done();
 }
 const quote = (names: string[]) => names.map(n => "'" + n + "'").join(', ');
 function read(p: CompiledRequest, query: string): Read {

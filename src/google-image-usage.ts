@@ -5,6 +5,7 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import {creativeAssetView} from './creative-library.js';
 import {bad, fingerprint, obj, validate} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {googleAdsContract, googleAdsCustomers, googleAdsVersion} from './google-version.js';
 import {assertGoogleAdsScope} from './google-contracts.js';
 import {ScopeGuard, normalizeAccount} from './scope.js';
@@ -115,29 +116,39 @@ export async function googleImageUsage(
     pmaxBrand = referenceView === 'performance_max_brand',
     configuredLinks = pmax || pmaxBrand,
     selectedResource = pmaxBrand ? 'campaign_asset' : pmax ? 'asset_group_asset' : 'ad_group_ad_asset_view';
-  if (!['ad_images', 'performance_max', 'performance_max_brand'].includes(referenceView))
-    bad(
-      'Choose the selected Google ad-image, Performance Max asset-group or campaign-logo reference view.',
-      'INVALID_ARGUMENT',
-    );
-  if (
-    asset.platform !== 'google_ads' ||
-    asset.media_type !== 'image' ||
-    !/^\d{1,20}$/.test(account) ||
-    typeof asset.media_id !== 'string' ||
-    !new RegExp('^customers/' + account + '/assets/[1-9][0-9]{0,19}$').test(asset.media_id) ||
-    typeof asset.uploaded_sha256 !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(asset.uploaded_sha256)
-  )
-    bad(
-      'Current Google image references require the exact original account asset resource and uploaded SHA-256.',
-      'ASSET_USAGE_UNQUALIFIED',
-    );
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || input.cursor !== undefined)
-    bad(
-      'Choose a complete Google image-reference limit of 1–1000. This read has no native continuation.',
-      'INVALID_ARGUMENT',
-    );
+  // r25-violations-waves-3a: the view, the asset's qualification and the limit are judged at once, in the old order; the asset itself
+  // (its owner and account) was resolved above and stands first.
+  const set = violationSet('INVALID_ARGUMENT', ['ASSET_USAGE_UNQUALIFIED']);
+  set.rule('reference_view', () => {
+    if (!['ad_images', 'performance_max', 'performance_max_brand'].includes(referenceView))
+      bad(
+        'Choose the selected Google ad-image, Performance Max asset-group or campaign-logo reference view.',
+        'INVALID_ARGUMENT',
+      );
+  });
+  set.rule('asset_id', () => {
+    if (
+      asset.platform !== 'google_ads' ||
+      asset.media_type !== 'image' ||
+      !/^\d{1,20}$/.test(account) ||
+      typeof asset.media_id !== 'string' ||
+      !new RegExp('^customers/' + account + '/assets/[1-9][0-9]{0,19}$').test(asset.media_id) ||
+      typeof asset.uploaded_sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(asset.uploaded_sha256)
+    )
+      bad(
+        'Current Google image references require the exact original account asset resource and uploaded SHA-256.',
+        'ASSET_USAGE_UNQUALIFIED',
+      );
+  });
+  set.rule('limit', () => {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || input.cursor !== undefined)
+      bad(
+        'Choose a complete Google image-reference limit of 1–1000. This read has no native continuation.',
+        'INVALID_ARGUMENT',
+      );
+  });
+  set.done();
   const base: CompiledRequest = {
       gateway,
       accountId: account,

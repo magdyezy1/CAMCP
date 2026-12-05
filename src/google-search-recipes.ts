@@ -5,6 +5,7 @@
  * one step per resource (CMP-04).
  */
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import type {JsonObject} from './types.js';
 import {
   recipeMoney as money,
@@ -122,33 +123,70 @@ export const googleSearchRecipes = [
 /** The plan of a Google Search recipe, from a brief that passed the catalog's shared checks. */
 export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
   const definition = googleSearchRecipes.find(r => r.id === id)!;
-  assertRecipeAtomic(definition, b);
+  // r25-violations-waves-3a: every broken input of the brief at once, in the old order. The brief's refusals are the contract's own codes,
+  // which the set lists with their codes; the first one is the old first refusal. A code the set does not collect stands after what was
+  // recorded. The values are read after the set held: a rule that reads another input's value runs only when that input held.
+  const set = violationSet('RECIPE_INPUT_INVALID', [
+    'RECIPE_INPUT_REQUIRED',
+    'DESTINATION_REQUIRED',
+    'AD_TEXT_LIMIT',
+    'INVALID_RECIPE_MONEY',
+    'INVALID_RECIPE_ROAS',
+    'RECIPE_DATE_INVALID',
+  ]);
+  const got = <T>(field: string, fn: () => T): T | undefined => {
+    let out: T | undefined;
+    try {
+      set.rule(field, () => {
+        out = fn();
+      });
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+    return out;
+  };
+  got('atomic', () => assertRecipeAtomic(definition, b));
   // A Google Search recipe is one googleAds:mutate build unless the brief asks for one step per resource (CMP-04).
   const atomic = definition.platform === 'google' && b.atomic !== false;
-  const url = recipeDestination(b),
+  const urlHeld = got('destination_url', () => recipeDestination(b)),
     {steps, ref, add} = recipeSteps(b, 'google_ads_native_action');
   const valueSearch = googleConversionRecipes[id]?.value === true,
-    roas = googleConversionRecipes[id]?.targetRoas ? recipeRoas(b.target_roas) : undefined;
-  const {headlines, descriptions, keywords} = recipeSearchText(b);
+    roasHeld = got('target_roas', () =>
+      googleConversionRecipes[id]?.targetRoas ? recipeRoas(b.target_roas) : undefined,
+    );
+  const textHeld = got('search_text', () => recipeSearchText(b));
   // The EU declaration, the goal policy and the value policy are the person's own explicit choices: read by their declared values, never
   // defaulted (AMCP-08). An answer left out is required; a value of another type or outside the set is invalid, never "missing".
-  const euDeclaration = recipeEnum(
-    b,
+  const euHeld = got(
     'contains_eu_political_advertising',
-    definition.inputs.contains_eu_political_advertising!,
-  ) as string;
+    () =>
+      recipeEnum(
+        b,
+        'contains_eu_political_advertising',
+        definition.inputs.contains_eu_political_advertising!,
+      ) as string,
+  );
   const clicks = id === 'google_search_clicks',
     conversionSearch = googleConversionRecipes[id];
-  let goalPolicy: string | undefined, valuePolicy: string | undefined;
+  let goalHeld: string | undefined, valueHeld: string | undefined;
   if (conversionSearch) {
-    goalPolicy = recipeEnum(b, 'conversion_goal_policy', definition.inputs.conversion_goal_policy!) as string;
-    if (conversionSearch.targetCpa && typeof b.target_cpa !== 'string')
-      throw new MirrorError(
-        'INVALID_RECIPE_MONEY',
-        'Provide the target CPA as exact positive decimal text in account currency.',
-      );
+    goalHeld = got(
+      'conversion_goal_policy',
+      () => recipeEnum(b, 'conversion_goal_policy', definition.inputs.conversion_goal_policy!) as string,
+    );
+    got('target_cpa', () => {
+      if (conversionSearch.targetCpa && typeof b.target_cpa !== 'string')
+        throw new MirrorError(
+          'INVALID_RECIPE_MONEY',
+          'Provide the target CPA as exact positive decimal text in account currency.',
+        );
+    });
     if (valueSearch)
-      valuePolicy = recipeEnum(b, 'conversion_value_policy', definition.inputs.conversion_value_policy!) as string;
+      valueHeld = got(
+        'conversion_value_policy',
+        () => recipeEnum(b, 'conversion_value_policy', definition.inputs.conversion_value_policy!) as string,
+      );
     const forbidden = [
       'cpc_bid',
       'cpc_bid_ceiling',
@@ -186,42 +224,65 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
       'cpcBidCeilingMicros',
       'targetRoasTolerancePercentMillis',
     ];
-    if (forbidden.some(key => b[key] !== undefined))
+    got('bidding', () => {
+      if (forbidden.some(key => b[key] !== undefined))
+        throw new MirrorError(
+          'RECIPE_INPUT_INVALID',
+          'Choose the matching conversion workflow and its declared bidding inputs only. CPC limits, portfolio strategies and campaign-specific conversion goals require a separate qualified native plan.',
+        );
+    });
+  }
+  got('cpc_bid_ceiling', () => {
+    if (clicks && typeof b.cpc_bid_ceiling !== 'string')
+      throw new MirrorError(
+        'INVALID_RECIPE_MONEY',
+        'Provide the campaign CPC ceiling as exact decimal text in account currency.',
+      );
+  });
+  got('bidding', () => {
+    if (
+      clicks &&
+      [
+        'cpc_bid',
+        'target_cpa',
+        'target_roas',
+        'bidding_strategy',
+        'manual_cpc',
+        'target_spend',
+        'maximize_conversions',
+        'maximize_conversion_value',
+      ].some(key => b[key] !== undefined)
+    )
       throw new MirrorError(
         'RECIPE_INPUT_INVALID',
-        'Choose the matching conversion workflow and its declared bidding inputs only. CPC limits, portfolio strategies and campaign-specific conversion goals require a separate qualified native plan.',
+        'This workflow uses Maximize Clicks and cpc_bid_ceiling only; choose a separate workflow for another bidding strategy.',
       );
-  }
-  if (clicks && typeof b.cpc_bid_ceiling !== 'string')
-    throw new MirrorError(
-      'INVALID_RECIPE_MONEY',
-      'Provide the campaign CPC ceiling as exact decimal text in account currency.',
-    );
-  if (
-    clicks &&
-    [
-      'cpc_bid',
-      'target_cpa',
-      'target_roas',
-      'bidding_strategy',
-      'manual_cpc',
-      'target_spend',
-      'maximize_conversions',
-      'maximize_conversion_value',
-    ].some(key => b[key] !== undefined)
-  )
-    throw new MirrorError(
-      'RECIPE_INPUT_INVALID',
-      'This workflow uses Maximize Clicks and cpc_bid_ceiling only; choose a separate workflow for another bidding strategy.',
-    );
+  });
   // Budgets and CPC bids in the currency's own precision (WRT-07): Google refuses 500.5 JPY.
-  const amount = currencyMicros(b.daily_budget, b.currency, 'daily budget'),
-    bid = conversionSearch
-      ? conversionSearch.targetCpa
-        ? money(b.target_cpa, 1e6, 'target CPA')
-        : undefined
-      : currencyMicros(clicks ? b.cpc_bid_ceiling : b.cpc_bid, b.currency, clicks ? 'campaign CPC ceiling' : 'CPC bid'),
+  const amountHeld = got('daily_budget', () => currencyMicros(b.daily_budget, b.currency, 'daily budget')),
+    bidHeld = got('bid', () =>
+      conversionSearch
+        ? conversionSearch.targetCpa
+          ? money(b.target_cpa, 1e6, 'target CPA')
+          : undefined
+        : currencyMicros(
+            clicks ? b.cpc_bid_ceiling : b.cpc_bid,
+            b.currency,
+            clicks ? 'campaign CPC ceiling' : 'CPC bid',
+          ),
+    ),
     response = '/data/results/0/resourceName';
+  got('dates', () => recipeDates(b, () => undefined));
+  set.done();
+  // Every rule held, so every value is there.
+  const url = urlHeld!,
+    roas = roasHeld,
+    {headlines, descriptions, keywords} = textHeld!,
+    euDeclaration = euHeld!,
+    goalPolicy = goalHeld,
+    valuePolicy = valueHeld,
+    amount = amountHeld!,
+    bid = bidHeld;
   add('budget', 'google_ads_v23_campaign_budget_mutate_campaign_budgets', {
     operations: [
       {

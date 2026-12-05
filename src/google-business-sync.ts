@@ -8,6 +8,7 @@ import type {CredentialProvider} from './auth.js';
 import type {NativeTransport} from './transport.js';
 import {loginStamp, storedLogin} from './connection-authority.js';
 import {holdsLock} from './service-lock-repository.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'google_business_native_action',
   operation = 'gmb_connection_ops';
@@ -43,27 +44,50 @@ export async function syncBusinessConnection(
     'max_locations_per_account',
     'read_mask',
   ];
-  if (
-    input.action !== 'sync_assets' ||
-    Object.keys(input).some(k => !allowed.includes(k)) ||
-    (input.dry_run !== undefined && typeof input.dry_run !== 'boolean')
-  )
-    throw new MirrorError(
-      'INVALID_ARGUMENT',
-      'Use discovery parameters only; OAuth codes, redirects and grant changes do not belong in synchronization.',
-    );
-  const options = businessDiscoveryOptions({
-    includeLocations: input.include_locations,
-    maxAccounts: input.max_accounts,
-    maxLocationsPerAccount: input.max_locations_per_account,
-    readMask: input.read_mask,
+  // r25-violations-waves-3a: every broken input at once, in the old order. The administrator check above is the authority and stands
+  // first. A code the set does not collect (the discovery options' own) stands after what was recorded.
+  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED']);
+  const step = <T>(field: string, check: () => T): T | undefined => {
+    let out: T | undefined;
+    try {
+      set.rule(field, () => {
+        out = check();
+      });
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+    return out;
+  };
+  step('input', () => {
+    if (
+      input.action !== 'sync_assets' ||
+      Object.keys(input).some(k => !allowed.includes(k)) ||
+      (input.dry_run !== undefined && typeof input.dry_run !== 'boolean')
+    )
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'Use discovery parameters only; OAuth codes, redirects and grant changes do not belong in synchronization.',
+      );
   });
-  if (
-    input.connection_id !== undefined &&
-    (typeof input.connection_id !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.connection_id))
-  )
-    throw new MirrorError('CONNECTION_ID_REQUIRED', 'Select the connection UUID.');
+  const optionsHeld = step('options', () =>
+    businessDiscoveryOptions({
+      includeLocations: input.include_locations,
+      maxAccounts: input.max_accounts,
+      maxLocationsPerAccount: input.max_locations_per_account,
+      readMask: input.read_mask,
+    }),
+  );
+  step('connection_id', () => {
+    if (
+      input.connection_id !== undefined &&
+      (typeof input.connection_id !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.connection_id))
+    )
+      throw new MirrorError('CONNECTION_ID_REQUIRED', 'Select the connection UUID.');
+  });
+  set.done();
+  const options = optionsHeld!;
   const choices = store.connectionsFor(actor).filter(c => c.gateway === gateway),
     defaults = choices.filter(c => c.enabled && c.isDefault);
   const connection = input.connection_id

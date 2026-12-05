@@ -2,6 +2,7 @@ import {isIP} from 'node:net';
 import {MirrorError} from './errors.js';
 import {googleJson, validateGoogleRequest} from './google-contracts.js';
 import {publicReportAddress} from './microsoft-report-download.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 
 type Kind = 'text' | 'images' | 'recommendations';
@@ -123,17 +124,18 @@ function knownEnum(v: unknown, field: string) {
 export function validateGoogleGeneration(p: CompiledRequest): void {
   const kind = googleGenerationKind(p);
   if (!kind) return;
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('request', 'These fixed RPCs accept a JSON body without caller header or query overrides.');
-  validateGoogleRequest(p);
-  const b = googleJson(p.body);
-  if (!object(b)) invalid('payload', 'Supply a native object.');
-  if (kind !== 'recommendations') {
-    const context = b.existingGenerationContext,
-      channel = b.advertisingChannelType;
-    if (kind === 'text' && context !== undefined) {
-      if (channel !== undefined || !object(context) || Object.keys(context).length !== 1)
-        invalid('existingGenerationContext', 'Choose exactly one native context or advertisingChannelType.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The account scope of a text context is judged first and is
+  // never collected; the payload object is the guard; the lists are guards of the rules that read their items; the bidding rules read
+  // the strategy only when it was named; the sitelink count is judged once.
+  if (kind === 'text') {
+    let raw: unknown;
+    try {
+      raw = googleJson(p.body);
+    } catch {
+      raw = undefined;
+    }
+    const context = object(raw) && raw.advertisingChannelType === undefined ? raw.existingGenerationContext : undefined;
+    if (object(context) && Object.keys(context).length === 1) {
       const [key, value] = Object.entries(context)[0]!;
       const shape =
         key === 'existingAssetGroup'
@@ -141,146 +143,258 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
           : key === 'existingAdGroupAd'
             ? /^customers\/\d+\/adGroupAds\/\d+~\d+$/
             : undefined;
-      if (typeof value !== 'string' || !shape?.test(value))
-        invalid('existingGenerationContext', 'Use an existing AssetGroup or AdGroupAd resource name.');
-      if (value.split('/')[1] !== p.accountId?.replaceAll('-', ''))
+      if (typeof value === 'string' && shape?.test(value) && value.split('/')[1] !== p.accountId?.replaceAll('-', ''))
         throw new MirrorError(
           'ACCOUNT_SCOPE_MISMATCH',
           'Generation context must belong to the selected customer.',
           {},
           403,
         );
-    } else if (!channels.includes(channel))
-      invalid('advertisingChannelType', 'Choose SEARCH, PERFORMANCE_MAX, DISPLAY or DEMAND_GEN.');
+    }
+  }
+  const set = violationSet('INVALID_VENDOR_BODY');
+  const step = set.rule;
+  step('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('request', 'These fixed RPCs accept a JSON body without caller header or query overrides.');
+  });
+  try {
+    step('request', () => validateGoogleRequest(p));
+  } catch (e) {
+    // A code the set does not collect stands, after the rule recorded before it (the old first refusal).
+    set.done();
+    throw e;
+  }
+  const b = googleJson(p.body);
+  if (!step('payload', () => !object(b) && invalid('payload', 'Supply a native object.'))) return set.done();
+  if (kind !== 'recommendations') {
+    const context = b.existingGenerationContext,
+      channel = b.advertisingChannelType;
+    if (kind === 'text' && context !== undefined) {
+      step('existingGenerationContext', () => {
+        if (channel !== undefined || !object(context) || Object.keys(context).length !== 1)
+          invalid('existingGenerationContext', 'Choose exactly one native context or advertisingChannelType.');
+        const [key, value] = Object.entries(context)[0]!;
+        const shape =
+          key === 'existingAssetGroup'
+            ? /^customers\/\d+\/assetGroups\/\d+$/
+            : key === 'existingAdGroupAd'
+              ? /^customers\/\d+\/adGroupAds\/\d+~\d+$/
+              : undefined;
+        if (typeof value !== 'string' || !shape?.test(value))
+          invalid('existingGenerationContext', 'Use an existing AssetGroup or AdGroupAd resource name.');
+      });
+    } else
+      step('advertisingChannelType', () => {
+        if (!channels.includes(channel))
+          invalid('advertisingChannelType', 'Choose SEARCH, PERFORMANCE_MAX, DISPLAY or DEMAND_GEN.');
+      });
     if (kind === 'text') {
-      list(b.assetFieldTypes, 'assetFieldTypes', 3, textFields);
-      if (context === undefined || b.finalUrl !== undefined) publicUrl(b.finalUrl, 'finalUrl');
-      if (b.freeformPrompt !== undefined) words(b.freeformPrompt, 'freeformPrompt');
-      if (b.keywords !== undefined) {
-        list(b.keywords, 'keywords', 100);
-        b.keywords.forEach((v: string) => words(v, 'keywords', 1000));
-      }
+      step('assetFieldTypes', () => list(b.assetFieldTypes, 'assetFieldTypes', 3, textFields));
+      if (context === undefined || b.finalUrl !== undefined) step('finalUrl', () => publicUrl(b.finalUrl, 'finalUrl'));
+      if (b.freeformPrompt !== undefined) step('freeformPrompt', () => words(b.freeformPrompt, 'freeformPrompt'));
+      if (b.keywords !== undefined)
+        step('keywords', () => {
+          list(b.keywords, 'keywords', 100);
+          b.keywords.forEach((v: string) => words(v, 'keywords', 1000));
+        });
     } else {
-      if (b.assetFieldTypes !== undefined) {
-        if (!Array.isArray(b.assetFieldTypes)) invalid('assetFieldTypes', 'Use an array.');
-        if (b.assetFieldTypes.length) list(b.assetFieldTypes, 'assetFieldTypes', 4, imageFields);
-      }
+      if (b.assetFieldTypes !== undefined)
+        step('assetFieldTypes', () => {
+          if (!Array.isArray(b.assetFieldTypes)) invalid('assetFieldTypes', 'Use an array.');
+          if (b.assetFieldTypes.length) list(b.assetFieldTypes, 'assetFieldTypes', 4, imageFields);
+        });
       const inputs = ['freeformGeneration', 'finalUrlGeneration', 'productRecontextGeneration'].filter(
         k => b[k] !== undefined,
       );
-      if (inputs.length !== 1 || !object(b[inputs[0]!]))
-        invalid('generationType', 'Choose exactly one freeform, final URL or product-recontext input.');
+      if (
+        !step('generationType', () => {
+          if (inputs.length !== 1 || !object(b[inputs[0]!]))
+            invalid('generationType', 'Choose exactly one freeform, final URL or product-recontext input.');
+        })
+      )
+        return set.done();
       const name = inputs[0]!,
         input = b[name];
-      if (name === 'freeformGeneration') words(input.freeformPrompt, 'freeformGeneration.freeformPrompt');
-      if (name === 'finalUrlGeneration') publicUrl(input.finalUrl, 'finalUrlGeneration.finalUrl');
+      if (name === 'freeformGeneration')
+        step('freeformGeneration.freeformPrompt', () =>
+          words(input.freeformPrompt, 'freeformGeneration.freeformPrompt'),
+        );
+      if (name === 'finalUrlGeneration')
+        step('finalUrlGeneration.finalUrl', () => publicUrl(input.finalUrl, 'finalUrlGeneration.finalUrl'));
       if (name === 'productRecontextGeneration') {
-        if (input.prompt !== undefined) words(input.prompt, 'productRecontextGeneration.prompt');
-        if (!Array.isArray(input.sourceImages) || input.sourceImages.length < 1 || input.sourceImages.length > 3)
-          invalid('sourceImages', 'Supply 1–3 source images.');
-        for (const image of input.sourceImages) {
-          const data = image?.imageData;
-          if (
-            typeof data !== 'string' ||
-            !data.length ||
-            data.length > 700000 ||
-            !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data) ||
-            Buffer.from(data, 'base64').toString('base64') !== data
-          )
-            invalid(
-              'sourceImages.imageData',
-              'Supply canonical base64 image bytes within 700000 encoded characters per image.',
-            );
-        }
+        if (input.prompt !== undefined)
+          step('productRecontextGeneration.prompt', () => words(input.prompt, 'productRecontextGeneration.prompt'));
+        if (
+          step('sourceImages', () => {
+            if (!Array.isArray(input.sourceImages) || input.sourceImages.length < 1 || input.sourceImages.length > 3)
+              invalid('sourceImages', 'Supply 1–3 source images.');
+          })
+        )
+          for (const image of input.sourceImages as unknown[])
+            step('sourceImages.imageData', () => {
+              const data = (image as JsonObject | undefined)?.imageData;
+              if (
+                typeof data !== 'string' ||
+                !data.length ||
+                data.length > 700000 ||
+                !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data) ||
+                Buffer.from(data, 'base64').toString('base64') !== data
+              )
+                invalid(
+                  'sourceImages.imageData',
+                  'Supply canonical base64 image bytes within 700000 encoded characters per image.',
+                );
+            });
       }
     }
-    return;
+    return set.done();
   }
-  if (!['SEARCH', 'PERFORMANCE_MAX'].includes(b.advertisingChannelType))
-    invalid('advertisingChannelType', 'Recommendations require SEARCH or PERFORMANCE_MAX.');
-  list(b.recommendationTypes, 'recommendationTypes', 10, Object.keys(recommendationFields));
-  const types = b.recommendationTypes as string[];
+  step('advertisingChannelType', () => {
+    if (!['SEARCH', 'PERFORMANCE_MAX'].includes(b.advertisingChannelType))
+      invalid('advertisingChannelType', 'Recommendations require SEARCH or PERFORMANCE_MAX.');
+  });
+  const typed = step('recommendationTypes', () =>
+    list(b.recommendationTypes, 'recommendationTypes', 10, Object.keys(recommendationFields)),
+  );
+  // The rules that read the recommendation types wait for the list to hold.
+  const types = typed ? (b.recommendationTypes as string[]) : [];
+  let strategy = false;
   if (types.some(t => t === 'CAMPAIGN_BUDGET' || biddingTypes.includes(t)))
-    knownEnum(b.biddingInfo?.biddingStrategyType, 'biddingInfo.biddingStrategyType');
-  if (types.some(t => biddingTypes.includes(t))) knownEnum(b.conversionTrackingStatus, 'conversionTrackingStatus');
-  if (
-    types.includes('SITELINK_ASSET') &&
-    (!Number.isSafeInteger(b.campaignSitelinkCount) || b.campaignSitelinkCount < 0)
-  )
-    invalid('campaignSitelinkCount', 'Supply the actual nonnegative sitelink count; zero is valid.');
+    strategy = step('biddingInfo.biddingStrategyType', () =>
+      knownEnum(b.biddingInfo?.biddingStrategyType, 'biddingInfo.biddingStrategyType'),
+    );
+  if (types.some(t => biddingTypes.includes(t)))
+    step('conversionTrackingStatus', () => knownEnum(b.conversionTrackingStatus, 'conversionTrackingStatus'));
+  if (types.includes('SITELINK_ASSET'))
+    step('campaignSitelinkCount', () => {
+      if (!Number.isSafeInteger(b.campaignSitelinkCount) || b.campaignSitelinkCount < 0)
+        invalid('campaignSitelinkCount', 'Supply the actual nonnegative sitelink count; zero is valid.');
+    });
   if (types.includes('KEYWORD')) {
-    if (!object(b.seedInfo) || (!b.seedInfo.keywordSeeds?.length && !b.seedInfo.urlSeed))
-      invalid('seedInfo', 'Supply keyword seeds and/or a public URL.');
-    if (b.seedInfo.keywordSeeds !== undefined) {
-      list(b.seedInfo.keywordSeeds, 'seedInfo.keywordSeeds', 100);
-      b.seedInfo.keywordSeeds.forEach((v: string) => words(v, 'seedInfo.keywordSeeds', 1000));
+    if (
+      step('seedInfo', () => {
+        if (!object(b.seedInfo) || (!b.seedInfo.keywordSeeds?.length && !b.seedInfo.urlSeed))
+          invalid('seedInfo', 'Supply keyword seeds and/or a public URL.');
+      })
+    ) {
+      if (b.seedInfo.keywordSeeds !== undefined)
+        step('seedInfo.keywordSeeds', () => {
+          list(b.seedInfo.keywordSeeds, 'seedInfo.keywordSeeds', 100);
+          b.seedInfo.keywordSeeds.forEach((v: string) => words(v, 'seedInfo.keywordSeeds', 1000));
+        });
+      if (b.seedInfo.urlSeed !== undefined)
+        step('seedInfo.urlSeed', () => publicUrl(b.seedInfo.urlSeed, 'seedInfo.urlSeed'));
     }
-    if (b.seedInfo.urlSeed !== undefined) publicUrl(b.seedInfo.urlSeed, 'seedInfo.urlSeed');
   }
   if (b.adGroupInfo !== undefined) {
-    if (!Array.isArray(b.adGroupInfo) || b.adGroupInfo.length > 1)
-      invalid('adGroupInfo', 'The native method supports information from one ad group.');
-    for (const group of b.adGroupInfo) {
-      if (types.includes('KEYWORD')) knownEnum(group?.adGroupType, 'adGroupInfo.adGroupType');
-      if (group?.keywords !== undefined) {
-        if (!Array.isArray(group.keywords) || group.keywords.length > 1000)
-          invalid('adGroupInfo.keywords', 'Use at most 1000 native keyword objects.');
-        for (const k of group.keywords) {
-          words(k?.text, 'adGroupInfo.keywords.text', 1000);
-          if (!['BROAD', 'PHRASE', 'EXACT'].includes(k.matchType))
-            invalid('adGroupInfo.keywords.matchType', 'Choose a native keyword match type.');
-        }
+    if (
+      step('adGroupInfo', () => {
+        if (!Array.isArray(b.adGroupInfo) || b.adGroupInfo.length > 1)
+          invalid('adGroupInfo', 'The native method supports information from one ad group.');
+      })
+    )
+      for (const group of b.adGroupInfo) {
+        if (types.includes('KEYWORD'))
+          step('adGroupInfo.adGroupType', () => knownEnum(group?.adGroupType, 'adGroupInfo.adGroupType'));
+        if (
+          group?.keywords !== undefined &&
+          step('adGroupInfo.keywords', () => {
+            if (!Array.isArray(group.keywords) || group.keywords.length > 1000)
+              invalid('adGroupInfo.keywords', 'Use at most 1000 native keyword objects.');
+          })
+        )
+          for (const k of group.keywords)
+            step('adGroupInfo.keywords', () => {
+              words(k?.text, 'adGroupInfo.keywords.text', 1000);
+              if (!['BROAD', 'PHRASE', 'EXACT'].includes(k.matchType))
+                invalid('adGroupInfo.keywords.matchType', 'Choose a native keyword match type.');
+            });
       }
-    }
   }
   if (types.includes('CAMPAIGN_BUDGET')) {
-    if (!Array.isArray(b.assetGroupInfo) || !b.assetGroupInfo.length || b.assetGroupInfo.length > 100)
-      invalid('assetGroupInfo', 'Supply 1–100 actual asset-group inputs with final URLs.');
-    for (const group of b.assetGroupInfo) publicUrl(group?.finalUrl, 'assetGroupInfo.finalUrl');
+    if (
+      step('assetGroupInfo', () => {
+        if (!Array.isArray(b.assetGroupInfo) || !b.assetGroupInfo.length || b.assetGroupInfo.length > 100)
+          invalid('assetGroupInfo', 'Supply 1–100 actual asset-group inputs with final URLs.');
+      })
+    )
+      for (const group of b.assetGroupInfo)
+        step('assetGroupInfo.finalUrl', () => publicUrl(group?.finalUrl, 'assetGroupInfo.finalUrl'));
     if (b.advertisingChannelType === 'SEARCH') {
-      list(b.countryCodes, 'countryCodes', 250);
-      list(b.languageCodes, 'languageCodes', 100);
-      if (b.countryCodes.some((v: string) => !/^[A-Z]{2}$/.test(v)))
-        invalid('countryCodes', 'Use native uppercase country codes.');
-      if (!b.positiveLocationsIds?.length && !b.negativeLocationsIds?.length)
-        invalid('positiveLocationsIds/negativeLocationsIds', 'Supply actual included or excluded location IDs.');
+      const countries = step('countryCodes', () => list(b.countryCodes, 'countryCodes', 250));
+      step('languageCodes', () => list(b.languageCodes, 'languageCodes', 100));
+      if (countries)
+        step('countryCodes', () => {
+          if (b.countryCodes.some((v: string) => !/^[A-Z]{2}$/.test(v)))
+            invalid('countryCodes', 'Use native uppercase country codes.');
+        });
+      step('positiveLocationsIds/negativeLocationsIds', () => {
+        if (!b.positiveLocationsIds?.length && !b.negativeLocationsIds?.length)
+          invalid('positiveLocationsIds/negativeLocationsIds', 'Supply actual included or excluded location IDs.');
+      });
       for (const key of ['positiveLocationsIds', 'negativeLocationsIds'])
-        if (b[key]?.length) for (const value of b[key]) positiveMicros(value, key);
-      if (!b.adGroupInfo?.length || !b.adGroupInfo[0]?.keywords?.length)
-        invalid('adGroupInfo.keywords', 'Search budget recommendations need the actual ad-group keywords.');
-      if (b.biddingInfo.biddingStrategyType === 'TARGET_IMPRESSION_SHARE') {
+        if (b[key]?.length)
+          step(key, () => {
+            for (const value of b[key]) positiveMicros(value, key);
+          });
+      step('adGroupInfo.keywords', () => {
+        if (!b.adGroupInfo?.length || !b.adGroupInfo[0]?.keywords?.length)
+          invalid('adGroupInfo.keywords', 'Search budget recommendations need the actual ad-group keywords.');
+      });
+      // The impression-share rules read the strategy, which was named when its rule held.
+      if (strategy && b.biddingInfo.biddingStrategyType === 'TARGET_IMPRESSION_SHARE') {
         const t = b.biddingInfo.targetImpressionShareInfo;
-        positiveMicros(t?.targetImpressionShareMicros, 'targetImpressionShareMicros');
-        if (
-          BigInt(t.targetImpressionShareMicros) > 1000000n ||
-          !['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'].includes(t.location)
-        )
-          invalid('targetImpressionShareInfo', 'Use 1–1000000 impression-share micros and a known location.');
+        if (step('targetImpressionShareMicros', () => positiveMicros(t?.targetImpressionShareMicros, 'targetImpressionShareMicros')))
+          step('targetImpressionShareInfo', () => {
+            if (
+              BigInt(t.targetImpressionShareMicros) > 1000000n ||
+              !['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'].includes(t.location)
+            )
+              invalid('targetImpressionShareInfo', 'Use 1–1000000 impression-share micros and a known location.');
+          });
       }
     }
   }
   if (b.merchantCenterAccountId !== undefined) {
-    if (b.advertisingChannelType !== 'PERFORMANCE_MAX')
-      invalid('merchantCenterAccountId', 'Only Performance Max uses this input.');
-    positiveMicros(b.merchantCenterAccountId, 'merchantCenterAccountId');
+    if (
+      step('merchantCenterAccountId', () => {
+        if (b.advertisingChannelType !== 'PERFORMANCE_MAX')
+          invalid('merchantCenterAccountId', 'Only Performance Max uses this input.');
+      })
+    )
+      step('merchantCenterAccountId', () => positiveMicros(b.merchantCenterAccountId, 'merchantCenterAccountId'));
   }
-  if (b.budgetInfo !== undefined) positiveMicros(b.budgetInfo?.currentBudget, 'budgetInfo.currentBudget', true);
+  if (b.budgetInfo !== undefined)
+    step('budgetInfo.currentBudget', () => positiveMicros(b.budgetInfo?.currentBudget, 'budgetInfo.currentBudget', true));
   if (b.biddingInfo?.targetCpaMicros !== undefined) {
-    if (!['TARGET_CPA', 'MAXIMIZE_CONVERSIONS'].includes(b.biddingInfo.biddingStrategyType))
-      invalid('biddingInfo.targetCpaMicros', 'Use a CPA-compatible bidding strategy.');
-    positiveMicros(b.biddingInfo.targetCpaMicros, 'biddingInfo.targetCpaMicros');
+    if (
+      step('biddingInfo.targetCpaMicros', () => {
+        if (!['TARGET_CPA', 'MAXIMIZE_CONVERSIONS'].includes(b.biddingInfo.biddingStrategyType))
+          invalid('biddingInfo.targetCpaMicros', 'Use a CPA-compatible bidding strategy.');
+      })
+    )
+      step('biddingInfo.targetCpaMicros', () => positiveMicros(b.biddingInfo.targetCpaMicros, 'biddingInfo.targetCpaMicros'));
   }
-  if (
-    b.biddingInfo?.targetRoas !== undefined &&
-    (!['TARGET_ROAS', 'MAXIMIZE_CONVERSION_VALUE'].includes(b.biddingInfo.biddingStrategyType) ||
-      !(b.biddingInfo.targetRoas > 0))
-  )
-    invalid('biddingInfo.targetRoas', 'Use a positive native ROAS ratio with a compatible bidding strategy.');
+  step('biddingInfo.targetRoas', () => {
+    if (
+      b.biddingInfo?.targetRoas !== undefined &&
+      (!['TARGET_ROAS', 'MAXIMIZE_CONVERSION_VALUE'].includes(b.biddingInfo.biddingStrategyType) ||
+        !(b.biddingInfo.targetRoas > 0))
+    )
+      invalid('biddingInfo.targetRoas', 'Use a positive native ROAS ratio with a compatible bidding strategy.');
+  });
   if (b.biddingInfo?.targetImpressionShareInfo?.maxCpcBidCeiling !== undefined)
-    positiveMicros(b.biddingInfo.targetImpressionShareInfo.maxCpcBidCeiling, 'maxCpcBidCeiling');
+    step('maxCpcBidCeiling', () =>
+      positiveMicros(b.biddingInfo.targetImpressionShareInfo.maxCpcBidCeiling, 'maxCpcBidCeiling'),
+    );
   for (const key of ['campaignSitelinkCount', 'campaignCallAssetCount', 'campaignImageAssetCount'])
-    if (b[key] !== undefined && (!Number.isSafeInteger(b[key]) || b[key] < 0))
-      invalid(key, 'Supply a nonnegative integer count.');
+    if (!(key === 'campaignSitelinkCount' && types.includes('SITELINK_ASSET')))
+      step(key, () => {
+        if (b[key] !== undefined && (!Number.isSafeInteger(b[key]) || b[key] < 0))
+          invalid(key, 'Supply a nonnegative integer count.');
+      });
+  set.done();
 }
 export function assertGoogleGenerationScope(p: CompiledRequest, c: Connection) {
   if (googleGenerationKind(p) && !c.scopes.includes('https://www.googleapis.com/auth/adwords'))

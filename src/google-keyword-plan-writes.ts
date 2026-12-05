@@ -5,6 +5,7 @@ import {stable, sha256} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
+import {violationSet} from './violation-set.js';
 
 type PlanningResource = {resource: string; fields: string[]; parent?: {field: string; collection: string}};
 export const keywordPlanResources: Record<string, PlanningResource> = {
@@ -70,73 +71,127 @@ export function keywordPlanClear(kind: string, field: string, value: unknown): b
 }
 export function assertKeywordPlanRecord(kind: string, r: JsonObject, creating: boolean): void {
   if (!keywordPlanResources[kind]) return;
+  // r25-violations-waves-3a: every broken field at once, in the old order. A value that is not an object stops the rules that read its
+  // keys; the duplicate rule reads only targets that held; the negative rules read a negative that held.
+  const set = violationSet('INVALID_CONFIGURATION_MUTATION');
   if (r.forecastPeriod !== undefined && r.forecastPeriod !== null) {
     const f = r.forecastPeriod;
-    if (!object(f)) invalid('forecastPeriod must be a native object or explicit null to clear it.');
-    keys(f, ['dateInterval', 'dateRange']);
-    if (Object.keys(f).length !== 1) invalid('Select one forecast dateInterval or dateRange.');
-    if (f.dateInterval !== undefined && !['NEXT_WEEK', 'NEXT_MONTH', 'NEXT_QUARTER'].includes(f.dateInterval))
-      invalid('Use a documented relative forecast interval.');
-    if (f.dateRange !== undefined) {
-      const range = f.dateRange;
-      if (!object(range)) invalid('dateRange must be an object.');
-      keys(range, ['startDate', 'endDate']);
-      const valid = (v: unknown) =>
-        typeof v === 'string' &&
-        /^\d{4}-\d{2}-\d{2}$/.test(v) &&
-        Number.isFinite(Date.parse(v + 'T00:00:00Z')) &&
-        new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
-      if (!valid(range.startDate) || !valid(range.endDate) || range.endDate < range.startDate)
-        invalid('Use real inclusive YYYY-MM-DD dates in ascending order.');
-      const anniversary = new Date(range.startDate + 'T00:00:00Z');
-      anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
-      if (Date.parse(range.endDate + 'T00:00:00Z') >= anniversary.getTime())
-        invalid('An inclusive forecast date range cannot exceed one year.');
-      // Google validates future dates when forecasting, not when editing a saved plan.
-      // An expired plan remains editable; no local UTC date is substituted for its locale.
-    }
-  }
-  if (r.cpcBidMicros !== undefined && r.cpcBidMicros !== null) bid(r.cpcBidMicros);
-  if (r.cpcBidMicros === null && (creating || kind === 'keywordPlanCampaigns'))
-    invalid('Only updates can clear an optional group or keyword CPC override.');
-  if (
-    r.keywordPlanNetwork !== undefined &&
-    !['GOOGLE_SEARCH', 'GOOGLE_SEARCH_AND_PARTNERS'].includes(r.keywordPlanNetwork)
-  )
-    invalid('Choose Google Search or Google Search and partners.');
-  if (r.geoTargets !== undefined) {
-    if (!Array.isArray(r.geoTargets) || r.geoTargets.length > 20) invalid('Use at most 20 planning geo targets.');
-    for (const target of r.geoTargets) {
-      if (!object(target)) invalid('geoTargets requires native objects.');
-      keys(target, ['geoTargetConstant']);
+    if (set.rule('forecastPeriod', () => !object(f) && invalid('forecastPeriod must be a native object or explicit null to clear it.'))) {
+      const fp = f as JsonObject;
+      set.rule('forecastPeriod', () => keys(fp, ['dateInterval', 'dateRange']));
+      set.rule('forecastPeriod', () => {
+        if (Object.keys(fp).length !== 1) invalid('Select one forecast dateInterval or dateRange.');
+      });
+      set.rule('forecastPeriod.dateInterval', () => {
+        if (fp.dateInterval !== undefined && !['NEXT_WEEK', 'NEXT_MONTH', 'NEXT_QUARTER'].includes(fp.dateInterval))
+          invalid('Use a documented relative forecast interval.');
+      });
       if (
-        typeof target.geoTargetConstant !== 'string' ||
-        !/^geoTargetConstants\/[1-9][0-9]*$/.test(target.geoTargetConstant)
-      )
-        invalid('Use exact geoTargetConstants resources.');
+        fp.dateRange !== undefined &&
+        set.rule('forecastPeriod.dateRange', () => !object(fp.dateRange) && invalid('dateRange must be an object.'))
+      ) {
+        const range = fp.dateRange as JsonObject;
+        set.rule('forecastPeriod.dateRange', () => keys(range, ['startDate', 'endDate']));
+        const valid = (v: unknown) =>
+          typeof v === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+          Number.isFinite(Date.parse(v + 'T00:00:00Z')) &&
+          new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
+        // The one-year rule reads dates that held.
+        if (
+          set.rule('forecastPeriod.dateRange', () => {
+            if (!valid(range.startDate) || !valid(range.endDate) || range.endDate < range.startDate)
+              invalid('Use real inclusive YYYY-MM-DD dates in ascending order.');
+          })
+        )
+          set.rule('forecastPeriod.dateRange', () => {
+            const anniversary = new Date(range.startDate + 'T00:00:00Z');
+            anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
+            if (Date.parse(range.endDate + 'T00:00:00Z') >= anniversary.getTime())
+              invalid('An inclusive forecast date range cannot exceed one year.');
+          });
+        // Google validates future dates when forecasting, not when editing a saved plan.
+        // An expired plan remains editable; no local UTC date is substituted for its locale.
+      }
     }
-    if (new Set(r.geoTargets.map((v: JsonObject) => v.geoTargetConstant)).size !== r.geoTargets.length)
-      invalid('Planning geo targets must be unique.');
   }
+  if (r.cpcBidMicros !== undefined && r.cpcBidMicros !== null) set.rule('cpcBidMicros', () => bid(r.cpcBidMicros));
+  set.rule('cpcBidMicros', () => {
+    if (r.cpcBidMicros === null && (creating || kind === 'keywordPlanCampaigns'))
+      invalid('Only updates can clear an optional group or keyword CPC override.');
+  });
+  set.rule('keywordPlanNetwork', () => {
+    if (
+      r.keywordPlanNetwork !== undefined &&
+      !['GOOGLE_SEARCH', 'GOOGLE_SEARCH_AND_PARTNERS'].includes(r.keywordPlanNetwork)
+    )
+      invalid('Choose Google Search or Google Search and partners.');
+  });
+  if (r.geoTargets !== undefined) {
+    // The size is a guard: a list over the limit is not walked.
+    if (
+      set.rule('geoTargets', () => {
+        if (!Array.isArray(r.geoTargets) || r.geoTargets.length > 20) invalid('Use at most 20 planning geo targets.');
+      })
+    ) {
+      let held = true;
+      (r.geoTargets as unknown[]).forEach((target, i) => {
+        if (
+          !set.rule('geoTargets[' + i + ']', () => {
+            if (!object(target)) invalid('geoTargets requires native objects.');
+            keys(target as JsonObject, ['geoTargetConstant']);
+            if (
+              typeof (target as JsonObject).geoTargetConstant !== 'string' ||
+              !/^geoTargetConstants\/[1-9][0-9]*$/.test((target as JsonObject).geoTargetConstant)
+            )
+              invalid('Use exact geoTargetConstants resources.');
+          })
+        )
+          held = false;
+      });
+      if (held)
+        set.rule('geoTargets', () => {
+          const targets = r.geoTargets as JsonObject[];
+          if (new Set(targets.map(v => v.geoTargetConstant)).size !== targets.length)
+            invalid('Planning geo targets must be unique.');
+        });
+    }
+  }
+  set.rule('languageConstants', () => {
+    if (
+      r.languageConstants !== undefined &&
+      (!Array.isArray(r.languageConstants) ||
+        r.languageConstants.length > 1 ||
+        r.languageConstants.some((v: unknown) => typeof v !== 'string' || !/^languageConstants\/[1-9][0-9]*$/.test(v)))
+    )
+      invalid('Use at most one exact languageConstants resource.');
+  });
+  set.rule('matchType', () => {
+    if (r.matchType !== undefined && !['BROAD', 'PHRASE', 'EXACT'].includes(r.matchType))
+      invalid('Use BROAD, PHRASE or EXACT for planning keywords.');
+  });
+  set.rule('text', () => {
+    if (
+      r.text !== undefined &&
+      (typeof r.text !== 'string' || !r.text.trim() || /[\u0000\r\n]/.test(r.text) || [...r.text].length > 80)
+    )
+      invalid('Keyword text must contain 1–80 characters without line breaks.');
+  });
   if (
-    r.languageConstants !== undefined &&
-    (!Array.isArray(r.languageConstants) ||
-      r.languageConstants.length > 1 ||
-      r.languageConstants.some((v: unknown) => typeof v !== 'string' || !/^languageConstants\/[1-9][0-9]*$/.test(v)))
-  )
-    invalid('Use at most one exact languageConstants resource.');
-  if (r.matchType !== undefined && !['BROAD', 'PHRASE', 'EXACT'].includes(r.matchType))
-    invalid('Use BROAD, PHRASE or EXACT for planning keywords.');
-  if (
-    r.text !== undefined &&
-    (typeof r.text !== 'string' || !r.text.trim() || /[\u0000\r\n]/.test(r.text) || [...r.text].length > 80)
-  )
-    invalid('Keyword text must contain 1–80 characters without line breaks.');
-  if (r.negative !== undefined && typeof r.negative !== 'boolean') invalid('negative must be a boolean.');
-  if (creating && kind === 'keywordPlanCampaignKeywords' && r.negative !== true)
-    invalid('Campaign-level planning keywords must be negative=true.');
-  if (kind === 'keywordPlanAdGroupKeywords' && r.negative === true && r.cpcBidMicros !== undefined)
-    invalid('Negative planning keywords cannot specify a CPC override.');
+    set.rule('negative', () => {
+      if (r.negative !== undefined && typeof r.negative !== 'boolean') invalid('negative must be a boolean.');
+    })
+  ) {
+    set.rule('negative', () => {
+      if (creating && kind === 'keywordPlanCampaignKeywords' && r.negative !== true)
+        invalid('Campaign-level planning keywords must be negative=true.');
+    });
+    set.rule('negative', () => {
+      if (kind === 'keywordPlanAdGroupKeywords' && r.negative === true && r.cpcBidMicros !== undefined)
+        invalid('Negative planning keywords cannot specify a CPC override.');
+    });
+  }
+  set.done();
 }
 /** Membership arrays have set semantics; other arrays retain their order. */
 export function keywordPlanCanonical(value: unknown, key = ''): any {

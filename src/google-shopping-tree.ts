@@ -20,6 +20,7 @@ import {
   type TreeOperation,
 } from './google-tree.js';
 import {googleAdsCustomers} from './google-version.js';
+import {violationSet} from './violation-set.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
@@ -210,145 +211,231 @@ export function googleShoppingTreeKind(p: CompiledRequest): boolean {
  * `i` its index. A build's tree operation meets the same checks (R2.5 M3, G5 route A), `temporary` being its ad group, which the
  * build creates and names `-ag`, so that its criteria are named `-ag~-n`. Its keys are camelCase (the caller reads them with googleJson).
  */
+type VSet = ReturnType<typeof violationSet>;
+export function shoppingCreate(
+  c: string,
+  r: unknown,
+  at: string,
+  i: number,
+  temporary?: boolean,
+): {adGroup: string; node: TreeNode};
+export function shoppingCreate(
+  c: string,
+  r: unknown,
+  at: string,
+  i: number,
+  temporary: boolean,
+  set: VSet,
+): {adGroup: string; node: TreeNode} | undefined;
 export function shoppingCreate(
   c: string,
   r: unknown,
   at: string,
   i: number,
   temporary = false,
-): {adGroup: string; node: TreeNode} {
+  set?: VSet,
+): {adGroup: string; node: TreeNode} | undefined {
+  // r25-violations-waves-3a: with a violation set (the review of a request) every rule of the create is judged and the create answers
+  // undefined when one broke; without one (a build's tree) the first refusal stands, as before. The keys are the guard of the create, the
+  // listing group's keys the guard of its rules, and a rule that reads the ad group, the type or the name runs after that input held.
+  const rule = (field: string, check: () => void): boolean => (set ? set.rule(field, check) : (check(), true));
+  const start = set?.found.length ?? 0;
   const allowed = ['resourceName', 'adGroup', 'listingGroup', 'negative', 'cpcBidMicros', 'status'];
-  if (!object(r) || Object.keys(r).some(k => !allowed.includes(k)))
-    invalid(at + '.create accepts resourceName, adGroup, listingGroup, negative, cpcBidMicros and status only.', {
-      operation: i,
-      field: at + '.create',
-      rule: 'create_keys',
-      allowed,
-    });
+  if (
+    !rule(at + '.create', () => {
+      if (!object(r) || Object.keys(r).some(k => !allowed.includes(k)))
+        invalid(at + '.create accepts resourceName, adGroup, listingGroup, negative, cpcBidMicros and status only.', {
+          operation: i,
+          field: at + '.create',
+          rule: 'create_keys',
+          allowed,
+        });
+    })
+  )
+    return undefined;
+  const create = r as JsonObject;
   const g = new RegExp('^customers/(\\d+)/adGroups/(' + (temporary ? '-' : '') + '[1-9][0-9]*)$').exec(
-    String(r.adGroup),
+    String(create.adGroup),
   );
-  if (!g || g[1] !== c)
-    invalid(at + '.create.adGroup must be an ad group of the selected customer.', {
-      operation: i,
-      field: at + '.create.adGroup',
-      rule: 'create_group',
-    });
-  const adGroup = g![2]!,
-    lg = r.listingGroup;
-  if (!object(lg) || Object.keys(lg).some(k => !['type', 'caseValue', 'parentAdGroupCriterion'].includes(k)))
-    invalid(at + '.create.listingGroup accepts type, caseValue and parentAdGroupCriterion only.', {
-      operation: i,
-      field: at + '.create.listingGroup',
-      rule: 'listing_group_keys',
-      allowed: ['type', 'caseValue', 'parentAdGroupCriterion'],
-    });
+  const grouped = rule(at + '.create.adGroup', () => {
+    if (!g || g[1] !== c)
+      invalid(at + '.create.adGroup must be an ad group of the selected customer.', {
+        operation: i,
+        field: at + '.create.adGroup',
+        rule: 'create_group',
+      });
+  });
+  const adGroup = grouped ? g![2]! : '',
+    lg = create.listingGroup;
+  if (
+    !rule(at + '.create.listingGroup', () => {
+      if (!object(lg) || Object.keys(lg).some(k => !['type', 'caseValue', 'parentAdGroupCriterion'].includes(k)))
+        invalid(at + '.create.listingGroup accepts type, caseValue and parentAdGroupCriterion only.', {
+          operation: i,
+          field: at + '.create.listingGroup',
+          rule: 'listing_group_keys',
+          allowed: ['type', 'caseValue', 'parentAdGroupCriterion'],
+        });
+    })
+  )
+    return undefined;
   const listing = lg as JsonObject;
-  if (!['SUBDIVISION', 'UNIT'].includes(listing.type))
-    invalid(at + '.create.listingGroup.type must be SUBDIVISION or UNIT.', {
-      operation: i,
-      field: at + '.create.listingGroup.type',
-      rule: 'node_type',
-      allowed: ['SUBDIVISION', 'UNIT'],
-    });
-  if (r.negative !== undefined && typeof r.negative !== 'boolean')
-    invalid(at + '.create.negative must be true or false.', {
-      operation: i,
-      field: at + '.create.negative',
-      rule: 'negative_value',
-    });
+  rule(at + '.create.listingGroup.type', () => {
+    if (!['SUBDIVISION', 'UNIT'].includes(listing.type))
+      invalid(at + '.create.listingGroup.type must be SUBDIVISION or UNIT.', {
+        operation: i,
+        field: at + '.create.listingGroup.type',
+        rule: 'node_type',
+        allowed: ['SUBDIVISION', 'UNIT'],
+      });
+  });
+  rule(at + '.create.negative', () => {
+    if (create.negative !== undefined && typeof create.negative !== 'boolean')
+      invalid(at + '.create.negative must be true or false.', {
+        operation: i,
+        field: at + '.create.negative',
+        rule: 'negative_value',
+      });
+  });
   // Package r25-m3-live (F2): Google does not keep a listing group's status (the lead's live runs of 2026-11-20: a unit sent PAUSED reads back
   // ENABLED), so a create that asks for one other than ENABLED is refused here, before any request, in a build and on route B alike. This
   // replaced round 2's S3-3, which accepted PAUSED and verified it stored PAUSED. The rule is the one of a status that does not exist.
-  if (r.status !== undefined && r.status !== 'ENABLED')
-    invalid(
-      'Google does not keep a listing group’s status, so a node cannot be created with a status other than ENABLED: leave status out, and pause the ad group instead to stop its products.',
-      {
+  rule(at + '.create.status', () => {
+    if (create.status !== undefined && create.status !== 'ENABLED')
+      invalid(
+        'Google does not keep a listing group’s status, so a node cannot be created with a status other than ENABLED: leave status out, and pause the ad group instead to stop its products.',
+        {
+          operation: i,
+          field: at + '.create.status',
+          rule: 'status_value',
+          allowed: ['ENABLED'],
+        },
+      );
+  });
+  const bid = create.cpcBidMicros;
+  rule(at + '.create.cpcBidMicros', () => {
+    if (
+      bid !== undefined &&
+      !(typeof bid === 'string' ? /^\d{1,19}$/.test(bid) : Number.isSafeInteger(bid) && bid >= 0)
+    )
+      invalid(at + '.create.cpcBidMicros must be a whole number of micros, as a decimal string.', {
         operation: i,
-        field: at + '.create.status',
-        rule: 'status_value',
-        allowed: ['ENABLED'],
-      },
-    );
-  const bid = r.cpcBidMicros;
-  if (bid !== undefined && !(typeof bid === 'string' ? /^\d{1,19}$/.test(bid) : Number.isSafeInteger(bid) && bid >= 0))
-    invalid(at + '.create.cpcBidMicros must be a whole number of micros, as a decimal string.', {
-      operation: i,
-      field: at + '.create.cpcBidMicros',
-      rule: 'bid_value',
+        field: at + '.create.cpcBidMicros',
+        rule: 'bid_value',
+      });
+  });
+  const own = create.resourceName === undefined ? undefined : parseNode(c, create.resourceName, temporary);
+  // The name is compared with the ad group, so it is judged when the ad group held.
+  const named =
+    !grouped ||
+    rule(at + '.create.resourceName', () => {
+      if (create.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.adGroup !== adGroup))
+        invalid(
+          at +
+            '.create.resourceName must be a temporary name customers/' +
+            c +
+            '/adGroupCriteria/' +
+            adGroup +
+            '~-N.',
+          {operation: i, field: at + '.create.resourceName', rule: 'node_name'},
+        );
     });
-  const own = r.resourceName === undefined ? undefined : parseNode(c, r.resourceName, temporary);
-  if (r.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.adGroup !== adGroup))
-    invalid(
-      at + '.create.resourceName must be a temporary name customers/' + c + '/adGroupCriteria/' + adGroup + '~-N.',
-      {operation: i, field: at + '.create.resourceName', rule: 'node_name'},
-    );
-  if (listing.type === 'SUBDIVISION' && !own)
-    invalid(at + ' creates a subdivision; give it a temporary resourceName so its children can name it.', {
-      operation: i,
-      field: at + '.create.resourceName',
-      rule: 'subdivision_unnamed',
+  // The unnamed-subdivision rule reads the name, so it waits for a name that held.
+  if (named)
+    rule(at + '.create.resourceName', () => {
+      if (listing.type === 'SUBDIVISION' && !own)
+        invalid(at + ' creates a subdivision; give it a temporary resourceName so its children can name it.', {
+          operation: i,
+          field: at + '.create.resourceName',
+          rule: 'subdivision_unnamed',
+        });
     });
   if (listing.parentAdGroupCriterion !== undefined) {
-    const parent = parseNode(c, listing.parentAdGroupCriterion, temporary);
-    if (!parent || parent.adGroup !== adGroup)
-      invalid(at + '.create.listingGroup.parentAdGroupCriterion must be a listing group of the same ad group.', {
-        operation: i,
-        field: at + '.create.listingGroup.parentAdGroupCriterion',
-        rule: 'parent_link',
+    if (grouped)
+      rule(at + '.create.listingGroup.parentAdGroupCriterion', () => {
+        const parent = parseNode(c, listing.parentAdGroupCriterion, temporary);
+        if (!parent || parent.adGroup !== adGroup)
+          invalid(at + '.create.listingGroup.parentAdGroupCriterion must be a listing group of the same ad group.', {
+            operation: i,
+            field: at + '.create.listingGroup.parentAdGroupCriterion',
+            rule: 'parent_link',
+          });
       });
-    dimension(shoppingTree, listing.caseValue, at + '.create.listingGroup', {
-      operation: i,
-      field: at + '.create.listingGroup.caseValue',
+    rule(at + '.create.listingGroup.caseValue', () => {
+      dimension(shoppingTree, listing.caseValue, at + '.create.listingGroup', {
+        operation: i,
+        field: at + '.create.listingGroup.caseValue',
+      });
     });
-  } else if (listing.caseValue !== undefined)
-    invalid(at + ' creates the root, which has no caseValue.', {
-      operation: i,
-      field: at + '.create.listingGroup.caseValue',
-      rule: 'root_case_value',
+  } else
+    rule(at + '.create.listingGroup.caseValue', () => {
+      if (listing.caseValue !== undefined)
+        invalid(at + ' creates the root, which has no caseValue.', {
+          operation: i,
+          field: at + '.create.listingGroup.caseValue',
+          rule: 'root_case_value',
+        });
     });
+  if (set && set.found.length !== start) return undefined;
   return {
     adGroup,
     node: {
-      name: own ? String(r.resourceName) : at,
+      name: own ? String(create.resourceName) : at,
       type: listing.type,
       parent: listing.parentAdGroupCriterion,
       caseValue: listing.caseValue,
-      negative: r.negative === true,
+      negative: create.negative === true,
       ...(bid !== undefined ? {bid: String(bid)} : {}),
-      ...(r.status !== undefined ? {status: String(r.status)} : {}),
+      ...(create.status !== undefined ? {status: String(create.status)} : {}),
       op: i,
       at: at + '.create',
     },
   };
 }
 /** The review's operations, in order, and the ad group they edit. */
-function operations(p: CompiledRequest): {adGroup: string; ops: TreeOperation[]} {
+function operations(
+  p: CompiledRequest,
+  set?: VSet,
+  bad: ReadonlySet<number> = new Set(),
+): {adGroup: string; ops: TreeOperation[]} {
   const c = account(p),
     ops: TreeOperation[] = [];
   let adGroup: string | undefined;
+  // r25-violations-waves-3a: with a violation set (the request's review) each operation is judged and the ones that held are listed; the
+  // one-ad-group rule reads the ad group of an operation that held.
+  const rule = (field: string, check: () => void): boolean => (set ? set.rule(field, check) : (check(), true));
   const same = (g: string, field: string, i: number) => {
-    if (adGroup !== undefined && g !== adGroup)
-      invalid('A review edits the tree of one ad group.', {operation: i, field, rule: 'one_group'});
-    adGroup = g;
+    rule(field, () => {
+      if (adGroup !== undefined && g !== adGroup)
+        invalid('A review edits the tree of one ad group.', {operation: i, field, rule: 'one_group'});
+    });
+    adGroup ??= g;
   };
   for (const [i, op] of (bodyOperations(p) as JsonObject[]).entries()) {
     const at = 'operations[' + i + ']';
+    // An operation whose shape was refused is not read again.
+    if (bad.has(i)) continue;
     if (op.remove !== undefined) {
       const n = parseNode(c, op.remove);
-      if (!n || n.id.startsWith('-'))
-        invalid(at + '.remove must be an existing listing group of the selected customer.', {
-          operation: i,
-          field: at + '.remove',
-          rule: 'remove_target',
-        });
+      if (
+        !rule(at + '.remove', () => {
+          if (!n || n.id.startsWith('-'))
+            invalid(at + '.remove must be an existing listing group of the selected customer.', {
+              operation: i,
+              field: at + '.remove',
+              rule: 'remove_target',
+            });
+        })
+      )
+        continue;
       same(n!.adGroup, at + '.remove', i);
       ops.push({remove: op.remove, op: i, at: at + '.remove'});
       continue;
     }
-    const {adGroup: g, node} = shoppingCreate(c, op.create, at, i);
-    same(g, at + '.create.adGroup', i);
-    ops.push({create: node, op: i, at: at + '.create'});
+    const made = set ? shoppingCreate(c, op.create, at, i, false, set) : shoppingCreate(c, op.create, at, i);
+    if (!made) continue;
+    same(made.adGroup, at + '.create.adGroup', i);
+    ops.push({create: made.node, op: i, at: at + '.create'});
   }
   return {adGroup: adGroup!, ops};
 }
@@ -357,64 +444,109 @@ export function assertGoogleShoppingTree(p: CompiledRequest): void {
   const c = account(p);
   if (p.path.split('/')[3] !== c)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The Google Ads path must belong to the selected customer.');
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Listing group reviews take no query or header overrides.', {
-      field: Object.keys(p.query).length ? 'query' : 'headers',
-    });
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The scope above stands first; the body shape and the operation
+  // count are guards; a code the set does not collect (the chain limit, the Google request check) stands, after the rules recorded
+  // before it, as before; the operations are read only when their shape held; the duplicate rule reads the operations that held.
+  const set = violationSet(shoppingTreeCode);
+  const run = (field: string, check: () => void): boolean => {
+    try {
+      return set.rule(field, check);
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+  };
+  run(Object.keys(p.query).length ? 'query' : 'headers', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Listing group reviews take no query or header overrides.', {
+        field: Object.keys(p.query).length ? 'query' : 'headers',
+      });
+  });
   const b = googleBody(p.body);
   const bodyKeys = ['operations', 'responseContentType'];
   // validateOnly has a sentence of its own, which names what validates a review (r25-fr-listings, the owner's friction report A3).
   const validating = object(b) ? Object.keys(b).find(isValidateOnlyKey) : undefined;
-  if (validating) invalid(validateOnlySentence, {field: validating, allowed: bodyKeys, instead: 'provider_check'});
+  const clean = validating
+    ? run(validating, () => invalid(validateOnlySentence, {field: validating, allowed: bodyKeys, instead: 'provider_check'}))
+    : true;
+  // The shape rule would name the same key again, so a request that was refused for validateOnly is judged only when its body is no object.
   if (
-    !object(b) ||
-    Object.keys(b).some(k => !bodyKeys.includes(k)) ||
-    (b.responseContentType !== undefined && b.responseContentType !== 'RESOURCE_NAME_ONLY')
+    !run('body', () => {
+      if (
+        !object(b) ||
+        (clean &&
+          (Object.keys(b).some(k => !bodyKeys.includes(k)) ||
+            (b.responseContentType !== undefined && b.responseContentType !== 'RESOURCE_NAME_ONLY')))
+      )
+        invalid(
+          'Send operations, optionally with responseContentType RESOURCE_NAME_ONLY; validateOnly is not reviewed.',
+          !object(b)
+            ? {field: 'body'}
+            : Object.keys(b).some(k => !bodyKeys.includes(k))
+              ? {field: Object.keys(b).find(k => !bodyKeys.includes(k)), allowed: bodyKeys}
+              : {field: 'responseContentType', allowed: ['RESOURCE_NAME_ONLY']},
+        );
+    })
   )
-    invalid(
-      'Send operations, optionally with responseContentType RESOURCE_NAME_ONLY; validateOnly is not reviewed.',
-      !object(b)
-        ? {field: 'body'}
-        : Object.keys(b).some(k => !bodyKeys.includes(k))
-          ? {field: Object.keys(b).find(k => !bodyKeys.includes(k)), allowed: bodyKeys}
-          : {field: 'responseContentType', allowed: ['RESOURCE_NAME_ONLY']},
-    );
+    return set.done();
   // A tree is one chain linked by temporary names, which is never split: a longer one is refused as such (R2.5 M3, G4c). A tree the server built
   // from a source may hold more (r25-fr-listings, Q28, owner 2026-11-27: "Yes, 10,000 for built trees"); `treeLimit` checks its mark.
   const limit = treeLimit(p, shoppingTreeCode);
-  if (!p.treeBuild) assertChainWithin(b.operations, limit, p.action);
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > limit)
-    invalid('Review 1 to ' + limit + ' listing group operations.', {field: 'operations', limit});
-  validateGoogleRequest(p);
+  if (!p.treeBuild) run('operations', () => assertChainWithin(b.operations, limit, p.action));
+  if (
+    !run('operations', () => {
+      if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > limit)
+        invalid('Review 1 to ' + limit + ' listing group operations.', {field: 'operations', limit});
+    })
+  )
+    return set.done();
+  run('request', () => validateGoogleRequest(p));
+  const bad = new Set<number>();
   (b.operations as unknown[]).forEach((op, i) => {
-    if (!object(op) || Object.keys(op).length !== 1 || !['create', 'remove'].includes(Object.keys(op)[0]!))
-      invalid(
-        'Each operation creates or removes one listing group; the bid of an existing unit is changed in its own review.',
-        {operation: i, field: 'operations[' + i + ']', rule: 'operation_kind', allowed: ['create', 'remove']},
-      );
+    if (
+      !set.rule('operations[' + i + ']', () => {
+        if (!object(op) || Object.keys(op).length !== 1 || !['create', 'remove'].includes(Object.keys(op)[0]!))
+          invalid(
+            'Each operation creates or removes one listing group; the bid of an existing unit is changed in its own review.',
+            {operation: i, field: 'operations[' + i + ']', rule: 'operation_kind', allowed: ['create', 'remove']},
+          );
+      })
+    ) {
+      bad.add(i);
+      return;
+    }
     // A keyword or any other criterion beside the tree: the tree is one chain, which no other change may ride in.
-    if (op.create !== undefined && (!object(op.create) || op.create.listingGroup === undefined))
-      invalid(
-        'A listing group review takes listing group creates and removals only; send any other criterion in its own review.',
-        {
-          operation: i,
-          field: 'operations[' + i + '].create',
-          rule: 'other_criterion',
-        },
-      );
+    const o = op as JsonObject;
+    if (
+      !set.rule('operations[' + i + '].create', () => {
+        if (o.create !== undefined && (!object(o.create) || o.create.listingGroup === undefined))
+          invalid(
+            'A listing group review takes listing group creates and removals only; send any other criterion in its own review.',
+            {
+              operation: i,
+              field: 'operations[' + i + '].create',
+              rule: 'other_criterion',
+            },
+          );
+      })
+    )
+      bad.add(i);
   });
-  const {ops} = operations(p),
+  const {ops} = operations(p, set, bad),
     names = new Set<string>();
   for (const op of ops) {
     const name = op.remove ?? op.create!.name;
-    if (names.has(name))
-      invalid(name + ' appears twice in this review.', {
-        operation: op.op,
-        field: op.remove ? op.at : op.at + '.resourceName',
-        rule: 'node_twice',
-      });
+    set.rule(op.remove ? (op.at ?? 'operations') : op.at + '.resourceName', () => {
+      if (names.has(name))
+        invalid(name + ' appears twice in this review.', {
+          operation: op.op,
+          field: op.remove ? op.at : op.at + '.resourceName',
+          rule: 'node_twice',
+        });
+    });
     names.add(name);
   }
+  set.done();
 }
 
 /** What the review reads of the ad group: its type, status and campaign (with the campaign's channel and Merchant Center account). */

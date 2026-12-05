@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import type {JsonObject} from './types.js';
 import {
   recipeChoices,
@@ -112,65 +113,112 @@ function texts(b: JsonObject, key: string, type: string): string[] {
 
 /** Compiles a Performance Max brief to one reviewed build step; nothing is read or sent. */
 export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
+  // r25-violations-waves-3a: every broken input of the brief at once, in the old order. The brief's refusals are the contract's own codes
+  // (invalid, required, destination, text limit, money, date), which the set lists with their codes; the first one is the old first
+  // refusal. A rule that reads a value another rule judged runs only after that value held (the short description reads the descriptions,
+  // the image total the three lists, the numeric-ID rule the two lists). A code the set does not collect stands after what was recorded.
+  const set = violationSet('RECIPE_INPUT_INVALID', [
+    'RECIPE_INPUT_REQUIRED',
+    'DESTINATION_REQUIRED',
+    'AD_TEXT_LIMIT',
+    'INVALID_RECIPE_MONEY',
+    'RECIPE_DATE_INVALID',
+  ]);
+  const got = <T>(field: string, fn: () => T): T | undefined => {
+    let out: T | undefined;
+    try {
+      set.rule(field, () => {
+        out = fn();
+      });
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+    return out;
+  };
   const account = String(b.account_id).replace(/-/g, '');
-  if (!/^[1-9][0-9]{0,18}$/.test(account)) invalid('Use the exact numeric Google customer ID.', 'account_id');
+  got('account_id', () => {
+    if (!/^[1-9][0-9]{0,18}$/.test(account)) invalid('Use the exact numeric Google customer ID.', 'account_id');
+  });
   // The goal policy and the EU declaration are the person's own explicit choices: read by their declared values, never defaulted (AMCP-08).
-  const goalPolicy = recipeEnum(b, 'conversion_goal_policy', googlePmaxRecipe.inputs.conversion_goal_policy) as string,
-    euDeclaration = recipeEnum(
-      b,
-      'contains_eu_political_advertising',
-      googlePmaxRecipe.inputs.contains_eu_political_advertising,
-    ) as string;
+  const goalPolicy = got(
+    'conversion_goal_policy',
+    () => recipeEnum(b, 'conversion_goal_policy', googlePmaxRecipe.inputs.conversion_goal_policy) as string,
+  );
+  const euDeclaration = got(
+    'contains_eu_political_advertising',
+    () =>
+      recipeEnum(
+        b,
+        'contains_eu_political_advertising',
+        googlePmaxRecipe.inputs.contains_eu_political_advertising,
+      ) as string,
+  );
   for (const key of ['target_cpa', 'target_roas', 'cpc_bid', 'cpc_bid_ceiling', 'bidding_strategy', 'atomic'])
-    if (b[key] !== undefined && !(key === 'atomic' && b.atomic === true))
-      invalid(
-        'This workflow uses Maximize Conversions without a target and is always one all-or-nothing build; choose a native plan for another bidding strategy.',
-        key,
-      );
-  let url: URL;
-  try {
-    url = new URL(b.destination_url);
-  } catch {
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
-  }
-  if (url.protocol !== 'https:' || url.username || url.password)
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
-  const headlines = texts(b, 'headlines', 'HEADLINE'),
-    longHeadlines = texts(b, 'long_headlines', 'LONG_HEADLINE'),
-    descriptions = texts(b, 'descriptions', 'DESCRIPTION');
+    got(key, () => {
+      if (b[key] !== undefined && !(key === 'atomic' && b.atomic === true))
+        invalid(
+          'This workflow uses Maximize Conversions without a target and is always one all-or-nothing build; choose a native plan for another bidding strategy.',
+          key,
+        );
+    });
+  // The protocol rule reads the parsed URL, so it waits for the URL to parse.
+  const parsed = got('destination_url', () => {
+    try {
+      return new URL(b.destination_url);
+    } catch {
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
+    }
+  });
+  const url = parsed && got('destination_url', () => {
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password)
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+    return parsed;
+  });
+  const headlines = got('headlines', () => texts(b, 'headlines', 'HEADLINE')),
+    longHeadlines = got('long_headlines', () => texts(b, 'long_headlines', 'LONG_HEADLINE')),
+    descriptions = got('descriptions', () => texts(b, 'descriptions', 'DESCRIPTION'));
   // Google's short description: at least one description of at most 60 characters (google-pmax-build.ts).
   const short = pmaxAssetRequirements.short_description;
-  if (descriptions.filter(t => [...t].length <= short.max_length).length < short.min)
-    throw new MirrorError(
-      'AD_TEXT_LIMIT',
-      'Performance Max needs at least one description of at most 60 characters (Google’s short description). Shorten one of the descriptions.',
-      {field: 'descriptions', short_max_length: short.max_length},
-    );
-  if (typeof b.business_name !== 'string' || !b.business_name.trim() || [...b.business_name].length > 25)
-    invalid('Use a business name of at most 25 characters.', 'business_name');
-  const asset = (key: string, min: number, max: number) =>
-    list(b, key, min, max).map(id => {
-      if (!/^[1-9][0-9]{0,18}$/.test(id))
-        invalid('Use the numeric IDs of image assets already in this Google account.', key);
-      return 'customers/' + account + '/assets/' + id;
+  if (descriptions)
+    got('descriptions', () => {
+      if (descriptions.filter(t => [...t].length <= short.max_length).length < short.min)
+        throw new MirrorError(
+          'AD_TEXT_LIMIT',
+          'Performance Max needs at least one description of at most 60 characters (Google’s short description). Shorten one of the descriptions.',
+          {field: 'descriptions', short_max_length: short.max_length},
+        );
     });
+  got('business_name', () => {
+    if (typeof b.business_name !== 'string' || !b.business_name.trim() || [...b.business_name].length > 25)
+      invalid('Use a business name of at most 25 characters.', 'business_name');
+  });
+  const asset = (key: string, min: number, max: number) =>
+    got(key, () =>
+      list(b, key, min, max).map(id => {
+        if (!/^[1-9][0-9]{0,18}$/.test(id))
+          invalid('Use the numeric IDs of image assets already in this Google account.', key);
+        return 'customers/' + account + '/assets/' + id;
+      }),
+    );
   // An optional list of image assets (AMCP-08): left out, blank or empty is none; any other shape is invalid and says the size it takes, never "missing".
-  const optionalAssets = (key: 'portrait_image_asset_ids' | 'tall_portrait_image_asset_ids'): string[] => {
-    const v = b[key],
-      spec = googlePmaxRecipe.inputs[key];
-    if (v === undefined || v === '') return [];
-    const shape = {received_type: recipeValueType(v), min: spec.min, max: spec.max};
-    if (
-      !Array.isArray(v) ||
-      v.length > spec.max! ||
-      v.some(x => typeof x !== 'string' || !x.trim()) ||
-      new Set(v).size !== v.length
-    )
-      invalid('Use a list of nonempty text items, each once, within the size the details give.', key, shape);
-    if (v.some(id => !/^[1-9][0-9]{0,18}$/.test(id)))
-      invalid('Use the numeric IDs of image assets already in this Google account.', key, shape);
-    return v.map(id => 'customers/' + account + '/assets/' + id);
-  };
+  const optionalAssets = (key: 'portrait_image_asset_ids' | 'tall_portrait_image_asset_ids') =>
+    got(key, (): string[] => {
+      const v = b[key],
+        spec = googlePmaxRecipe.inputs[key];
+      if (v === undefined || v === '') return [];
+      const shape = {received_type: recipeValueType(v), min: spec.min, max: spec.max};
+      if (
+        !Array.isArray(v) ||
+        v.length > spec.max! ||
+        v.some(x => typeof x !== 'string' || !x.trim()) ||
+        new Set(v).size !== v.length
+      )
+        invalid('Use a list of nonempty text items, each once, within the size the details give.', key, shape);
+      if (v.some(id => !/^[1-9][0-9]{0,18}$/.test(id)))
+        invalid('Use the numeric IDs of image assets already in this Google account.', key, shape);
+      return v.map(id => 'customers/' + account + '/assets/' + id);
+    });
   const images = asset('marketing_image_asset_ids', 1, 20),
     squares = asset('square_image_asset_ids', 1, 20),
     logos = asset('logo_asset_ids', 1, 5),
@@ -178,36 +226,57 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     tallPortraits = optionalAssets('tall_portrait_image_asset_ids');
   // Google takes 20 images in all across the landscape, square and portrait lists (the pinned combined cap, google-pmax-build.ts); the tall
   // portrait list is counted nowhere.
-  if (images.length + squares.length + portraits.length > 20)
-    invalid('Performance Max takes at most 20 images per asset group.', 'marketing_image_asset_ids');
-  const locations = list(b, 'country_criterion_ids', 1, 20),
-    languages = list(b, 'language_criterion_ids', 1, 10);
-  if ([...locations, ...languages].some(id => !/^\d+$/.test(id)))
-    invalid('Use native numeric Google geo/language criterion IDs.', 'country_criterion_ids');
-  const amount = currencyMicros(b.daily_budget, b.currency, 'daily budget');
+  if (images && squares && portraits)
+    got('marketing_image_asset_ids', () => {
+      if (images.length + squares.length + portraits.length > 20)
+        invalid('Performance Max takes at most 20 images per asset group.', 'marketing_image_asset_ids');
+    });
+  const locations = got('country_criterion_ids', () => list(b, 'country_criterion_ids', 1, 20)),
+    languages = got('language_criterion_ids', () => list(b, 'language_criterion_ids', 1, 10));
+  if (locations && languages)
+    got('country_criterion_ids', () => {
+      if ([...locations, ...languages].some(id => !/^\d+$/.test(id)))
+        invalid('Use native numeric Google geo/language criterion IDs.', 'country_criterion_ids');
+    });
+  const amountHeld = got('daily_budget', () => currencyMicros(b.daily_budget, b.currency, 'daily budget'));
   // The asset group's name: the campaign's name with a suffix unless the brief names it (AMCP-08); 1 to 128 characters as Google counts them. The
   // control characters are refused whole (the C0 and C1 controls and the line and paragraph separators, the lead's review S4-7); the quote and the
   // backslash are not controls, and a campaign name allows them too.
   const named = b.asset_group_name !== undefined && b.asset_group_name !== '',
     groupName: string = named ? b.asset_group_name : (b.name + ' · asset group').slice(0, 128);
-  if (
+  const groupNameRule = () =>
     named &&
     (typeof groupName !== 'string' ||
       !groupName.trim() ||
       [...groupName].length > groupNameInput.max! ||
-      /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(groupName))
-  )
-    invalid('Use an asset group name of 1 to 128 characters, without control characters.', 'asset_group_name', {
-      received_type: recipeValueType(b.asset_group_name),
-      min: groupNameInput.min,
-      max: groupNameInput.max,
-    });
+      /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(groupName));
+  got('asset_group_name', () => {
+    if (groupNameRule())
+      invalid('Use an asset group name of 1 to 128 characters, without control characters.', 'asset_group_name', {
+        received_type: recipeValueType(b.asset_group_name),
+        min: groupNameInput.min,
+        max: groupNameInput.max,
+      });
+  });
   // Presence-only (or presence or interest) location targeting; left out, Google's default applies, as before (AMCP-08). Read by its declared values.
-  const geoType = recipeEnum(b, 'positive_geo_target_type', googlePmaxRecipe.inputs.positive_geo_target_type, true) as
-    string | undefined;
+  const geoType = got(
+    'positive_geo_target_type',
+    () =>
+      recipeEnum(b, 'positive_geo_target_type', googlePmaxRecipe.inputs.positive_geo_target_type, true) as
+        | string
+        | undefined,
+  );
   // Final URL expansion, opted in or out; left out, Google's default applies (the lead's addition, AMCP-08). Read by its declared values.
-  const expansion = recipeEnum(b, 'final_url_expansion', googlePmaxRecipe.inputs.final_url_expansion, true) as
-    string | undefined;
+  const expansion = got(
+    'final_url_expansion',
+    () =>
+      recipeEnum(b, 'final_url_expansion', googlePmaxRecipe.inputs.final_url_expansion, true) as string | undefined,
+  );
+  // The two dates are judged here and set below, by the one reader the Search recipes use too.
+  got('dates', () => recipeDates(b, () => undefined));
+  set.done();
+  // Every rule held, so every value is there.
+  const amount = amountHeld!;
   const name = (kind: string, n: number) => 'customers/' + account + '/' + kind + '/-' + n,
     budget = name('campaignBudgets', 1),
     campaign = name('campaigns', 2),
@@ -235,9 +304,9 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     campaignCreate[k + '_time'] = b[k] + (k === 'start_date' ? ' 00:00:00' : ' 23:59:59');
   });
   const textAssets: [string, string][] = [
-    ...headlines.map(t => ['HEADLINE', t] as [string, string]),
-    ...longHeadlines.map(t => ['LONG_HEADLINE', t] as [string, string]),
-    ...descriptions.map(t => ['DESCRIPTION', t] as [string, string]),
+    ...headlines!.map(t => ['HEADLINE', t] as [string, string]),
+    ...longHeadlines!.map(t => ['LONG_HEADLINE', t] as [string, string]),
+    ...descriptions!.map(t => ['DESCRIPTION', t] as [string, string]),
     ['BUSINESS_NAME', b.business_name],
   ];
   const ops: JsonObject[] = [
@@ -253,12 +322,12 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
       },
     },
     {campaign_operation: {create: campaignCreate}},
-    ...locations.map(id => ({
+    ...locations!.map(id => ({
       campaign_criterion_operation: {
         create: {campaign, location: {geo_target_constant: 'geoTargetConstants/' + id}},
       },
     })),
-    ...languages.map(id => ({
+    ...languages!.map(id => ({
       campaign_criterion_operation: {
         create: {campaign, language: {language_constant: 'languageConstants/' + id}},
       },
@@ -272,7 +341,7 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
           resource_name: group,
           name: groupName,
           campaign,
-          final_urls: [url.href],
+          final_urls: [url!.href],
           // Under the paused campaign the asset group starts ENABLED; enabling the campaign is the one activation.
           status: 'ENABLED',
         },
@@ -281,21 +350,21 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     ...textAssets.map(([field_type], i) => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: name('assets', 100 + i), field_type}},
     })),
-    ...images.map(a => ({
+    ...images!.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'MARKETING_IMAGE'}},
     })),
-    ...squares.map(a => ({
+    ...squares!.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'SQUARE_MARKETING_IMAGE'}},
     })),
-    ...portraits.map(a => ({
+    ...portraits!.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'PORTRAIT_MARKETING_IMAGE'}},
     })),
-    ...tallPortraits.map(a => ({
+    ...tallPortraits!.map(a => ({
       asset_group_asset_operation: {
         create: {asset_group: group, asset: a, field_type: 'TALL_PORTRAIT_MARKETING_IMAGE'},
       },
     })),
-    ...logos.map(a => ({
+    ...logos!.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'LOGO'}},
     })),
   ];

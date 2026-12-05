@@ -5,6 +5,7 @@ import type {Classify, ReadBuilder, ReviewedFamily, VerificationRead} from './re
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {snake} from './write-common.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Customer lifecycle goals, Google Ads API v25 (F-80). v25 has no lifecycle goal configuration: new customer
@@ -76,171 +77,259 @@ interface Op {
   block?: string;
 }
 /** The documented value-setting relations (GoalError, CampaignGoalConfigError). */
-function checkValues(v: unknown, where: string) {
+/** One rule of a request's set (r25-violations-waves-3a): judges it, records a refusal and goes on; true when it held. */
+type Rule = (field: string, check: () => void) => boolean;
+const direct: Rule = (_field, check) => (check(), true);
+function checkValues(v: unknown, where: string, rule: Rule = direct) {
   if (v === undefined) return;
-  if (!object(v)) invalid(where + ' must be an object of ' + valueFields.join(', ') + '.', where);
-  for (const [k, x] of Object.entries(v)) {
-    if (!valueFields.includes(k))
-      invalid(where + '.' + k + ' is not a value setting.', where + '.' + k, {allowed: valueFields});
-    if (typeof x !== 'number' || !Number.isFinite(x)) invalid(where + '.' + k + ' must be a number.', where + '.' + k);
+  if (!rule(where, () => !object(v) && invalid(where + ' must be an object of ' + valueFields.join(', ') + '.', where)))
+    return;
+  const values = v as JsonObject;
+  let held = true;
+  for (const [k, x] of Object.entries(values)) {
+    if (
+      !rule(where + '.' + k, () => {
+        if (!valueFields.includes(k))
+          invalid(where + '.' + k + ' is not a value setting.', where + '.' + k, {allowed: valueFields});
+        if (typeof x !== 'number' || !Number.isFinite(x))
+          invalid(where + '.' + k + ' must be a number.', where + '.' + k);
+      })
+    )
+      held = false;
   }
-  const pair = (high: string, base: string) => {
-    if (v[high] === undefined) return;
-    if (v[base] === undefined) invalid(where + '.' + high + ' needs ' + base + ' as well.', where + '.' + base);
-    if (!(v[high] > v[base])) invalid(where + '.' + high + ' must be greater than ' + base + '.', where + '.' + high);
-  };
+  // The relations read the numbers, so they wait for every value to hold.
+  if (!held) return;
+  const pair = (high: string, base: string) =>
+    rule(where + '.' + high, () => {
+      if (values[high] === undefined) return;
+      if (values[base] === undefined) invalid(where + '.' + high + ' needs ' + base + ' as well.', where + '.' + base);
+      if (!(values[high] > values[base]))
+        invalid(where + '.' + high + ' must be greater than ' + base + '.', where + '.' + high);
+    });
   pair('high_lifetime_value_multiplier', 'value_multiplier');
   pair('additional_high_lifetime_value', 'additional_value');
 }
-function checkBlock(kind: Kind, block: string, value: unknown, where: string) {
-  if (!object(value)) invalid(where + ' must be an object.', where);
+function checkBlock(kind: Kind, block: string, value: unknown, where: string, rule: Rule = direct) {
+  if (!rule(where, () => !object(value) && invalid(where + ' must be an object.', where))) return;
+  const v = value as JsonObject;
   const allowed = kind === 'goals' ? ['value_settings'] : configSettings[block]!.fields;
-  for (const k of Object.keys(value))
-    if (!allowed.includes(k))
-      invalid(where + '.' + k + ' is not a field of ' + block + '.', where + '.' + k, {allowed});
+  for (const k of Object.keys(v))
+    rule(where + '.' + k, () => {
+      if (!allowed.includes(k))
+        invalid(where + '.' + k + ' is not a field of ' + block + '.', where + '.' + k, {allowed});
+    });
   checkValues(
-    value.value_settings ?? value.value_settings_override,
+    v.value_settings ?? v.value_settings_override,
     where + (kind === 'goals' ? '.value_settings' : '.value_settings_override'),
+    rule,
   );
-  if (value.target_option !== undefined && !['TARGET_ALL', 'TARGET_SPECIFIC'].includes(value.target_option))
-    invalid(where + '.target_option must be TARGET_ALL or TARGET_SPECIFIC.', where + '.target_option');
+  rule(where + '.target_option', () => {
+    if (v.target_option !== undefined && !['TARGET_ALL', 'TARGET_SPECIFIC'].includes(v.target_option))
+      invalid(where + '.target_option must be TARGET_ALL or TARGET_SPECIFIC.', where + '.target_option');
+  });
   for (const flag of ['enable_bid_adjustments_for_loyalty_members', 'show_targeted_loyalty_member_benefits_in_pla'])
-    if (value[flag] !== undefined && typeof value[flag] !== 'boolean')
-      invalid(where + '.' + flag + ' must be true or false.', where + '.' + flag);
-  if (
-    block === 'campaign_new_customer_acquisition_settings' &&
-    value.target_option === 'TARGET_SPECIFIC' &&
-    value.value_settings_override !== undefined
-  )
-    invalid(
-      where + ': new customer acquisition that targets new customers only (TARGET_SPECIFIC) takes no override values.',
-      where + '.value_settings_override',
-    );
+    rule(where + '.' + flag, () => {
+      if (v[flag] !== undefined && typeof v[flag] !== 'boolean')
+        invalid(where + '.' + flag + ' must be true or false.', where + '.' + flag);
+    });
+  rule(where + '.value_settings_override', () => {
+    if (
+      block === 'campaign_new_customer_acquisition_settings' &&
+      v.target_option === 'TARGET_SPECIFIC' &&
+      v.value_settings_override !== undefined
+    )
+      invalid(
+        where +
+          ': new customer acquisition that targets new customers only (TARGET_SPECIFIC) takes no override values.',
+        where + '.value_settings_override',
+      );
+  });
 }
 /** The request's operations, checked against the contract before any read. */
-function operations(p: CompiledRequest): Op[] {
+function operations(p: CompiledRequest, set?: ReturnType<typeof violationSet>): Op[] {
+  // r25-violations-waves-3a: with a violation set (the request's review) every rule of every operation is judged, in the old order, and
+  // the operations that held are returned; without one (the reads and the state of the review) the first refusal stands, as before. The
+  // body, the operation list and an operation's shape are guards; the block's fields and the mask rules read a block that held.
+  const rule: Rule = set ? (field, check) => set.rule(field, check) : direct;
   const kind = googleLifecycleGoalKind(p)!,
     id = account(p),
     body = snakeKeys(p.body) as JsonObject;
-  if (!object(body)) invalid('Send {operations: [...]}.', 'payload');
+  if (!rule('payload', () => !object(body) && invalid('Send {operations: [...]}.', 'payload'))) return [];
   const unknown = Object.keys(body).filter(k => !['operations', 'partial_failure'].includes(k));
-  if (unknown.length)
-    invalid(
-      'This request takes operations and optionally partial_failure: false; ' +
-        unknown.join(', ') +
-        ' is not accepted.',
-      unknown[0]!,
-      {allowed: ['operations', 'partial_failure']},
-    );
-  if (body.partial_failure !== undefined && body.partial_failure !== false)
-    invalid('partial_failure must be false or omitted: every operation applies, or none.', 'partial_failure');
-  if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
-    invalid('Send 1–25 operations.', 'operations');
+  rule(unknown[0] ?? 'payload', () => {
+    if (unknown.length)
+      invalid(
+        'This request takes operations and optionally partial_failure: false; ' +
+          unknown.join(', ') +
+          ' is not accepted.',
+        unknown[0]!,
+        {allowed: ['operations', 'partial_failure']},
+      );
+  });
+  rule('partial_failure', () => {
+    if (body.partial_failure !== undefined && body.partial_failure !== false)
+      invalid('partial_failure must be false or omitted: every operation applies, or none.', 'partial_failure');
+  });
+  if (
+    !rule('operations', () => {
+      if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
+        invalid('Send 1–25 operations.', 'operations');
+    })
+  )
+    return [];
   const blocks = kind === 'goals' ? Object.keys(goalSettings) : Object.keys(configSettings),
     names = new Set<string>(),
     pattern =
       kind === 'goals'
         ? new RegExp('^customers/' + id + '/goals/[1-9][0-9]*$')
         : new RegExp('^customers/' + id + '/campaignGoalConfigs/[1-9][0-9]*~[1-9][0-9]*$');
-  return body.operations.map((raw: unknown, index: number): Op => {
+  const out: Op[] = [];
+  (body.operations as unknown[]).forEach((raw: unknown, index: number) => {
     const where = 'operations[' + index + ']';
-    if (!object(raw)) invalid(where + ' must be an object.', where);
-    const types = (['create', 'update', 'remove'] as const).filter(t => raw[t] !== undefined);
-    if (types.length !== 1 || (types[0] === 'remove' && kind === 'goals'))
-      invalid(
-        where +
-          ' must contain exactly one of ' +
-          (kind === 'goals' ? 'create or update (goals are not removed)' : 'create, update or remove') +
-          '.',
-        where,
-      );
-    const type = types[0]!;
-    const extra = Object.keys(raw).filter(k => ![type, 'update_mask'].includes(k));
-    if (extra.length || (type !== 'update' && raw.update_mask !== undefined))
-      invalid(where + ': only update takes update_mask.', where + '.update_mask');
-    if (type === 'remove') {
-      if (typeof raw.remove !== 'string' || !pattern.test(raw.remove))
-        invalid(where + '.remove must name one of this customer’s campaign goal configs.', where + '.remove');
-      if (names.has(raw.remove)) invalid('A config appears twice in one request.', where + '.remove');
-      names.add(raw.remove);
-      return {index, type, record: {}, name: raw.remove, mask: []};
-    }
-    const record = raw[type];
-    if (!object(record)) invalid(where + '.' + type + ' must be an object.', where + '.' + type);
-    const present = blocks.filter(b => record[b] !== undefined);
-    if (present.length !== 1)
-      invalid(where + '.' + type + ' must carry exactly one of ' + blocks.join(', ') + '.', where + '.' + type, {
-        allowed: blocks,
-      });
-    const block = present[0]!;
-    checkBlock(kind, block, record[block], where + '.' + type + '.' + block);
-    const identity = kind === 'configs' ? ['campaign', 'goal'] : [];
-    if (type === 'create') {
-      for (const k of Object.keys(record))
-        if (k !== block && !identity.includes(k))
+    if (!rule(where, () => !object(raw) && invalid(where + ' must be an object.', where))) return;
+    const o = raw as JsonObject;
+    const types = (['create', 'update', 'remove'] as const).filter(t => o[t] !== undefined);
+    if (
+      !rule(where, () => {
+        if (types.length !== 1 || (types[0] === 'remove' && kind === 'goals'))
           invalid(
             where +
-              '.create.' +
-              k +
-              (k === 'resource_name' ? ': Google names a new resource.' : ' is not a field this request sets.'),
-            where + '.create.' + k,
+              ' must contain exactly one of ' +
+              (kind === 'goals' ? 'create or update (goals are not removed)' : 'create, update or remove') +
+              '.',
+            where,
           );
-      if (kind === 'configs') {
-        if (
-          typeof record.campaign !== 'string' ||
-          !new RegExp('^customers/' + id + '/campaigns/[1-9][0-9]*$').test(record.campaign)
-        )
-          invalid(where + '.create.campaign must name one of this customer’s campaigns.', where + '.create.campaign');
-        if (
-          typeof record.goal !== 'string' ||
-          !new RegExp('^customers/' + id + '/goals/[1-9][0-9]*$').test(record.goal)
-        )
-          invalid(where + '.create.goal must name one of this customer’s goals.', where + '.create.goal');
-      }
-      return {index, type, record, mask: [], block};
-    }
-    const name = record.resource_name;
-    if (typeof name !== 'string' || !pattern.test(name))
-      invalid(
-        where +
-          '.update.resource_name must name one of this customer’s ' +
-          (kind === 'goals' ? 'goals' : 'campaign goal configs') +
-          '.',
-        where + '.update.resource_name',
-      );
-    if (names.has(name)) invalid('A resource appears twice in one request.', where + '.update.resource_name');
-    names.add(name);
-    for (const k of Object.keys(record))
-      if (k !== block && k !== 'resource_name')
-        invalid(
-          where + '.update.' + k + (identity.includes(k) ? ' is immutable.' : ' is not a field this request sets.'),
-          where + '.update.' + k,
-        );
-    const mask = typeof raw.update_mask === 'string' ? raw.update_mask.split(',').map(f => snake(f.trim())) : [];
-    const leaves = (v: JsonObject, prefix: string): string[] =>
-      Object.entries(v).flatMap(([k, x]) => (object(x) ? leaves(x, prefix + k + '.') : [prefix + k]));
-    const sent = leaves(record[block], block + '.');
-    if (
-      !mask.length ||
-      mask.some(f => !f.startsWith(block + '.')) ||
-      sent.some(f => !mask.includes(f)) ||
-      mask.some(f => !sent.includes(f))
+      })
     )
-      invalid(
-        where +
-          '.update_mask must list exactly the fields sent in ' +
-          block +
-          ' (' +
-          sent.join(', ') +
-          '); a masked field without a value would be cleared.',
-        where + '.update_mask',
-        {expected: sent.join(',')},
-      );
-    return {index, type, record, name, mask, block};
+      return;
+    const type = types[0]!;
+    const extra = Object.keys(o).filter(k => ![type, 'update_mask'].includes(k));
+    let held = rule(where + '.update_mask', () => {
+      if (extra.length || (type !== 'update' && o.update_mask !== undefined))
+        invalid(where + ': only update takes update_mask.', where + '.update_mask');
+    });
+    if (type === 'remove') {
+      const name = o.remove;
+      if (
+        rule(where + '.remove', () => {
+          if (typeof name !== 'string' || !pattern.test(name))
+            invalid(where + '.remove must name one of this customer’s campaign goal configs.', where + '.remove');
+        })
+      ) {
+        held =
+          rule(where + '.remove', () => {
+            if (names.has(name)) invalid('A config appears twice in one request.', where + '.remove');
+          }) && held;
+        names.add(name);
+        if (held) out.push({index, type, record: {}, name, mask: []});
+      }
+      return;
+    }
+    const record = o[type];
+    if (!rule(where + '.' + type, () => !object(record) && invalid(where + '.' + type + ' must be an object.', where + '.' + type)))
+      return;
+    const r = record as JsonObject;
+    const present = blocks.filter(b => r[b] !== undefined);
+    if (
+      !rule(where + '.' + type, () => {
+        if (present.length !== 1)
+          invalid(where + '.' + type + ' must carry exactly one of ' + blocks.join(', ') + '.', where + '.' + type, {
+            allowed: blocks,
+          });
+      })
+    )
+      return;
+    const block = present[0]!;
+    const before = set?.found.length ?? 0;
+    checkBlock(kind, block, r[block], where + '.' + type + '.' + block, rule);
+    // The mask rule reads the leaves of the block, so it waits for a block that held.
+    const blockHeld = !set || set.found.length === before;
+    const identity = kind === 'configs' ? ['campaign', 'goal'] : [];
+    if (type === 'create') {
+      for (const k of Object.keys(r))
+        rule(where + '.create.' + k, () => {
+          if (k !== block && !identity.includes(k))
+            invalid(
+              where +
+                '.create.' +
+                k +
+                (k === 'resource_name' ? ': Google names a new resource.' : ' is not a field this request sets.'),
+              where + '.create.' + k,
+            );
+        });
+      if (kind === 'configs') {
+        rule(where + '.create.campaign', () => {
+          if (
+            typeof r.campaign !== 'string' ||
+            !new RegExp('^customers/' + id + '/campaigns/[1-9][0-9]*$').test(r.campaign)
+          )
+            invalid(where + '.create.campaign must name one of this customer’s campaigns.', where + '.create.campaign');
+        });
+        rule(where + '.create.goal', () => {
+          if (typeof r.goal !== 'string' || !new RegExp('^customers/' + id + '/goals/[1-9][0-9]*$').test(r.goal))
+            invalid(where + '.create.goal must name one of this customer’s goals.', where + '.create.goal');
+        });
+      }
+      if (!set || set.found.length === before) out.push({index, type, record: r, mask: [], block});
+      return;
+    }
+    const name = r.resource_name;
+    const named = rule(where + '.update.resource_name', () => {
+      if (typeof name !== 'string' || !pattern.test(name))
+        invalid(
+          where +
+            '.update.resource_name must name one of this customer’s ' +
+            (kind === 'goals' ? 'goals' : 'campaign goal configs') +
+            '.',
+          where + '.update.resource_name',
+        );
+    });
+    if (named) {
+      rule(where + '.update.resource_name', () => {
+        if (names.has(name)) invalid('A resource appears twice in one request.', where + '.update.resource_name');
+      });
+      names.add(name);
+    }
+    for (const k of Object.keys(r))
+      rule(where + '.update.' + k, () => {
+        if (k !== block && k !== 'resource_name')
+          invalid(
+            where + '.update.' + k + (identity.includes(k) ? ' is immutable.' : ' is not a field this request sets.'),
+            where + '.update.' + k,
+          );
+      });
+    const mask = typeof o.update_mask === 'string' ? o.update_mask.split(',').map(f => snake(f.trim())) : [];
+    if (blockHeld) {
+      const leaves = (v: JsonObject, prefix: string): string[] =>
+        Object.entries(v).flatMap(([k, x]) => (object(x) ? leaves(x, prefix + k + '.') : [prefix + k]));
+      const sent = leaves(r[block], block + '.');
+      rule(where + '.update_mask', () => {
+        if (
+          !mask.length ||
+          mask.some(f => !f.startsWith(block + '.')) ||
+          sent.some(f => !mask.includes(f)) ||
+          mask.some(f => !sent.includes(f))
+        )
+          invalid(
+            where +
+              '.update_mask must list exactly the fields sent in ' +
+              block +
+              ' (' +
+              sent.join(', ') +
+              '); a masked field without a value would be cleared.',
+            where + '.update_mask',
+            {expected: sent.join(',')},
+          );
+      });
+    }
+    if (!set || set.found.length === before) out.push({index, type, record: r, name, mask, block});
   });
+  return out;
 }
 export function assertGoogleLifecycleGoals(p: CompiledRequest) {
-  operations(p);
+  const set = violationSet('INVALID_GOOGLE_LIFECYCLE_GOAL');
+  operations(p, set);
+  set.done();
 }
 type Read = CompiledRequest & {googleLifecycleGoalRead?: true};
 const search = (classify: Classify, p: CompiledRequest, query: string, extra: JsonObject = {}): Read =>
