@@ -74,7 +74,7 @@ export function assertDV360BiddingFile(p: CompiledRequest): void {
       403,
     );
   const set = violationSet('INVALID_DV360_CUSTOM_BIDDING_FILE');
-  set.rule('path', () => {
+  const pathed = set.rule('path', () => {
     if (!id(algorithmOf(p))) invalid('The path names a custom bidding algorithm ID.');
   });
   set.rule('headers', () => {
@@ -103,6 +103,8 @@ export function assertDV360BiddingFile(p: CompiledRequest): void {
     !obj(ref)
   )
     return set.done();
+  // The reference is compared with the algorithm of the path: it is judged only when the path held.
+  if (!pathed) return set.done();
   set.rule(f + '.resourceName', () => {
     if (
       typeof ref.resourceName !== 'string' ||

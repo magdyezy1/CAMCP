@@ -24,7 +24,7 @@ import {assertCriteoCampaign} from '../dist/src/criteo-campaign-writes.js';
 import {assertCriteoKeywords} from '../dist/src/criteo-line-item-bidding.js';
 import {assertGtmWorkflow} from '../dist/src/gtm-workflow-writes.js';
 import {assertGtmWorkspace} from '../dist/src/gtm-workspace-writes.js';
-import {previewConsentPlan} from '../dist/src/gtm-consent-plans.js';
+import {createConsentPlan, previewConsentPlan} from '../dist/src/gtm-consent-plans.js';
 import {gtmDiagnostics} from '../dist/src/gtm-diagnostics.js';
 import {assertAppleEntityWrite} from '../dist/src/apple-entity-writes.js';
 import {validateApplePlan} from '../dist/src/apple-native.js';
@@ -324,7 +324,7 @@ test('DV360 Demand Gen ad: the ad group, the type, the name and the status toget
     caught(() =>
       assertDV360Ad(
         dv('POST', '/v4/advertisers/123/adGroupAds', {
-          adGroupId: 'x',
+          adGroupId: '0',
           displayName: ' ',
           entityStatus: 'ENTITY_STATUS_ARCHIVED',
         }),
@@ -765,6 +765,172 @@ test('Tag Manager diagnostics: the IDs and their hierarchy together, with the mi
   );
   together(e, 'INVALID_ARGUMENT', ['account_id', 'workspace_id', 'container_id'], 3, 'account_id');
   assert.equal(e.details.violations[2].code, 'MISSING_PARAMETER');
+});
+
+test('review fixes: a refused input is never read by a dependent rule, and no element crashes a rule', async () => {
+  // S1-2: a path segment that is no algorithm ID is refused alone; the reference is not compared with it.
+  alone(
+    caught(() =>
+      assertDV360BiddingFile(
+        dv(
+          'POST',
+          '/v4/customBiddingAlgorithms/(/scripts',
+          {script: {resourceName: 'customBiddingAlgorithms/1/scriptRef/r'}},
+          {query: {advertiserId: '123'}},
+        ),
+      ),
+    ),
+    'INVALID_DV360_CUSTOM_BIDDING_FILE',
+    'path',
+  );
+  // S1-3: a null product dimension is refused, not a crash; the query rule stays first.
+  const group = {
+    lineItemId: '1',
+    adGroupFormat: 'AD_GROUP_FORMAT_DEMAND_GEN',
+    displayName: 'g',
+    entityStatus: 'ENTITY_STATUS_PAUSED',
+    adGroupInventoryControl: {adGroupInventoryStrategy: 'AD_GROUP_INVENTORY_STRATEGY_ALL_GOOGLE_INVENTORY'},
+  };
+  const nullDim = caught(() =>
+    assertDV360AdGroup(
+      dv(
+        'POST',
+        '/v4/advertisers/123/adGroups',
+        {
+          ...group,
+          productFeedData: {
+            productMatchDimensions: [null, {productOfferId: 'a', customLabel: {key: 'CUSTOM_LABEL_KEY_0', value: 'v'}}],
+          },
+        },
+        {query: {x: '1'}},
+      ),
+    ),
+  );
+  assertRefused(nullDim, 'INVALID_DV360_AD_GROUP');
+  assert.equal(nullDim.details.field, 'query');
+  // S2-5: two outer rules of the ad group (the query and the name) together.
+  together(
+    caught(() =>
+      assertDV360AdGroup(dv('POST', '/v4/advertisers/123/adGroups', {...group, displayName: ' '}, {query: {z: '1'}})),
+    ),
+    'INVALID_DV360_AD_GROUP',
+    ['query', 'displayName'],
+    2,
+    'query',
+  );
+  // S2-2: a masked field that was never sent is refused once, not judged again.
+  alone(
+    caught(() =>
+      assertDV360Ad(
+        dv('PATCH', '/v4/advertisers/123/adGroupAds/9', {displayName: 'x'}, {query: {updateMask: 'entityStatus'}}),
+      ),
+    ),
+    'INVALID_DV360_AD',
+    'body',
+  );
+  // S1-4: a null grant is refused, not a crash; the query rule stays first.
+  const grant = caught(() =>
+    assertGtmWorkflow(
+      gtm('POST', 'tagmanager/CREATE_USER_PERMISSION', 'accounts/1/user_permissions', {
+        emailAddress: 'a@b.co',
+        accountAccess: {permission: 'user'},
+        containerAccess: [null],
+      }, {query: {z: '1'}}),
+    ),
+  );
+  assertRefused(grant, 'INVALID_GTM_REQUEST');
+  assert.equal(grant.details.field, 'query');
+  // S2-3: a field the route refuses is refused once.
+  alone(
+    caught(() =>
+      assertCriteoCatalog(
+        criteo('POST', '/accounts/123/brand-catalog-export', {data: {attributes: {format: 'csv'}}}),
+      ),
+    ),
+    'INVALID_CRITEO_CATALOG_REQUEST',
+    'data.attributes',
+  );
+  alone(
+    caught(() =>
+      assertGtmWorkflow(
+        gtm(
+          'POST',
+          'tagmanager/SET_LATEST_CONTAINER_VERSION',
+          'accounts/1/containers/2/versions/3:set_latest',
+          undefined,
+          {query: {fingerprint: ''}},
+        ),
+      ),
+    ),
+    'INVALID_GTM_REQUEST',
+    'query',
+  );
+  // S2-6: an omitted advertiser keeps its 400; a named foreign one answers 403.
+  alone(
+    caught(() => assertDV360InventoryGroup(dv('POST', '/v4/inventorySourceGroups', {displayName: 'g'}))),
+    'INVALID_DV360_INVENTORY_GROUP',
+    'query',
+  );
+  // S2-5: an outer rule of the auction line item (the wrapper type) beside a rule of its attributes.
+  const line = {
+    name: 'x',
+    startDate: '2030-01-01T00:00:00Z',
+    endDate: null,
+    budget: 10,
+    monthlyPacing: null,
+    dailyPacing: null,
+    isAutoDailyPacing: false,
+    bidStrategy: 'manual',
+    optimizationStrategy: 'clicks',
+    targetBid: 1,
+    maxBid: null,
+    flightSchedule: null,
+    targetRetailerId: '1',
+  };
+  together(
+    caught(() =>
+      assertCriteoLineItem(
+        criteo(
+          'POST',
+          '/campaigns/5/auction-line-items',
+          {data: {type: 'Wrong', attributes: line}},
+          {action: 'criteo_line_item_ops/CREATE_AUCTION_LINE_ITEM'},
+        ),
+      ),
+    ),
+    'INVALID_CRITEO_LINE_ITEM',
+    ['data.type', 'name'],
+    2,
+    'data.type',
+  );
+  // S1-5: the live access check never stands ahead of the two preview rules.
+  let reads = 0;
+  const store = {
+    assertActorActive() {},
+    sessionIdentity: () => 'other',
+    document: () => ({
+      id: 'p1',
+      user_id: 'u',
+      actor_role: 'admin',
+      session_id: null,
+      preview_hash: 'h',
+      binding: {scope: {gateway: 'gtm_native_action', account_id: 'a1', connection_id: 'c1'}},
+    }),
+    resolveConnection() {
+      reads++;
+      throw new Error('the access check must not run');
+    },
+  };
+  const e = await caughtAsync(() =>
+    createConsentPlan(store, undefined, {role: 'admin', userId: 'v', tenantId: 't'}, {
+      confirmed: true,
+      preview_id: 'p1',
+      preview_hash: 'x',
+      requirements: {},
+    }),
+  );
+  together(e, 'CONSENT_PREVIEW_CHANGED', ['requirements', 'preview_hash'], 2, 'requirements');
+  assert.equal(reads, 0);
 });
 
 // ---- Apple ----

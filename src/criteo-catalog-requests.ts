@@ -121,14 +121,19 @@ export function assertCriteoCatalog(p: CompiledRequest): void {
     const extra = Object.keys(a).filter(k => !allowed.includes(k));
     if (extra.length) invalid('Unqualified catalog request fields: ' + extra.join(', ') + '.');
   });
-  set.rule('format', () => {
-    if (a.format !== undefined && a.format !== 'json-newline') invalid('format is json-newline.');
-  });
-  set.rule('brandIdFilter', () => list(a.brandIdFilter, 'brandIdFilter', id));
-  set.rule('retailerIdFilter', () => list(a.retailerIdFilter, 'retailerIdFilter', int32));
-  set.rule('includeFields', () =>
-    list(a.includeFields, 'includeFields', x => typeof x === 'string' && fields.includes(x) && x !== 'Unknown', 6),
-  );
+  // A value rule judges a field the route takes: a field the route refuses has no value to judge.
+  const takes = (k: string) => allowed.includes(k);
+  if (takes('format'))
+    set.rule('format', () => {
+      if (a.format !== undefined && a.format !== 'json-newline') invalid('format is json-newline.');
+    });
+  if (takes('brandIdFilter')) set.rule('brandIdFilter', () => list(a.brandIdFilter, 'brandIdFilter', id));
+  if (takes('retailerIdFilter'))
+    set.rule('retailerIdFilter', () => list(a.retailerIdFilter, 'retailerIdFilter', int32));
+  if (takes('includeFields'))
+    set.rule('includeFields', () =>
+      list(a.includeFields, 'includeFields', x => typeof x === 'string' && fields.includes(x) && x !== 'Unknown', 6),
+    );
   // The seller list rule reads the list the required rule judged: it runs only after it held.
   const listed =
     kind !== 'seller_catalog' ||
@@ -136,8 +141,9 @@ export function assertCriteoCatalog(p: CompiledRequest): void {
       if (!Array.isArray(a.sellers) || !a.sellers.length)
         invalid('sellers lists the sellers (retailerId and sellerId) to restrict the catalog to.');
     });
-  if (listed) set.rule('sellers', () => list(a.sellers, 'sellers', seller));
-  set.rule('modifiedAfter', () => {
+  if (listed && takes('sellers')) set.rule('sellers', () => list(a.sellers, 'sellers', seller));
+  if (takes('modifiedAfter'))
+    set.rule('modifiedAfter', () => {
     if (
       a.modifiedAfter !== undefined &&
       a.modifiedAfter !== null &&

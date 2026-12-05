@@ -52,6 +52,7 @@ export function validateDV360TargetingSearch(p: CompiledRequest) {
   if (
     type &&
     obj(body) &&
+    body.advertiserId !== undefined &&
     (typeof p.accountId !== 'string' ||
       !/^[1-9][0-9]{0,18}$/.test(p.accountId) ||
       BigInt(p.accountId) > 9223372036854775807n ||

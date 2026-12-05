@@ -135,14 +135,16 @@ export function assertGtmWorkflow(p: CompiledRequest): void {
   if ((updateAccount || permission) && obj(p.body)) bound(b, resource);
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
   const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY']);
-  set.rule('query', () => {
+  const queried = set.rule('query', () => {
     if (Object.keys(p.query).some(k => !c.queries.includes(k)))
       invalid("Only this workflow's documented query fields are accepted.");
   });
-  set.rule('fingerprint', () => {
-    if (p.query.fingerprint !== undefined && (typeof p.query.fingerprint !== 'string' || !p.query.fingerprint))
-      invalid('fingerprint must be a nonempty native value.');
-  });
+  // The fingerprint is judged only on a route that takes one.
+  if (c.queries.includes('fingerprint'))
+    set.rule('fingerprint', () => {
+      if (p.query.fingerprint !== undefined && (typeof p.query.fingerprint !== 'string' || !p.query.fingerprint))
+        invalid('fingerprint must be a nonempty native value.');
+    });
   if (updateAccount) {
     // The body shape is a guard: the fields are read only from a body that held.
     if (
@@ -188,10 +190,12 @@ export function assertGtmWorkflow(p: CompiledRequest): void {
       set.rule('containerAccess', () => {
         if (
           b.containerAccess.some(
-            (v: JsonObject) =>
-              !simple(v.containerId) || !['noAccess', 'read', 'edit', 'approve', 'publish'].includes(v.permission),
+            (v: unknown) =>
+              !obj(v) ||
+              !simple(v.containerId) ||
+              !['noAccess', 'read', 'edit', 'approve', 'publish'].includes(v.permission),
           ) ||
-          new Set(b.containerAccess.map((v: JsonObject) => v.containerId)).size !== b.containerAccess.length
+          new Set(b.containerAccess.map((v: JsonObject) => v?.containerId)).size !== b.containerAccess.length
         )
           invalid('Container grants must be distinct IDs with explicit permissions.');
       });
@@ -216,7 +220,7 @@ export function assertGtmWorkflow(p: CompiledRequest): void {
       )
         invalid('Specify distinct documented built-in variable types; revert accepts one type.');
     });
-  if (a === 'MOVE_ENTITIES_TO_FOLDER')
+  if (a === 'MOVE_ENTITIES_TO_FOLDER' && queried)
     set.rule('query', () => {
       const lists = Object.values(p.query);
       if (

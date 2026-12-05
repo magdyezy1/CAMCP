@@ -119,7 +119,8 @@ function product(v: unknown): void {
     return set.done();
   const f = v;
   set.rule('productFeedData.isFeedDisabled', () => {
-    if (f.isFeedDisabled !== undefined && typeof f.isFeedDisabled !== 'boolean') invalid('isFeedDisabled is a boolean.');
+    if (f.isFeedDisabled !== undefined && typeof f.isFeedDisabled !== 'boolean')
+      invalid('isFeedDisabled is a boolean.');
   });
   const typed = set.rule('productFeedData.productMatchType', () => {
     if (f.productMatchType !== undefined && !matchTypes.includes(f.productMatchType))
@@ -137,7 +138,10 @@ function product(v: unknown): void {
   const offers = dims.filter((d: JsonObject) => obj(d) && d.productOfferId !== undefined),
     labels = dims.filter((d: JsonObject) => obj(d) && d.customLabel !== undefined);
   const shaped = set.rule('productFeedData.productMatchDimensions', () => {
-    if (offers.length + labels.length !== dims.length || dims.some((d: JsonObject) => Object.keys(d).length !== 1))
+    if (
+      offers.length + labels.length !== dims.length ||
+      dims.some((d: unknown) => !obj(d) || Object.keys(d).length !== 1)
+    )
       invalid('Each product match dimension is a productOfferId or a customLabel.');
   });
   if (shaped && typed)

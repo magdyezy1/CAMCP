@@ -296,7 +296,7 @@ function draft(binding: JsonObject, previewId: string) {
 function previewCurrent(store: Store, actor: Actor, p: JsonObject, input: JsonObject) {
   // r25-violations-waves-3c: the three rules of a saved preview together, each with its own sentence.
   const set = violationSet('CONSENT_PREVIEW_CHANGED');
-  set.rule('requirements', () => {
+  const unchanged = set.rule('requirements', () => {
     if (
       ['gateway', 'account_id', 'connection_id'].some(
         key => input[key] !== undefined && input[key] !== p.binding.scope[key],
@@ -308,7 +308,7 @@ function previewCurrent(store: Store, actor: Actor, p: JsonObject, input: JsonOb
         'CONSENT_PREVIEW_CHANGED',
       );
   });
-  set.rule('preview_hash', () => {
+  const own = set.rule('preview_hash', () => {
     if (
       p.user_id !== actor.userId ||
       p.actor_role !== actor.role ||
@@ -318,10 +318,13 @@ function previewCurrent(store: Store, actor: Actor, p: JsonObject, input: JsonOb
     )
       bad("Choose this session's exact consent preview.", 'CONSENT_PREVIEW_CHANGED');
   });
-  set.rule('account_id', () => {
-    if (authorization(store, actor, p.binding.scope) !== p.binding.authorization_signature)
-      bad('The selected login or read access changed. Read a new consent preview.', 'CONSENT_PREVIEW_CHANGED');
-  });
+  // The live access check reads the caller's login against the preview's scope: it runs only when the preview is the caller's own and
+  // unchanged, so no store read stands ahead of the two rules above.
+  if (unchanged && own)
+    set.rule('account_id', () => {
+      if (authorization(store, actor, p.binding.scope) !== p.binding.authorization_signature)
+        bad('The selected login or read access changed. Read a new consent preview.', 'CONSENT_PREVIEW_CHANGED');
+    });
   set.done();
 }
 

@@ -226,7 +226,8 @@ export function assertDV360Ad(p: CompiledRequest): void {
   });
   // The field rules read values the pinned model has judged: they run only after it held.
   const modeled = rules.rule('body', () => validateDiscoveryBody('AdGroupAd', models(), a, kind === 'create'));
-  let set: string[] | undefined;
+  let set: string[] | undefined,
+    exact = true;
   if (kind === 'create') {
     rules.rule('adGroupId', () => {
       if (typeof a.adGroupId !== 'string' || !numeric(a.adGroupId))
@@ -251,7 +252,7 @@ export function assertDV360Ad(p: CompiledRequest): void {
       })
     ) {
       set = m;
-      rules.rule('body', () => {
+      exact = rules.rule('body', () => {
         const extra = Object.keys(a).filter(k => !m.includes(k)),
           absent = m.filter(k => a[k] === undefined);
         if (extra.length || absent.length)
@@ -267,7 +268,7 @@ export function assertDV360Ad(p: CompiledRequest): void {
       });
     }
   }
-  if (set && modeled) {
+  if (set && modeled && exact) {
     const present = set;
     if (present.includes('displayName'))
       rules.rule('displayName', () => {
@@ -282,7 +283,8 @@ export function assertDV360Ad(p: CompiledRequest): void {
       });
     if (present.includes('entityStatus'))
       rules.rule('entityStatus', () => {
-        if (!statuses.includes(a.entityStatus)) invalid('entityStatus is ENTITY_STATUS_PAUSED or ENTITY_STATUS_ACTIVE.');
+        if (!statuses.includes(a.entityStatus))
+          invalid('entityStatus is ENTITY_STATUS_PAUSED or ENTITY_STATUS_ACTIVE.');
       });
     for (const t of types) if (present.includes(t)) rules.rule(t, () => ad(t, a[t]));
   }

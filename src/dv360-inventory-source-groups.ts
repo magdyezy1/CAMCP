@@ -86,7 +86,8 @@ export function assertDV360InventoryGroup(p: CompiledRequest): void {
   // The account scope is the access boundary: it runs first and is never collected (r25-violations-waves-3c).
   if (!id(p.accountId))
     fail('ACCOUNT_REQUIRED', 'Select the DV360 advertiser that owns the inventory source group.', {}, 403);
-  if (kind !== 'source_bulk' && p.query.advertiserId !== p.accountId)
+  // A named advertiser that is not the selected one is a scope fault; an omitted one is a rule of the contract (the query rule below).
+  if (kind !== 'source_bulk' && p.query.advertiserId !== undefined && p.query.advertiserId !== p.accountId)
     fail(
       'ACCOUNT_SCOPE_MISMATCH',
       'advertiserId must be the selected advertiser.',

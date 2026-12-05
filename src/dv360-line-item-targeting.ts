@@ -673,7 +673,7 @@ export function assertDV360Targeting(p: CompiledRequest): void {
   }
   if (e.route === 'bulk') {
     const b = p.body as JsonObject;
-    set.rule('body', () =>
+    const modeled = set.rule('body', () =>
       validateDiscoveryBody(
         advertiser
           ? 'BulkEditAdvertiserAssignedTargetingOptionsRequest'
@@ -737,6 +737,8 @@ export function assertDV360Targeting(p: CompiledRequest): void {
         if (!list(b.deleteRequests).length && !list(b.createRequests).length)
           invalid('A bulk edit needs at least one delete or create request.');
       });
+    // The requests are read only from a body the model and the shape rules accepted: a size limit stops the checks.
+    if (!(modeled && deletes && creates)) return set.done();
   }
   const deleted = new Set<string>(),
     created = new Set<string>();
@@ -769,16 +771,17 @@ export function assertDV360Targeting(p: CompiledRequest): void {
       if (!types.includes(c.type))
         invalid(c.type + ' is not ' + where + ' targeting type DV360 supports for creation.');
     });
-    set.rule(at, () => {
-      if (unreadReferences[c.type])
-        invalid(
-          'Assigning ' +
-            c.type +
-            ' references ' +
-            unreadReferences[c.type] +
-            ' whose access by this advertiser the review does not read yet; assign it in Display & Video 360.',
-        );
-    });
+    if (supported)
+      set.rule(at, () => {
+        if (unreadReferences[c.type])
+          invalid(
+            'Assigning ' +
+              c.type +
+              ' references ' +
+              unreadReferences[c.type] +
+              ' whose access by this advertiser the review does not read yet; assign it in Display & Video 360.',
+          );
+      });
     set.rule(at, () => {
       if (created.has(c.type)) invalid('Name ' + c.type + ' once in createRequests.');
       created.add(c.type);

@@ -219,10 +219,12 @@ function queryBody(body: JsonObject, report: boolean) {
             if (!(report ? reportOperators : queryOperators).includes(item.operator))
               invalid('Unsupported filter operator.');
           });
-        set.rule(at + '.ignoreCase', () => {
-          if (item.ignoreCase !== undefined && typeof item.ignoreCase !== 'boolean')
-            invalid('ignoreCase must be boolean.');
-        });
+        // Only the filters of a query take ignoreCase; elsewhere the key is already refused.
+        if (name === 'filters' && !report)
+          set.rule(at + '.ignoreCase', () => {
+            if (item.ignoreCase !== undefined && typeof item.ignoreCase !== 'boolean')
+              invalid('ignoreCase must be boolean.');
+          });
       });
     }
   set.done();

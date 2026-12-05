@@ -120,7 +120,7 @@ function events(v: unknown, at: string, create: boolean): void {
   set.done();
 }
 // One segment's own rules together: the shape of the entry is a guard, and the rules that read the attributes run only on attributes that held.
-function segment(kind: Kind, raw: unknown, at: string, seen: Set<string>): void {
+function checkSegment(kind: Kind, raw: unknown, at: string, seen: Set<string>): void {
   const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
   if (
     !set.rule(at, () => {
@@ -256,7 +256,7 @@ export function assertCriteoSegments(p: CompiledRequest): void {
   const seen = new Set<string>();
   b.data.forEach((raw: unknown, i: number) => {
     const at = 'data[' + i + ']';
-    set.rule(at, () => segment(kind, raw, at, seen));
+    set.rule(at, () => checkSegment(kind, raw, at, seen));
   });
   set.done();
 }
