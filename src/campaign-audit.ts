@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
+import {violationSet} from './violation-set.js';
 
 export type CampaignAuditCheck = 'budget' | 'targeting' | 'creative_fatigue' | 'schedule' | 'bid_strategy';
 export interface CampaignAuditInput {
@@ -481,13 +482,20 @@ export function auditCampaign(input: CampaignAuditInput): CampaignAuditResult {
       'AUDIT_CAMPAIGN_SCOPE_MISMATCH',
       'The native campaign identifier differs from the requested campaign.',
     );
-  if (input.as_of !== undefined && !date(input.as_of))
-    throw new MirrorError('INVALID_DATE_RANGE', 'Audit observation date must be a valid YYYY-MM-DD calendar date.');
-  if (
-    input.checks !== undefined &&
-    (!Array.isArray(input.checks) || input.checks.some(check => !checks.includes(check)))
-  )
-    throw new MirrorError('INVALID_AUDIT_CHECK', 'Unknown campaign audit check.');
+  // r25-violations-waves-3d: the date and the check names are independent input rules; the report rules below read the report and stay after them.
+  const set = violationSet('INVALID_DATE_RANGE', ['INVALID_AUDIT_CHECK']);
+  set.rule('as_of', () => {
+    if (input.as_of !== undefined && !date(input.as_of))
+      throw new MirrorError('INVALID_DATE_RANGE', 'Audit observation date must be a valid YYYY-MM-DD calendar date.');
+  });
+  set.rule('checks', () => {
+    if (
+      input.checks !== undefined &&
+      (!Array.isArray(input.checks) || input.checks.some(check => !checks.includes(check)))
+    )
+      throw new MirrorError('INVALID_AUDIT_CHECK', 'Unknown campaign audit check.');
+  });
+  set.done();
   const requested = [...new Set(input.checks ?? defaults)],
     period = range(input),
     rows = reportRows(input, period),

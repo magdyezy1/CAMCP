@@ -3,6 +3,7 @@ import type {Actor, JsonObject} from './types.js';
 import {bad, fingerprint, obj, validate, type ToolCall} from './workspace-core.js';
 import {ReportCollectionBudget} from './report-collection-budget.js';
 import {storedLogin} from './connection-authority.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'ga4_native_action';
 const numericId = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,19}$/.test(v);
@@ -19,16 +20,25 @@ export async function measurementEvents(store: Store, call: ToolCall, actor: Act
   const names = config.event_names,
     minutes = config.minutes ?? 30,
     stream = config.stream_id;
-  if (
-    !Array.isArray(names) ||
-    names.length < 1 ||
-    names.length > 20 ||
-    names.some(v => typeof v !== 'string' || !/^\p{L}[\p{L}\p{N}_]{0,39}$/u.test(v)) ||
-    new Set(names).size !== names.length
-  )
-    bad('Choose 1–20 distinct exact GA4 event names, up to 40 letters, digits or underscores, starting with a letter.');
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 30) bad('Choose a recent window of 1–30 minutes.');
-  if (stream !== undefined && !numericId(stream)) bad('Use an exact numeric stream ID or omit the stream filter.');
+  // r25-violations-waves-3d: every broken rule at once.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('event_names', () => {
+    if (
+      !Array.isArray(names) ||
+      names.length < 1 ||
+      names.length > 20 ||
+      names.some(v => typeof v !== 'string' || !/^\p{L}[\p{L}\p{N}_]{0,39}$/u.test(v)) ||
+      new Set(names).size !== names.length
+    )
+      bad('Choose 1–20 distinct exact GA4 event names, up to 40 letters, digits or underscores, starting with a letter.');
+  });
+  set.rule('minutes', () => {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 30) bad('Choose a recent window of 1–30 minutes.');
+  });
+  set.rule('stream_id', () => {
+    if (stream !== undefined && !numericId(stream)) bad('Use an exact numeric stream ID or omit the stream filter.');
+  });
+  set.done();
   const connection = store.resolveConnection(actor, gateway, input.account_id, input.connection_id),
     authorization = fingerprint(storedLogin(store, connection));
   const current = () => {

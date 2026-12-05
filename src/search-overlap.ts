@@ -1,6 +1,7 @@
 import type {Store} from './store.js';
 import type {Actor, JsonObject} from './types.js';
 import {bad, fingerprint, obj, validate, type ToolCall} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {ReportCollectionBudget} from './report-collection-budget.js';
 import {storedLogin} from './connection-authority.js';
 import {normalizeAccount} from './scope.js';
@@ -238,24 +239,39 @@ export async function searchOverlap(store: Store, call: ToolCall, actor: Actor, 
     maxRows = config.max_rows ?? 200,
     includePages = config.include_pages ?? false,
     today = day(new Date().toISOString().slice(0, 10))!;
-  if (
-    typeof site !== 'string' ||
-    site.length > 2048 ||
-    /[\x00-\x20\\]/.test(site) ||
-    !(/^sc-domain:[^/?#]+$/.test(site) || /^https?:\/\/[^/?#]+\/$/.test(site))
-  )
-    bad('Choose the exact Search Console property: sc-domain:example.com or a URL prefix ending in /.');
-  if (
-    config.gsc_connection_id !== undefined &&
-    (typeof config.gsc_connection_id !== 'string' || !config.gsc_connection_id)
-  )
-    bad('Choose the Search Console login (gsc_connection_id) that holds this property, or omit it.');
-  if (from === null || to === null || to < from || to - from > 89 * dayMs || to >= today)
-    bad('Choose closed dates (before today) covering at most 90 days.');
-  if (!Number.isInteger(rowLimit) || rowLimit < 1 || rowLimit > 25000)
-    bad('Choose a row limit of 1–25,000 per source.');
-  if (!Number.isInteger(maxRows) || maxRows < 1 || maxRows > 1000) bad('Choose 1–1,000 overlap rows to return.');
-  if (typeof includePages !== 'boolean') bad('include_pages must be true or false.');
+  // r25-violations-waves-3d: every broken rule at once.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('site_url', () => {
+    if (
+      typeof site !== 'string' ||
+      site.length > 2048 ||
+      /[\x00-\x20\\]/.test(site) ||
+      !(/^sc-domain:[^/?#]+$/.test(site) || /^https?:\/\/[^/?#]+\/$/.test(site))
+    )
+      bad('Choose the exact Search Console property: sc-domain:example.com or a URL prefix ending in /.');
+  });
+  set.rule('gsc_connection_id', () => {
+    if (
+      config.gsc_connection_id !== undefined &&
+      (typeof config.gsc_connection_id !== 'string' || !config.gsc_connection_id)
+    )
+      bad('Choose the Search Console login (gsc_connection_id) that holds this property, or omit it.');
+  });
+  set.rule('date_from', () => {
+    if (from === null || to === null || to < from || to - from > 89 * dayMs || to >= today)
+      bad('Choose closed dates (before today) covering at most 90 days.');
+  });
+  set.rule('row_limit', () => {
+    if (!Number.isInteger(rowLimit) || rowLimit < 1 || rowLimit > 25000)
+      bad('Choose a row limit of 1–25,000 per source.');
+  });
+  set.rule('max_rows', () => {
+    if (!Number.isInteger(maxRows) || maxRows < 1 || maxRows > 1000) bad('Choose 1–1,000 overlap rows to return.');
+  });
+  set.rule('include_pages', () => {
+    if (typeof includePages !== 'boolean') bad('include_pages must be true or false.');
+  });
+  set.done();
   const ads = store.resolveConnection(actor, adsGateway, account, input.connection_id),
     gsc = store.resolveConnection(actor, gscGateway, site, config.gsc_connection_id),
     logins = fingerprint([storedLogin(store, ads), storedLogin(store, gsc)]);

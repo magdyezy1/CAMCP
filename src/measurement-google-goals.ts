@@ -10,6 +10,7 @@ import {writePause} from './owner-operations.js';
 import {normalizeAccount} from './account-id.js';
 import {MirrorError} from './errors.js';
 import {bad, fingerprint, validate} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'google_ads_native_action';
 
@@ -32,14 +33,21 @@ export async function measurementGoogleGoals(
     bad('Google Ads conversion goals use gateway google_ads_native_action.', 'MEASUREMENT_GOALS_UNQUALIFIED');
   const requirements = input.requirements ?? {};
   validate(requirements, ['currency']);
-  if (
-    requirements.currency !== undefined &&
-    (typeof requirements.currency !== 'string' || !/^[A-Z]{3}$/.test(requirements.currency))
-  )
-    bad('Use the account currency as a three-letter ISO code, or omit it to report the observed currency.');
-  const account = normalizeAccount(gateway, input.account_id);
-  if (typeof input.account_id !== 'string' || !/^\d{1,32}$/.test(account))
-    bad('Choose the exact numeric Google Ads customer ID.');
+  // r25-violations-waves-3d: every broken rule at once.
+  const set = violationSet('INVALID_ARGUMENT'),
+    account = normalizeAccount(gateway, input.account_id);
+  set.rule('currency', () => {
+    if (
+      requirements.currency !== undefined &&
+      (typeof requirements.currency !== 'string' || !/^[A-Z]{3}$/.test(requirements.currency))
+    )
+      bad('Use the account currency as a three-letter ISO code, or omit it to report the observed currency.');
+  });
+  set.rule('account_id', () => {
+    if (typeof input.account_id !== 'string' || !/^\d{1,32}$/.test(account))
+      bad('Choose the exact numeric Google Ads customer ID.');
+  });
+  set.done();
   const connection = store.resolveConnection(actor, gateway, account, input.connection_id),
     binding = readinessBinding(connection),
     login = storedLogin(store, connection),

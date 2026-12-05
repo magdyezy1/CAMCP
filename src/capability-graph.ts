@@ -54,6 +54,7 @@ import {enrichCapabilities} from './capability-eligibility.js';
 import {conditionalPrograms, programDiscovery} from './conditional-programs.js';
 import {discoveryOnlyListing, discoveryOnlyPrograms} from './discovery-programs.js';
 import {bad} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {cursorBinding, decodeOffsetCursor, encodeOffsetCursor} from './page-cursor.js';
 import {callEffects, withEffects} from './workflow-outcomes.js';
 
@@ -284,28 +285,40 @@ export function capabilities(
   providerJobs = false,
 ) {
   const view = input.view ?? (graphByDefault ? 'graph' : 'summary');
-  if (view !== 'summary' && view !== 'graph')
-    bad('view is "summary" (the default) or "graph".', 'INVALID_ARGUMENT', {field: 'view'});
-  if (input.offset !== undefined)
-    bad('Continue capabilities with its next_cursor; offset is not accepted here.', 'INVALID_ARGUMENT', {
-      field: 'offset',
-    });
+  // r25-violations-waves-3d: every broken rule at once, each naming its field.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('view', () => {
+    if (view !== 'summary' && view !== 'graph')
+      bad('view is "summary" (the default) or "graph".', 'INVALID_ARGUMENT', {field: 'view'});
+  });
+  set.rule('offset', () => {
+    if (input.offset !== undefined)
+      bad('Continue capabilities with its next_cursor; offset is not accepted here.', 'INVALID_ARGUMENT', {
+        field: 'offset',
+      });
+  });
   if (view === 'graph') {
     for (const key of ['limit', 'cursor'])
-      if (input[key] !== undefined)
-        bad(
-          'limit and cursor page the capabilities summary. view:"graph" returns the whole selected graph; narrow it with workflow_id, connection_id and account_id.',
-          'INVALID_ARGUMENT',
-          {field: key},
-        );
+      set.rule(key, () => {
+        if (input[key] !== undefined)
+          bad(
+            'limit and cursor page the capabilities summary. view:"graph" returns the whole selected graph; narrow it with workflow_id, connection_id and account_id.',
+            'INVALID_ARGUMENT',
+            {field: key},
+          );
+      });
+    set.done();
     return capabilityGraph(store, registry, actor, allowWrites, input.gateway, input, providerJobs);
   }
   const limit = input.limit ?? capabilitySummaryPage;
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > capabilitySummaryLimit)
-    bad('limit is a whole number of workflows from 1 to the maximum in details.max.', 'INVALID_ARGUMENT', {
-      field: 'limit',
-      max: capabilitySummaryLimit,
-    });
+  set.rule('limit', () => {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > capabilitySummaryLimit)
+      bad('limit is a whole number of workflows from 1 to the maximum in details.max.', 'INVALID_ARGUMENT', {
+        field: 'limit',
+        max: capabilitySummaryLimit,
+      });
+  });
+  set.done();
   const filters: JsonObject = Object.fromEntries(
     (['gateway', 'workflow_id', 'connection_id', 'account_id'] as const)
       .filter(key => input[key] !== undefined)

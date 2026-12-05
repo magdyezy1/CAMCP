@@ -4,6 +4,7 @@ import {MirrorError} from './errors.js';
 import {fingerprint, optional, validate, writer} from './workspace-core.js';
 import {catalogDestination, catalogSourceFields, type CatalogDestination} from './catalog-destinations.js';
 import {catalogRequirement} from './catalog-requirements.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Catalog mapping profiles (COM-03 Phase 2): which column of a merchant's product export supplies each destination
@@ -55,43 +56,60 @@ export function catalogMappingRequired(d: CatalogDestination): string[] {
 }
 /** A validated, order-independent mapping for one destination. */
 export function catalogMappingSettings(d: CatalogDestination, r: JsonObject): CatalogMappingSettings {
+  // r25-violations-waves-3d: every broken rule at once; the rules that read the columns wait for their shape.
   const fields = catalogSourceFields(d),
-    columns = r.columns;
-  if (!columns || typeof columns !== 'object' || Array.isArray(columns))
-    refuse('INVALID_CATALOG_MAPPING', 'Choose the source column of each mapped product field.');
-  const unknown = Object.keys(columns).filter(k => !fields.includes(k));
-  if (unknown.length)
-    refuse('INVALID_CATALOG_MAPPING', 'This destination does not take these product fields.', {
-      fields: unknown,
-      accepted: fields,
+    columns = r.columns,
+    set = violationSet('INVALID_CATALOG_MAPPING'),
+    shaped = set.rule('columns', () => {
+      if (!columns || typeof columns !== 'object' || Array.isArray(columns))
+        refuse('INVALID_CATALOG_MAPPING', 'Choose the source column of each mapped product field.');
     });
-  for (const [field, column] of Object.entries(columns))
-    if (
-      typeof column !== 'string' ||
-      !column ||
-      column !== column.trim() ||
-      column.length > 200 ||
-      /[\x00-\x1f\x7f]/.test(column)
-    )
-      refuse(
-        'INVALID_CATALOG_MAPPING',
-        'Name each source column as its CSV header writes it, in at most 200 characters.',
-        {
-          field,
-        },
-      );
-  const missing = catalogMappingRequired(d).filter(k => columns[k] === undefined);
-  if (missing.length)
-    refuse('INVALID_CATALOG_MAPPING', 'Select a source column for every required product field.', {fields: missing});
   const fixed = r.fixed_currency ?? '';
-  if (typeof fixed !== 'string' || (columns.currency !== undefined ? fixed !== '' : !/^[A-Z]{3}$/.test(fixed)))
-    refuse(
-      'INVALID_CATALOG_MAPPING',
-      'Choose either a currency column or one explicit three-letter uppercase currency for every row.',
-    );
+  if (shaped) {
+    set.rule('columns', () => {
+      const unknown = Object.keys(columns).filter(k => !fields.includes(k));
+      if (unknown.length)
+        refuse('INVALID_CATALOG_MAPPING', 'This destination does not take these product fields.', {
+          fields: unknown,
+          accepted: fields,
+        });
+    });
+    for (const [field, column] of Object.entries(columns))
+      set.rule(field, () => {
+        if (
+          typeof column !== 'string' ||
+          !column ||
+          column !== column.trim() ||
+          column.length > 200 ||
+          /[\x00-\x1f\x7f]/.test(column)
+        )
+          refuse(
+            'INVALID_CATALOG_MAPPING',
+            'Name each source column as its CSV header writes it, in at most 200 characters.',
+            {field},
+          );
+      });
+    set.rule('columns', () => {
+      const missing = catalogMappingRequired(d).filter(k => columns[k] === undefined);
+      if (missing.length)
+        refuse('INVALID_CATALOG_MAPPING', 'Select a source column for every required product field.', {
+          fields: missing,
+        });
+    });
+    set.rule('fixed_currency', () => {
+      if (typeof fixed !== 'string' || (columns.currency !== undefined ? fixed !== '' : !/^[A-Z]{3}$/.test(fixed)))
+        refuse(
+          'INVALID_CATALOG_MAPPING',
+          'Choose either a currency column or one explicit three-letter uppercase currency for every row.',
+        );
+    });
+  }
   const image = r.image_mode ?? 'single';
-  if (image !== 'single' && image !== 'first_list')
-    refuse('INVALID_CATALOG_MAPPING', 'Choose how to read the image column.');
+  set.rule('image_mode', () => {
+    if (image !== 'single' && image !== 'first_list')
+      refuse('INVALID_CATALOG_MAPPING', 'Choose how to read the image column.');
+  });
+  set.done();
   // Sorted fields keep the profile hash independent of the order the columns were named in.
   return {
     columns: Object.fromEntries(

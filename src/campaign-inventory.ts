@@ -4,6 +4,7 @@ import {ownsRecord, principalOf} from './actor-identity.js';
 import {MirrorError} from './errors.js';
 import {cursorBinding} from './page-cursor.js';
 import {bad, optional} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {clientView} from './client-scope.js';
 import {archivedPlansBefore} from './retention-repository.js';
 import {
@@ -254,25 +255,35 @@ const text = (v: unknown, field: string, max = 200) => {
 export function listPlans(store: Store, actor: Actor, input: JsonObject): JsonObject {
   store.assertActorActive(actor);
   const limit = input.limit ?? 50;
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
-    bad('limit is a whole number of plans from 1 to 100.', 'INVALID_ARGUMENT', {field: 'limit'});
-  if (input.state !== undefined && !planStates.includes(input.state))
-    bad('state is one of the plan states in details.allowed.', 'INVALID_ARGUMENT', {
-      field: 'state',
-      allowed: planStates,
-    });
+  // r25-violations-waves-3d: every broken rule at once, each naming its field.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('limit', () => {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+      bad('limit is a whole number of plans from 1 to 100.', 'INVALID_ARGUMENT', {field: 'limit'});
+  });
+  set.rule('state', () => {
+    if (input.state !== undefined && !planStates.includes(input.state))
+      bad('state is one of the plan states in details.allowed.', 'INVALID_ARGUMENT', {
+        field: 'state',
+        allowed: planStates,
+      });
+  });
   for (const key of ['archived', 'awaiting_approval'])
-    if (input[key] !== undefined && typeof input[key] !== 'boolean')
-      bad('archived and awaiting_approval are true or false.', 'INVALID_ARGUMENT', {field: key});
+    set.rule(key, () => {
+      if (input[key] !== undefined && typeof input[key] !== 'boolean')
+        bad('archived and awaiting_approval are true or false.', 'INVALID_ARGUMENT', {field: key});
+    });
   const filters: PlanFilters = {
     ...(input.state ? {state: input.state} : {}),
     ...(input.archived === true ? {archived: true} : {}),
     ...(input.awaiting_approval === true ? {awaiting_approval: true} : {}),
   };
-  for (const key of ['gateway', 'account_id', 'connection_id', 'profile_id', 'search'] as const) {
-    const value = text(input[key], key);
-    if (value !== undefined) filters[key] = value;
-  }
+  for (const key of ['gateway', 'account_id', 'connection_id', 'profile_id', 'search'] as const)
+    set.rule(key, () => {
+      const value = text(input[key], key);
+      if (value !== undefined) filters[key] = value;
+    });
+  set.done();
   const binding = cursorBinding(store, actor, {action: 'campaign_list', limit, ...filters});
   const query: PlanFilters = filters.profile_id
     ? {...filters, client_accounts: clientAccounts(store, actor, filters.profile_id)}

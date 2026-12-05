@@ -4,6 +4,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {MirrorError} from './errors.js';
 import {askModeFill, reviewApprovalPolicy, unlistedFlagRefusal} from './write-approval.js';
 import {fail} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {reviewWindowMs} from './review-window.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
@@ -352,7 +353,7 @@ type StagedFit = FittedMedia & {staged?: boolean};
  * DV360 ad assets, a LinkedIn video owner and the platform's image byte limit. `videoOwner`: the owner a LinkedIn video takes when
  * the input names none (the organization the account's own record names, found by the caller).
  */
-function assertPlatformFile(
+export function assertPlatformFile(
   input: JsonObject,
   file: {sha256: string; size: number; mime: string; kind: 'image' | 'video'},
   adAsset: boolean,
@@ -360,31 +361,44 @@ function assertPlatformFile(
 ) {
   const imageLimit = mediaImageLimit(input.platform, adAsset),
     mp4Only = mp4OnlyPlatforms.includes(input.platform);
-  if (input.expected_sha256 !== undefined && input.expected_sha256 !== file.sha256)
-    fail('MEDIA_CHANGED', 'The file to upload is not the one planned (expected_sha256). Plan the push again.', {
-      expected_sha256: input.expected_sha256,
-      actual_sha256: file.sha256,
-    });
-  if (mp4Only && file.mime === 'video/quicktime')
-    fail('MEDIA_TYPE_UNSUPPORTED', 'Use MP4 video for X and LinkedIn, or add fit_to_platform:true to convert it.');
-  if (adAsset && file.kind !== 'image')
-    fail(
-      'MEDIA_TYPE_UNSUPPORTED',
-      'DV360 uploads only images as ad assets; YouTube video ad assets are created by video ID with DV360_ADVERTISERS_AD_ASSETS_CREATE.',
-    );
-  if (
-    input.platform === 'linkedin' &&
-    file.kind === 'video' &&
-    !linkedinVideoOwner.test(input.owner_urn ?? videoOwner ?? '')
-  )
-    fail('LINKEDIN_VIDEO_OWNER_REQUIRED', linkedinVideoOwnerRequired);
-  if (file.kind === 'image' && file.size > imageLimit)
-    fail(
-      'MEDIA_TOO_LARGE',
-      'Image exceeds the platform import limit.' +
-        (input.fit_to_platform === true ? '' : ' Add fit_to_platform:true to resize and re-encode it.'),
-      {size_bytes: file.size, maximum_bytes: imageLimit},
-    );
+  // r25-violations-waves-3d: every broken rule at once, with each rule's own code (the first stays the old first refusal).
+  const set = violationSet('MEDIA_TYPE_UNSUPPORTED', ['MEDIA_CHANGED', 'LINKEDIN_VIDEO_OWNER_REQUIRED', 'MEDIA_TOO_LARGE']);
+  set.rule('expected_sha256', () => {
+    if (input.expected_sha256 !== undefined && input.expected_sha256 !== file.sha256)
+      fail('MEDIA_CHANGED', 'The file to upload is not the one planned (expected_sha256). Plan the push again.', {
+        expected_sha256: input.expected_sha256,
+        actual_sha256: file.sha256,
+      });
+  });
+  set.rule('file', () => {
+    if (mp4Only && file.mime === 'video/quicktime')
+      fail('MEDIA_TYPE_UNSUPPORTED', 'Use MP4 video for X and LinkedIn, or add fit_to_platform:true to convert it.');
+  });
+  set.rule('file', () => {
+    if (adAsset && file.kind !== 'image')
+      fail(
+        'MEDIA_TYPE_UNSUPPORTED',
+        'DV360 uploads only images as ad assets; YouTube video ad assets are created by video ID with DV360_ADVERTISERS_AD_ASSETS_CREATE.',
+      );
+  });
+  set.rule('owner_urn', () => {
+    if (
+      input.platform === 'linkedin' &&
+      file.kind === 'video' &&
+      !linkedinVideoOwner.test(input.owner_urn ?? videoOwner ?? '')
+    )
+      fail('LINKEDIN_VIDEO_OWNER_REQUIRED', linkedinVideoOwnerRequired);
+  });
+  set.rule('file', () => {
+    if (file.kind === 'image' && file.size > imageLimit)
+      fail(
+        'MEDIA_TOO_LARGE',
+        'Image exceeds the platform import limit.' +
+          (input.fit_to_platform === true ? '' : ' Add fit_to_platform:true to resize and re-encode it.'),
+        {size_bytes: file.size, maximum_bytes: imageLimit},
+      );
+  });
+  set.done();
 }
 /**
  * Where the bytes a review uploads came from (MED-04 B): the provenance of the original, not only the path AMCP read it

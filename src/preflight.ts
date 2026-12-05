@@ -1,5 +1,6 @@
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {MirrorError, connectorReadOnly} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {numericStatusPaths, deliveryEditFields, namesSpendField} from './spend-effects.js';
 import {familyOf} from './reviewed-families.js';
 import {reviewedProviderJob} from './effect-class.js';
@@ -167,12 +168,21 @@ export function authorizeExecution(
   if (!policy.allowWrites && !job)
     throw new MirrorError('LIVE_WRITES_DISABLED', 'This deployment permits reads and dry-run previews only.', {}, 403);
   if (actor.role === 'reader' && !job) throw connectorReadOnly(actor);
-  if (input.dry_run !== false)
-    throw new MirrorError('DRY_RUN_REQUIRED', 'Live execution must explicitly set dry_run=false.');
-  if (input.confirmed !== true)
-    throw new MirrorError('CONFIRMATION_REQUIRED', 'Live writes require confirmed=true under production policy.');
-  if (typeof input.idempotency_key !== 'string' || !input.idempotency_key.trim())
-    throw new MirrorError('IDEMPOTENCY_REQUIRED', 'Live writes require an idempotency_key.');
+  // r25-violations-waves-3d: the three things a live call must state are independent, so one refusal lists whichever are missing.
+  const set = violationSet('DRY_RUN_REQUIRED', ['CONFIRMATION_REQUIRED', 'IDEMPOTENCY_REQUIRED']);
+  set.rule('dry_run', () => {
+    if (input.dry_run !== false)
+      throw new MirrorError('DRY_RUN_REQUIRED', 'Live execution must explicitly set dry_run=false.');
+  });
+  set.rule('confirmed', () => {
+    if (input.confirmed !== true)
+      throw new MirrorError('CONFIRMATION_REQUIRED', 'Live writes require confirmed=true under production policy.');
+  });
+  set.rule('idempotency_key', () => {
+    if (typeof input.idempotency_key !== 'string' || !input.idempotency_key.trim())
+      throw new MirrorError('IDEMPOTENCY_REQUIRED', 'Live writes require an idempotency_key.');
+  });
+  set.done();
   if (policy.requireBeforeState && !verifiedBeforeState)
     throw new MirrorError(
       'WRITE_REVIEW_REQUIRED',

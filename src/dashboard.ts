@@ -2,6 +2,7 @@ import {workspaceCapabilities} from './capabilities.js';
 import {writePause, writesPausedFor} from './owner-operations.js';
 import {normalizeAccount} from './scope.js';
 import {bad} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {cursorBinding, decodeOffsetCursor, encodeOffsetCursor} from './page-cursor.js';
 import {readinessContract, readinessView} from './readiness.js';
 import {recordedCredentialHealth} from './connection-health.js';
@@ -118,40 +119,61 @@ function homeCampaigns(store: Store, actor: Actor): JsonObject[] {
 export function dashboard(store: Store, actor: Actor, allowWrites: boolean, input: JsonObject): JsonObject {
   store.assertActorActive(actor);
   const view = input.view ?? 'summary';
-  if (view !== 'summary' && view !== 'full')
-    bad('dashboard view is "summary" (the default) or "full".', 'INVALID_ARGUMENT', {field: 'view'});
-  if (input.offset !== undefined)
-    bad('Continue a dashboard section with its next_cursor; offset is not accepted here.', 'INVALID_ARGUMENT', {
-      field: 'offset',
-    });
+  // r25-violations-waves-3d: every broken rule at once, each naming its field; the paging rules read sections that passed.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('view', () => {
+    if (view !== 'summary' && view !== 'full')
+      bad('dashboard view is "summary" (the default) or "full".', 'INVALID_ARGUMENT', {field: 'view'});
+  });
+  set.rule('offset', () => {
+    if (input.offset !== undefined)
+      bad('Continue a dashboard section with its next_cursor; offset is not accepted here.', 'INVALID_ARGUMENT', {
+        field: 'offset',
+      });
+  });
   if (view === 'full') {
     for (const key of ['sections', 'gateway', 'connection_id', 'account_id', 'limit', 'cursor'])
-      if (input[key] !== undefined)
-        bad('view:"full" takes no filters or paging; use sections for bounded detail.', 'INVALID_ARGUMENT', {
-          field: key,
-        });
+      set.rule(key, () => {
+        if (input[key] !== undefined)
+          bad('view:"full" takes no filters or paging; use sections for bounded detail.', 'INVALID_ARGUMENT', {
+            field: key,
+          });
+      });
+    set.done();
     return fullDashboard(store, actor, allowWrites);
   }
   for (const key of ['gateway', 'connection_id', 'account_id'])
-    if (input[key] !== undefined && (typeof input[key] !== 'string' || !input[key] || input[key].length > 200))
-      bad('Use an exact gateway, connection_id or account_id of up to 200 characters.', 'INVALID_ARGUMENT', {
-        field: key,
-      });
+    set.rule(key, () => {
+      if (input[key] !== undefined && (typeof input[key] !== 'string' || !input[key] || input[key].length > 200))
+        bad('Use an exact gateway, connection_id or account_id of up to 200 characters.', 'INVALID_ARGUMENT', {
+          field: key,
+        });
+    });
   const sections: string[] = input.sections ?? ['accounts'];
   if (
-    !Array.isArray(sections) ||
-    !sections.length ||
-    new Set(sections).size !== sections.length ||
-    sections.some(s => !dashboardSections.includes(s))
-  )
-    bad('sections lists distinct dashboard section names, as details.allowed names them.', 'INVALID_ARGUMENT', {
-      field: 'sections',
-      allowed: dashboardSections,
+    set.rule('sections', () => {
+      if (
+        !Array.isArray(sections) ||
+        !sections.length ||
+        new Set(sections).size !== sections.length ||
+        sections.some(s => !dashboardSections.includes(s))
+      )
+        bad('sections lists distinct dashboard section names, as details.allowed names them.', 'INVALID_ARGUMENT', {
+          field: 'sections',
+          allowed: dashboardSections,
+        });
+    })
+  ) {
+    set.rule('cursor', () => {
+      if (input.cursor !== undefined && sections.length !== 1)
+        bad('A cursor continues one section; request that section alone.', 'INVALID_ARGUMENT', {field: 'cursor'});
     });
-  if (input.cursor !== undefined && sections.length !== 1)
-    bad('A cursor continues one section; request that section alone.', 'INVALID_ARGUMENT', {field: 'cursor'});
-  if (input.limit !== undefined && sections.length !== 1)
-    bad('limit pages one section; request that section alone.', 'INVALID_ARGUMENT', {field: 'limit'});
+    set.rule('limit', () => {
+      if (input.limit !== undefined && sections.length !== 1)
+        bad('limit pages one section; request that section alone.', 'INVALID_ARGUMENT', {field: 'limit'});
+    });
+  }
+  set.done();
   const filters: JsonObject = Object.fromEntries(
     ['gateway', 'connection_id', 'account_id'].filter(k => input[k] !== undefined).map(k => [k, input[k]]),
   );
