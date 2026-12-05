@@ -1,6 +1,7 @@
 import type {Alternative, Violation} from './violation-set.js';
 import {stable} from './security.js';
 import type {JsonObject} from './types.js';
+import {catalogEditKeys, catalogKeyChange, catalogPairing, isCatalogAd} from './tiktok-smart-plus-catalog.js';
 
 /**
  * Restating the `ad_configuration` of an Upgraded Smart+ ad from its live read (r25-restate-verbatim, theme A; owner 2026-12-02: "do not fix just
@@ -343,8 +344,16 @@ export function restateConfiguration(
     if (kept) unsent[key] = value;
     else cannot(keyName(key), unlisted);
   };
+  // A catalog ad whose edit changes product_specific_type does not carry the old type's keys back (r25-smartplus-catalog-3a, review S2-2): the page asks for the
+  // new type's keys only, and "you don't need to input product_set_id and product_ids" with ALL. The same rule at review and at execute (the stored plan holds
+  // the new type, which differs from the read's the same way).
+  const switched =
+    isCatalogAd(current) &&
+    typeof sent.product_specific_type === 'string' &&
+    sent.product_specific_type !== current.product_specific_type;
   for (const [key, value] of Object.entries(current)) {
     if (sent[key] !== undefined && key !== 'tracking_info' && key !== 'product_info') continue;
+    if (switched && ['product_set_id', 'product_ids', 'sku_ids'].includes(key)) continue;
     if (!documentedConfigurationKeys.includes(key)) {
       if (!notSet(value)) notListed(key, value);
       continue;
@@ -462,10 +471,18 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
     'dark_post_status',
     'tracking_info',
   ];
+  // An ad whose read shows a catalog (its products are chosen) may change its catalog keys by the page's own limits (r25-smartplus-catalog-3a); any other ad keeps
+  // the refusal of them.
+  const catalog = isCatalogAd(current);
+  let productKeyChanged = false;
   for (const [key, value] of Object.entries(config)) {
     // An empty value for a key the read omits is a change too (it could clear a setting the read did not show): judged like any other.
     if (sameValue(current[key], value)) continue;
-    if (key === 'product_info_enabled') {
+    if (catalog && catalogEditKeys.includes(key)) {
+      if (['product_specific_type', 'product_set_id', 'product_ids', 'sku_ids'].includes(key)) productKeyChanged = true;
+      const v = catalogKeyChange(key, value, current, config);
+      if (v) found.push(v);
+    } else if (key === 'product_info_enabled') {
       if (!['UNSET', 'NON_CATALOG'].includes(value as string))
         refuse(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
     } else if (key === 'product_specific_type') {
@@ -484,6 +501,10 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
         } else refuse('tracking_info.' + keyName(k), 'cannot be changed.');
       }
     } else if (!free.includes(key)) refuse(keyName(key), 'cannot be changed.');
+  }
+  if (catalog && productKeyChanged) {
+    const v = catalogPairing(config);
+    if (v) found.push(v);
   }
   return found;
 }

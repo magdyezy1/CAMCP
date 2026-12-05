@@ -184,7 +184,7 @@ export function withAllowlistHint(e: unknown, plan?: CompiledRequest): unknown {
  * not usable by this advertiser. The reads carry `tiktokPush`, so that the review keeps of them what it compares (the IDs, and
  * `is_carousel_usable` for a carousel image) and not the signed links TikTok adds to every answer.
  */
-export type PushRead = 'video' | 'image' | 'identity';
+export type PushRead = 'video' | 'image' | 'identity' | 'lead_identity';
 export type Marked = CompiledRequest & {tiktokPush?: PushRead};
 export interface AssetRead {
   path: string;

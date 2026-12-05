@@ -16,7 +16,12 @@ import {
   multiInstantForm,
   tiktokAutoMessageState,
 } from './tiktok-smart-plus-lead-ads.js';
-import {leadSafeError, leadSafeOutcome, tiktokLeadDestination, tiktokLeadGoals} from './tiktok-smart-plus-adgroups.js';
+import {
+  leadSafeError,
+  leadSafeOutcome,
+  tiktokLeadDestination,
+  tiktokLeadGoalsOf,
+} from './tiktok-smart-plus-adgroups.js';
 import {
   tiktokAdPixel,
   tiktokAdPixelImpact,
@@ -78,6 +83,9 @@ import {
   catalogIdentityRead,
   checkCatalogConfiguration,
   checkCatalogCreatives,
+  checkLeadCatalogCreatives,
+  leadCreative,
+  leadCreativeInfo,
 } from './tiktok-smart-plus-catalog.js';
 
 /**
@@ -332,7 +340,10 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   });
   // The catalog's own creatives (catalog_creative_toggle true) are one catalog carousel; everything else is posts or uploads (r25-smartplus-catalog).
   let kind: ListKind | undefined;
-  if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
+  // A lead generic catalog carousel (r25-smartplus-catalog-3a) names its identity, end card image and music itself.
+  const leadCreatives = catalogCreative(body) && leadCreative(body.creative_list);
+  if (leadCreatives) checkLeadCatalogCreatives(body.creative_list, found, collect, invalid);
+  else if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
   else kind = checkSparkCreatives(body.creative_list, found);
   checkAdTexts(body.ad_text_list, kind, found, true);
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
@@ -354,7 +365,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
         invalid('landing_page_url_list', 'An Instant Form ad takes page_list and no landing_page_url_list.');
     });
     collect(found, () => assertInstantFormPages(body.page_list));
-    checkAdConfiguration(body.ad_configuration, undefined, found, false, darkPost, staticCta, true);
+    checkAdConfiguration(body.ad_configuration, undefined, found, false, darkPost, staticCta, true, leadCreatives);
     collect(found, () => {
       if (obj(body.ad_configuration) && body.ad_configuration.utm_params !== undefined)
         invalid(
@@ -373,6 +384,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
       darkPost,
       staticCta,
       true,
+      leadCreatives,
     );
   refuse(found);
 }
@@ -809,6 +821,7 @@ export function checkAdConfiguration(
   darkPost: 'on' | 'any' = 'on',
   staticCta = false,
   creating = false,
+  leadCreatives = false,
 ): void {
   const at = patch ? 'ad_configuration_patch.' : 'ad_configuration.';
   const object = collect(found, () => {
@@ -914,7 +927,7 @@ export function checkAdConfiguration(
   // creatives from your catalog", valid only when catalog_enabled is true at the campaign level, default false. It is accepted at false
   // only, so that a body copied from a read passes and catalogs stay outside the contract.
   // A create's catalog keys have their own rules (r25-smartplus-catalog, src/tiktok-smart-plus-catalog.ts); an edit keeps the earlier ones.
-  if (creating) checkCatalogConfiguration(c, at, found, collect, invalid);
+  if (creating) checkCatalogConfiguration(c, at, found, collect, invalid, leadCreatives);
   collect(found, () => {
     if (!creating && c.catalog_creative_toggle !== undefined && c.catalog_creative_toggle !== false)
       invalid(
@@ -1040,7 +1053,14 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
     },
   ];
   // The catalog's own creatives name their identity in ad_configuration (r25-smartplus-catalog); posts and uploads name theirs in each creative.
-  if (catalogCreative(b)) {
+  // A lead generic carousel names its identity and its end card image itself (r25-smartplus-catalog-3a): the identity is read as a sales one is, and the image is
+  // searched in the advertiser's library for is_carousel_usable.
+  if (catalogCreative(b) && leadCreative(b.creative_list))
+    reads.push(
+      {...catalogIdentityRead(id, leadCreativeInfo(b.creative_list) ?? {}), push: 'lead_identity' as const},
+      ...(assetReads(id, b.creative_list) as AssetRead[]),
+    );
+  else if (catalogCreative(b)) {
     reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
     // The single videos beside the carousel are read as any Spark Ad's: their identity (and posts), and the library for an upload (r25-smartplus-catalog-3b).
     const extra = catalogSingleVideos(b);
@@ -1221,6 +1241,10 @@ export function tiktokSmartPlusAdState(read: CompiledRequest, d: JsonObject): Js
           is_gpppa: i.is_gpppa ?? null,
           // Only for an identity an upload is published under (r25-m4b-smartpush; "Get info about an identity", read 2026-11-21).
           ...(pushReadOf(read) === 'identity' ? {can_push_video: i.can_push_video ?? null} : {}),
+          // The lead generic ad's identity "must return can_manage_message as true" for a Direct Message ad (create-upgraded-smart-lead-generic-catalog-ads, read
+          // 2026-12-05); kept only for the identity read of a lead carousel (its own mark), so that no other review's state changes. Whether /identity/info/
+          // returns it is for the live check: a field it does not return is null, and only a known false refuses.
+          ...(pushReadOf(read) === 'lead_identity' ? {can_manage_message: i.can_manage_message ?? null} : {}),
         },
       },
     };
@@ -1285,11 +1309,11 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       group.optimization_goal === 'LEAD_GENERATION',
     // The other lead generation destinations (r25-m4b-smartlead): the ad group's own promotion type and goal, as its guide gives them.
     leadDestination = tiktokLeadDestination(group),
+    // A lead ad group that names a catalog is judged as the others are (r25-smartplus-catalog-3a); a Website one with a catalog also takes CLICK.
     otherLead =
       leadDestination !== undefined &&
       leadDestination !== 'instant_form' &&
-      !catalog &&
-      tiktokLeadGoals[leadDestination]!.includes(group.optimization_goal as string);
+      tiktokLeadGoalsOf(group).includes(group.optimization_goal as string);
   if (minis) {
     if (b.landing_page_url_list === undefined)
       invalid(
@@ -1301,14 +1325,6 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     if (b.page_list !== undefined)
       invalid('page_list', 'Ad group ' + b.adgroup_id + ' is a Growth Max ad group; its ads take no Instant Form.');
   }
-  // The lead generic guide documents a catalog for the Website and TikTok Direct Message ad groups too; AMCP's ads there are the next package's (r25-smartplus-catalog-3).
-  if (catalog && leadDestination !== undefined && leadDestination !== 'instant_form')
-    invalid(
-      'adgroup_id',
-      'AMCP does not create lead generic catalog ads for Website or Direct Message ad groups yet, nor for the other lead destinations (ad group ' +
-        b.adgroup_id +
-        '): add the ad in Ads Manager, or use an Instant Form ad group.',
-    );
   if (!website && !lead && !otherLead && !app && !minis)
     invalid(
       'adgroup_id',
@@ -1316,7 +1332,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' (with or without a catalog), an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE, and CLICK with a catalog), a Growth Max ad group (MINI_GAME or MINI_APP, VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations; none of them with a catalog); this one is ' +
+        ' (with or without a catalog), an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE, and CLICK with a catalog), a Growth Max ad group (MINI_GAME or MINI_APP, VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations; a Website or Direct Message one may have a catalog); this one is ' +
         (token(group.promotion_type) ?? 'of an unknown kind') +
         (token(group.promotion_target_type) ? ' (' + token(group.promotion_target_type) + ')' : '') +
         (token(group.optimization_goal) ? ' with the goal ' + token(group.optimization_goal) : '') +
@@ -1606,7 +1622,9 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     push = listKind(b.creative_list) === 'push' && !catalogCreatives,
     dark = ac.dark_post_status === 'OFF' ? 'OFF' : 'ON',
     what = catalogCreatives
-      ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' + String(ac.identity_id) + ')'
+      ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' +
+        String(leadCreative(b.creative_list) ? leadCreativeInfo(b.creative_list)?.identity_id : ac.identity_id) +
+        ')'
       : push
         ? creatives(b).length + ' uploaded creative(s) (Spark Ads Push)'
         : creatives(b).length + ' existing TikTok post(s)',
@@ -1883,20 +1901,22 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
   const kind = adKindMark(listKind(b.creative_list)).tiktokAdKind;
   // A catalog carousel reads back with the identity of ad_configuration (create-upgraded-smart-e-commerce-catalog-ads, response example: the creative_info
   // carries identity_type, identity_id and identity_authorized_bc_id), which the request names there and not in the creative (r25-smartplus-catalog).
-  const creativeList = catalogCreative(b)
-    ? (b.creative_list as JsonObject[]).map(c => ({
-        ...c,
-        creative_info: {
-          identity_type: (b.ad_configuration as JsonObject).identity_type,
-          identity_id: (b.ad_configuration as JsonObject).identity_id,
-          ...((b.ad_configuration as JsonObject).identity_authorized_bc_id !== undefined
-            ? {identity_authorized_bc_id: (b.ad_configuration as JsonObject).identity_authorized_bc_id}
-            : {}),
-          // A single video that names its own Spark identity keeps it.
-          ...(c.creative_info as JsonObject),
-        },
-      }))
-    : b.creative_list;
+  // (A lead generic carousel names its identity itself, which the read-back carries as sent.)
+  const creativeList =
+    catalogCreative(b) && !leadCreative(b.creative_list)
+      ? (b.creative_list as JsonObject[]).map(c => ({
+          ...c,
+          creative_info: {
+            identity_type: (b.ad_configuration as JsonObject).identity_type,
+            identity_id: (b.ad_configuration as JsonObject).identity_id,
+            ...((b.ad_configuration as JsonObject).identity_authorized_bc_id !== undefined
+              ? {identity_authorized_bc_id: (b.ad_configuration as JsonObject).identity_authorized_bc_id}
+              : {}),
+            // A single video that names its own Spark identity keeps it.
+            ...(c.creative_info as JsonObject),
+          },
+        }))
+      : b.creative_list;
   const sent = tiktokSmartPlusAdProjection(
     {
       creative_list: creativeList,
@@ -1990,6 +2010,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
+      'tests/smartplus-catalog-3a.test.mjs',
       'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
