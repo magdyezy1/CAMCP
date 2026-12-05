@@ -108,6 +108,7 @@ import {googleAdPreviews} from './google-ad-previews.js';
 import {resolveGoogleAttached} from './google-ads-attached.js';
 import {usageNotExposed} from './provider-usage.js';
 import {googleBulk} from './google-ads-bulk-edits.js';
+import {googleBilling} from './provider-billing.js';
 
 /** The first errorCode token of a Google Ads failure (GoogleAdsFailure details), else the RPC status. */
 function googleErrorCode(body: unknown): string | number | undefined {
@@ -1047,6 +1048,7 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
     errors: Object.freeze({
       code: googleErrorCode,
       classify: classifyGoogleError,
+      billing: googleBilling,
       tokens: googleProviderErrors,
       quotable: googleErrorQuotable,
       text: googleProviderText,
