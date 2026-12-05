@@ -60,6 +60,7 @@ const layerCategories: Record<string, ReportErrorCategory> = {
   consent: 'connection',
   role_or_asset_access: 'permission',
   app_eligibility: 'permission',
+  billing: 'provider',
   rate_limit: 'rate_limit',
   api_version: 'provider',
 };
@@ -187,6 +188,7 @@ export function reportSourceError(error: unknown, source: JsonObject): JsonObjec
     'consent',
     'role_or_asset_access',
     'app_eligibility',
+    'billing',
     'rate_limit',
     'api_version',
     'unknown',

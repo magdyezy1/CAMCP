@@ -1,5 +1,6 @@
 import {providerHttpErrorCode} from './errors.js';
 import {providerHooks} from './provider-hooks.js';
+import {billingRefusal} from './provider-billing.js';
 import type {ErrorEnvelope} from './provider-adapter.js';
 import {credentialFree, hideOpaqueCredentials, redact} from './security.js';
 import {
@@ -25,7 +26,14 @@ export {metaRegainAccessMs, providerReference} from './provider-error-core.js';
  * nothing documented identifies the cause, which is never guessed (a bare 403 stays here).
  */
 export type ProviderErrorLayer =
-  'credential' | 'consent' | 'role_or_asset_access' | 'app_eligibility' | 'rate_limit' | 'api_version' | 'unknown';
+  | 'credential'
+  | 'consent'
+  | 'role_or_asset_access'
+  | 'app_eligibility'
+  | 'billing'
+  | 'rate_limit'
+  | 'api_version'
+  | 'unknown';
 export interface ProviderErrorInput {
   gateway: string;
   status: number;
@@ -194,10 +202,13 @@ export function classifyProviderError(input: ProviderErrorInput): ProviderErrorC
           ? 'consent'
           : 'unknown';
   const documented = envelope(gateway)?.classify?.(input, {base, legacyCode, legacyRetryable, layerOf});
-  if (documented) return documented;
+  // A billing refusal (no payment method, an outstanding balance, no funding) is the layer `billing` wherever nothing more specific was found.
+  const billing = (c: ProviderErrorClass): ProviderErrorClass =>
+    c.layer === 'unknown' && billingRefusal(gateway, body, c.providerCode) ? {...c, layer: 'billing'} : c;
+  if (documented) return billing(documented);
   // TikTok reports token and QPS failures inside HTTP 200 bodies. Its wire profile classifies the codes of its official
   // return-code table (src/tiktok-adapter.ts; https://business-api.tiktok.com/portal/docs/return-codes/v2.0, read
   // 2026-11-06, which the 2026-10-08 review could not render). A code that table does not map, and a provider whose
   // profile classifies nothing, keeps PLATFORM_ERROR in a 200 body with layer `unknown` and its numeric code.
-  return {...base, code: legacyCode, layer: layerOf(legacyCode), retryable: legacyRetryable, documented: false};
+  return billing({...base, code: legacyCode, layer: layerOf(legacyCode), retryable: legacyRetryable, documented: false});
 }

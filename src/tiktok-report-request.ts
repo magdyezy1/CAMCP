@@ -52,7 +52,7 @@ export function tiktokStatusFilterRefused(error: unknown): boolean {
   // A failure TikTok's return-code table calls transient (a throttle, a fault on its side) is retried as such.
   if (e.retryable === true) return false;
   if (
-    ['credential', 'consent', 'role_or_asset_access', 'app_eligibility', 'rate_limit', 'api_version'].includes(
+    ['credential', 'consent', 'role_or_asset_access', 'app_eligibility', 'billing', 'rate_limit', 'api_version'].includes(
       e?.details?.layer,
     )
   )

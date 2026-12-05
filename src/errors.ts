@@ -477,6 +477,17 @@ function explainedRefusal(details: Record<string, unknown>): string | undefined 
  * owner stay what the rule that names it gives, and no write is marked safe to retry.
  */
 export function errorRemedy(e: MirrorError): ErrorRemedy {
+  // r25-billing-remedy (live finding 2026-12-05): the provider refused because the account has no valid payment method, an outstanding balance or no
+  // funding (layer `billing`, src/provider-billing.ts). It comes before every table: no parameter is at fault, so "correct the request" is wrong. The
+  // provider's sentence stays in details.provider_message, untrusted, and is never copied here.
+  if (e.details.layer === 'billing')
+    return {
+      category: 'provider',
+      owner: 'provider_or_account_admin',
+      action:
+        'The provider refused this because the ad account has no valid payment method, an outstanding balance, or no funding. Nothing was created or changed, and nothing in the request is wrong. The account’s billing administrator must add a valid payment method or settle the balance in the provider’s own Ads Manager. Preparing the same request again will not help until that is done.',
+      mutation_retry_safe: false,
+    };
   const declared = providerRemedy(e.code, e.details);
   if (declared) return declared;
   const retry = providerDataRetryCodes.has(e.code),
