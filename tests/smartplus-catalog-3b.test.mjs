@@ -858,6 +858,16 @@ test('targeting TikTok ignores for this campaign type is said in the review, nev
       'purchase_intention_keyword_ids',
     ),
   );
+  assert.ok(
+    !has(
+      reviewGroup(
+        webGroup({targeting_optimization_mode: 'MANUAL', targeting_spec: intent}),
+        campaignRow(),
+        catalogState(),
+      ),
+      'purchase_intention_keyword_ids',
+    ),
+  );
   // ISPs with ZIP codes alone (a Search group may locate by ZIP codes alone)
   const isp = reviewGroup(
     searchGroup({targeting_spec: {zipcode_ids: ['90210'], isp_ids: ['11']}}),
@@ -880,6 +890,7 @@ test('targeting TikTok ignores for this campaign type is said in the review, nev
     appRow(),
     appsState,
     catalogState({catalog_type: 'ONLINE_TO_OFFLINE'}),
+    {data: {list: [{audience_details: {audience_id: '5', is_creator: true, is_valid: true}}]}},
   );
   assert.ok(has(promo, 'gender') && has(promo, 'audience_ids'));
   assert.ok(!has(promo, 'operating_systems'));

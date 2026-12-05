@@ -1825,7 +1825,8 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       targeting: {
         mode,
         audience_suggestions: suggest,
-        locations: (spec.location_ids as string[]).length,
+        // A catalog ad group may locate by ZIP codes alone (r25-smartplus-catalog-3b, found by the last look F2 test).
+        locations: (spec.location_ids as string[] | undefined)?.length ?? 0,
         fields: Object.keys(spec),
       },
       schedule: {type: b.schedule_type, start: b.schedule_start_time, end: b.schedule_end_time ?? null},
