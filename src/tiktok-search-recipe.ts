@@ -117,7 +117,7 @@ function searchKeywords(value: unknown): {keyword: string; match_type: string}[]
   // The size is a guard; every keyword then answers its own rules at once (r25-violations-waves-3b, row 240).
   if (!Array.isArray(value) || value.length < 1 || value.length > tiktokSearchKeywordLimit)
     invalid('Use 1 to 1,000 keywords, each with a keyword and a match type.', 'keywords');
-  const set = violationSet('RECIPE_INPUT_INVALID'),
+  const set = violationSet('RECIPE_INPUT_INVALID', [], true),
     seen = new Set<string>(),
     out: {keyword: string; match_type: string}[] = [];
   value.forEach((item, index) => {
@@ -181,7 +181,7 @@ function searchKeywords(value: unknown): {keyword: string; match_type: string}[]
 /** Compiles a TikTok Search brief; existing reviewed routes only, nothing is read or sent. */
 export function buildTiktokSearchRecipe(b: JsonObject): JsonObject {
   // r25-violations-waves-3b (row 240): every independent input rule answers at once, as the traffic pack's do (tiktok-launch-recipes.ts).
-  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes);
+  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes, true);
   /** The value a rule read, or undefined when the rule recorded its violation. */
   const take = <T>(field: string, read: () => T): T | undefined => {
     let out: T | undefined;
@@ -191,7 +191,8 @@ export function buildTiktokSearchRecipe(b: JsonObject): JsonObject {
     return out;
   };
   set.rule('name', () => {
-    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name)) invalid('Use a campaign name without emoji.', 'name');
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
   });
   set.rule('account_id', () => {
     if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');

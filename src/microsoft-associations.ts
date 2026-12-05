@@ -39,26 +39,26 @@ export function assertMicrosoftAssociation(p: CompiledRequest) {
   const b = p.body as JsonObject,
     rows = b.AdExtensionIdToEntityIdAssociations;
   // r25-violations-waves-3b: every independent rule of the association is judged at once; a rule that reads the rows or the types waits for them.
-  const set = violationSet('INVALID_MICROSOFT_ASSOCIATION');
+  const set = violationSet('INVALID_MICROSOFT_ASSOCIATION', [], true);
   set.rule('AssociationType', () => {
     if (!['Account', 'Campaign', 'AdGroup'].includes(b.AssociationType))
       fail('Choose one AssociationType: Account, Campaign or AdGroup.');
   });
   const shaped = set.rule('AdExtensionIdToEntityIdAssociations', () => {
-  if (
-    !Array.isArray(rows) ||
-    !rows.length ||
-    rows.length > 100 ||
-    rows.some(
-      r =>
-        !obj(r) ||
-        Object.keys(r).some(k => !['AdExtensionId', 'EntityId'].includes(k)) ||
-        ['AdExtensionId', 'EntityId'].some(
-          k => typeof r[k] !== 'string' || !/^[1-9][0-9]{0,18}$/.test(r[k]) || BigInt(r[k]) > 9223372036854775807n,
-        ),
+    if (
+      !Array.isArray(rows) ||
+      !rows.length ||
+      rows.length > 100 ||
+      rows.some(
+        r =>
+          !obj(r) ||
+          Object.keys(r).some(k => !['AdExtensionId', 'EntityId'].includes(k)) ||
+          ['AdExtensionId', 'EntityId'].some(
+            k => typeof r[k] !== 'string' || !/^[1-9][0-9]{0,18}$/.test(r[k]) || BigInt(r[k]) > 9223372036854775807n,
+          ),
+      )
     )
-  )
-    fail('Use 1–100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
+      fail('Use 1–100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
   });
   // The pair rules read every row, so they wait for the rows to be shaped.
   if (shaped)

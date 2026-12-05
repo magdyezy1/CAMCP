@@ -114,12 +114,11 @@ function amount(v: unknown, currency: string, set: RuleSet): string | undefined 
 export function buildLinkedinLeadRecipe(b: JsonObject): JsonObject {
   // r25-violations-waves-3b: every broken input answers at once, in the old order. The political declaration, which is refused as a
   // prerequisite, is one more rule of the brief; its entry keeps its own code.
-  const set = violationSet('RECIPE_INPUT_INVALID', [
-    'RECIPE_INPUT_REQUIRED',
-    'RECIPE_DATE_INVALID',
-    'INVALID_RECIPE_MONEY',
-    'RECIPE_PREREQUISITES_REQUIRED',
-  ]);
+  const set = violationSet(
+    'RECIPE_INPUT_INVALID',
+    ['RECIPE_INPUT_REQUIRED', 'RECIPE_DATE_INVALID', 'INVALID_RECIPE_MONEY', 'RECIPE_PREREQUISITES_REQUIRED'],
+    true,
+  );
   set.rule('account_id', () => {
     if (!numeric(b.account_id)) invalid('Use the exact numeric LinkedIn ad account ID.', 'account_id');
   });
@@ -180,7 +179,7 @@ export function buildLinkedinLeadRecipe(b: JsonObject): JsonObject {
     });
   set.done();
   const budget = counted!;
-  const account ='urn:li:sponsoredAccount:' + b.account_id,
+  const account = 'urn:li:sponsoredAccount:' + b.account_id,
     schedule = {start, ...(end !== undefined ? {end} : {})};
   const step = (
     id: string,

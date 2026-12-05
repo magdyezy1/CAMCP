@@ -160,7 +160,7 @@ export function validateMetaV26(plan: CompiledRequest, now = Date.now()) {
   const body = isObject(plan.body) ? plan.body : {},
     v26 = pathVersion(plan.path) >= 26;
   // r25-violations-waves-3b: the three removed features of one request are listed together (two codes, each with its own details).
-  const set = violationSet('META_PLACEMENT_UNAVAILABLE', ['META_POLL_UNAVAILABLE']);
+  const set = violationSet('META_PLACEMENT_UNAVAILABLE', ['META_POLL_UNAVAILABLE'], true);
   if (v26 && (adSetCreate(plan) || adSetUpdate(plan)))
     set.rule('targeting.instagram_positions', () => {
       const positions = isObject(body.targeting) ? body.targeting.instagram_positions : undefined;

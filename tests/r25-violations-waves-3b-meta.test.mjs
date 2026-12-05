@@ -36,10 +36,19 @@ const together = (e, code, expected, count, first) => {
   assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
   return e;
 };
-const alone = (e, code, field) => {
+// A lone refusal answers exactly as the old throw did (loneAsOld): the old throw of these sites carried no field, so the answer has none. The
+// third argument names the rule that refused (read from the message, never from details).
+const alone = (e, code, rule) => {
   assertRefused(e, code);
   assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
-  if (field !== undefined) assert.equal(e.details.field, field);
+  assert.equal(e.details.field, undefined, 'the old throw had no field (' + rule + ')');
+  return e;
+};
+// A lone refusal whose old throw carried its own field keeps it.
+const aloneField = (e, code, field) => {
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  assert.equal(e.details.field, field);
   return e;
 };
 const base = {query: {}, headers: {}};
@@ -149,9 +158,7 @@ const settings = (body, path = 'act_999') => meta('meta_ad_account_id_create', p
 test('Meta account settings: every body rule together; an unpaired DSA name leaves the name text unjudged; scope first', () => {
   together(
     caught(() =>
-      assertMetaAccountSettings(
-        settings({foo: 1, name: ' ', is_notifications_enabled: 'yes', default_dsa_payor: 'x'}),
-      ),
+      assertMetaAccountSettings(settings({foo: 1, name: ' ', is_notifications_enabled: 'yes', default_dsa_payor: 'x'})),
     ),
     'INVALID_META_ACCOUNT_SETTING',
     ['body', 'name', 'is_notifications_enabled', 'default_dsa_payor'],
@@ -233,18 +240,14 @@ test('Meta brand safety: a missing audience_controls leaves the audience rules u
 test('Meta label: an unqualified field and a broken name or label list together; the account selection is first and alone', () => {
   const label = (action, path, body, accountId = '5') => ({...meta(action, path, accountId, body)});
   together(
-    caught(() =>
-      assertMetaLabel(label('meta_ad_account_id_adlabels_create', 'act_5/adlabels', {name: ' ', foo: 1})),
-    ),
+    caught(() => assertMetaLabel(label('meta_ad_account_id_adlabels_create', 'act_5/adlabels', {name: ' ', foo: 1}))),
     'META_LABEL_INVALID',
     ['body', 'name'],
     2,
     'body',
   );
   together(
-    caught(() =>
-      assertMetaLabel(label('meta_ad_id_adlabels_create', '77/adlabels', {adlabels: [{id: 'a'}], bar: 1})),
-    ),
+    caught(() => assertMetaLabel(label('meta_ad_id_adlabels_create', '77/adlabels', {adlabels: [{id: 'a'}], bar: 1}))),
     'META_LABEL_INVALID',
     ['body', 'adlabels'],
     2,
@@ -321,7 +324,13 @@ test('Microsoft write: every record rule together, with the paused-creation code
       ),
     ),
     'INVALID_MICROSOFT_REQUEST',
-    ['Campaigns[0].Id', 'Campaigns[0].Status', 'Campaigns[0].Name', 'Campaigns[0].CampaignType', 'Campaigns[0].DailyBudget'],
+    [
+      'Campaigns[0].Id',
+      'Campaigns[0].Status',
+      'Campaigns[0].Name',
+      'Campaigns[0].CampaignType',
+      'Campaigns[0].DailyBudget',
+    ],
     5,
     'Campaigns[0].Id',
   );
@@ -334,7 +343,11 @@ test('Microsoft write: every record rule together, with the paused-creation code
     2,
     'Campaigns',
   );
-  alone(caught(() => assertMicrosoftWrite(plan({Campaigns: 'x'}))), 'INVALID_MICROSOFT_REQUEST', 'Campaigns');
+  alone(
+    caught(() => assertMicrosoftWrite(plan({Campaigns: 'x'}))),
+    'INVALID_MICROSOFT_REQUEST',
+    'Campaigns',
+  );
 });
 
 test('Microsoft compile: the request rules together; the account selection and the account scope stay first and alone', () => {
@@ -502,7 +515,7 @@ test('Meta website recipe: a refused currency leaves the budget unjudged, and a 
     'INVALID_RECIPE_MONEY',
     'currency',
   );
-  alone(
+  aloneField(
     caught(() => buildMetaWebsiteRecipe('meta_website_traffic', brief({special_ad_categories: 'x'}))),
     'RECIPE_INPUT_INVALID',
     'special_ad_categories',
@@ -560,7 +573,7 @@ test('Meta catalog import: two products with the same bad field read differently
     2,
     'products[0].image_url',
   );
-  alone(
+  aloneField(
     caught(() => metaCatalogIngestion(input([{...product, image_url: long}]))),
     'INVALID_META_CATALOG_PRODUCT',
     'image_url',

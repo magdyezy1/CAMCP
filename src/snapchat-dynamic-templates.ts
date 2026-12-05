@@ -175,7 +175,7 @@ export function assertSnapTemplate(p: CompiledRequest): void {
   if (!snapId(p.accountId) || p.accountId !== accountOf(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'Select the ad account in the path.', {}, 403);
   // r25-violations-waves-3b: every broken rule at once; the scope check above stays first and alone.
-  const set = violationSet('INVALID_SNAPCHAT_DYNAMIC_TEMPLATE');
+  const set = violationSet('INVALID_SNAPCHAT_DYNAMIC_TEMPLATE', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Dynamic template writes take no query or header overrides.');

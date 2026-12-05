@@ -53,7 +53,7 @@ export function assertXPrerollCta(p: CompiledRequest): void {
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
   // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
-  const set = violationSet('INVALID_X_PREROLL_CTA');
+  const set = violationSet('INVALID_X_PREROLL_CTA', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
       invalid('Pre-roll call-to-action writes take their parameters in the body, without query or header overrides.');

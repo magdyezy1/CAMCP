@@ -79,7 +79,7 @@ export function assertLinkedInDscEdit(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
-  const rules = violationSet('INVALID_LINKEDIN_DSC_EDIT');
+  const rules = violationSet('INVALID_LINKEDIN_DSC_EDIT', [], true);
   rules.rule('path', () => {
     if (!postUrn.test(postOf(p))) invalid('The path names one post URN: urn:li:ugcPost:{id} or urn:li:share:{id}.');
   });

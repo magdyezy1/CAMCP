@@ -32,10 +32,19 @@ const together = (e, code, expected, count, first) => {
   assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
   return e;
 };
-const alone = (e, code, field) => {
+// A lone refusal answers exactly as the old throw did (loneAsOld): the old throw of these sites carried no field, so the answer has none. The
+// third argument names the rule that refused (read from the message, never from details).
+const alone = (e, code, rule) => {
   assertRefused(e, code);
   assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
-  if (field !== undefined) assert.equal(e.details.field, field);
+  assert.equal(e.details.field, undefined, 'the old throw had no field (' + rule + ')');
+  return e;
+};
+// A lone refusal whose old throw carried its own field keeps it.
+const aloneField = (e, code, field) => {
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  assert.equal(e.details.field, field);
   return e;
 };
 const day = 86400000;
@@ -68,7 +77,15 @@ const abOk = () => {
 };
 
 test('A/B test create: headers, query and every field rule together; an end time is judged once it is a number', () => {
-  const body = {...abOk(), name: ' x', keyMetric: 'NOPE', confidence: 10, scheduledStartAt: 1, scheduledEndAt: 2, cells: 'x'};
+  const body = {
+    ...abOk(),
+    name: ' x',
+    keyMetric: 'NOPE',
+    confidence: 10,
+    scheduledStartAt: 1,
+    scheduledEndAt: 2,
+    cells: 'x',
+  };
   together(
     caught(() =>
       assertLinkedInAb(li('POST', '/rest/adExperiments', body, {headers: {...hdr(), 'X-Foo': 'a'}, query: {x: '1'}})),
@@ -108,9 +125,7 @@ test('A/B test: a refused create state is judged once; the cell rules answer tog
   );
   // The account selection is first and alone, whatever else is broken.
   alone(
-    caught(() =>
-      assertLinkedInAb(li('POST', '/rest/adExperiments', {a: 1}, {accountId: undefined, query: {x: '1'}})),
-    ),
+    caught(() => assertLinkedInAb(li('POST', '/rest/adExperiments', {a: 1}, {accountId: undefined, query: {x: '1'}}))),
     'INVALID_LINKEDIN_AB_TEST',
   );
 });
@@ -132,9 +147,7 @@ test('DSC edit: path, method, query and every patched field together; a refused 
   const ok = {...hdr(), 'X-RestLi-Method': 'PARTIAL_UPDATE'};
   together(
     caught(() =>
-      assertLinkedInDscEdit(
-        li('POST', '/rest/posts/urn%3Ali%3AugcPost%3A1', 5, {headers: ok, query: {x: '1'}}),
-      ),
+      assertLinkedInDscEdit(li('POST', '/rest/posts/urn%3Ali%3AugcPost%3A1', 5, {headers: ok, query: {x: '1'}})),
     ),
     'INVALID_LINKEDIN_DSC_EDIT',
     ['query', 'body'],
@@ -187,7 +200,13 @@ test('Lift test: the survey deletion judges query, ids and body together; an unu
           'POST',
           '/rest/adLiftTests/5',
           {patch: {$set: {liftEntity: {campaignGroups: []}}}},
-          {headers: {'LinkedIn-Version': '202510', 'X-Restli-Protocol-Version': '2.0.0', 'X-RestLi-Method': 'PARTIAL_UPDATE'}},
+          {
+            headers: {
+              'LinkedIn-Version': '202510',
+              'X-Restli-Protocol-Version': '2.0.0',
+              'X-RestLi-Method': 'PARTIAL_UPDATE',
+            },
+          },
         ),
       ),
     ),
@@ -223,12 +242,10 @@ test('Insight Tag domains: each key, the account of a key and the body together;
   together(
     caught(() =>
       assertLinkedInDomain(
-        li(
-          'POST',
-          '/rest/insightTagDomains',
-          5,
-          {headers: {...hdr(), 'X-RestLi-Method': 'BATCH_PARTIAL_UPDATE'}, query: {ids: [domainKey(123, 'a.example.com')], x: '1'}},
-        ),
+        li('POST', '/rest/insightTagDomains', 5, {
+          headers: {...hdr(), 'X-RestLi-Method': 'BATCH_PARTIAL_UPDATE'},
+          query: {ids: [domainKey(123, 'a.example.com')], x: '1'},
+        }),
       ),
     ),
     'INVALID_LINKEDIN_INSIGHT_DOMAIN',
@@ -402,11 +419,31 @@ test('LinkedIn lead recipe: every broken input of the brief answers at once, eac
 
 test('LinkedIn lead recipe: the rules that read another input wait for it', () => {
   // The precision and the sign of a budget need a known currency and a budget of the right shape.
-  alone(caught(() => buildLinkedinLeadRecipe({...brief(), currency: 'ZZZZ'})), 'INVALID_RECIPE_MONEY', 'currency');
-  alone(caught(() => buildLinkedinLeadRecipe({...brief(), daily_budget: '0'})), 'INVALID_RECIPE_MONEY', 'daily_budget');
+  aloneField(
+    caught(() => buildLinkedinLeadRecipe({...brief(), currency: 'ZZZZ'})),
+    'INVALID_RECIPE_MONEY',
+    'currency',
+  );
+  aloneField(
+    caught(() => buildLinkedinLeadRecipe({...brief(), daily_budget: '0'})),
+    'INVALID_RECIPE_MONEY',
+    'daily_budget',
+  );
   // The order of the two times needs both.
-  alone(caught(() => buildLinkedinLeadRecipe({...brief(), start_time: 'nope', end_time: '2029-01-01T00:00:00Z'})), 'RECIPE_DATE_INVALID', 'start_time');
-  alone(caught(() => buildLinkedinLeadRecipe({...brief(), end_time: '2029-01-01T00:00:00Z'})), 'RECIPE_DATE_INVALID', 'end_time');
-  alone(caught(() => buildLinkedinLeadRecipe({...brief(), call_to_action: 'NOPE'})), 'RECIPE_INPUT_INVALID', 'call_to_action');
+  aloneField(
+    caught(() => buildLinkedinLeadRecipe({...brief(), start_time: 'nope', end_time: '2029-01-01T00:00:00Z'})),
+    'RECIPE_DATE_INVALID',
+    'start_time',
+  );
+  aloneField(
+    caught(() => buildLinkedinLeadRecipe({...brief(), end_time: '2029-01-01T00:00:00Z'})),
+    'RECIPE_DATE_INVALID',
+    'end_time',
+  );
+  aloneField(
+    caught(() => buildLinkedinLeadRecipe({...brief(), call_to_action: 'NOPE'})),
+    'RECIPE_INPUT_INVALID',
+    'call_to_action',
+  );
   assert.equal(buildLinkedinLeadRecipe(brief()).action, 'create');
 });

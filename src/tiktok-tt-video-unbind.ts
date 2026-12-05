@@ -55,7 +55,7 @@ function unverified(message: string): never {
 export function assertTiktokTtVideoUnbind(p: CompiledRequest): void {
   const body = object(p.body);
   // r25-violations-waves-3b (#75): the three rules are independent, so each is judged and the unbind is refused once with all.
-  const set = violationSet('INVALID_TIKTOK_TT_VIDEO_UNBIND');
+  const set = violationSet('INVALID_TIKTOK_TT_VIDEO_UNBIND', [], true);
   set.rule('request', () => {
     const extra = Object.keys(body).find(k => k !== 'advertiser_id' && k !== 'item_id');
     if (extra) invalid(extra, '"' + extra + '" is outside the qualified Spark Ads unbind contract.');

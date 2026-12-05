@@ -46,7 +46,7 @@ export function assertMetaLabel(p: CompiledRequest) {
   if (!id(account(p.accountId)) || Object.keys(p.headers).length || Object.keys(p.query).length)
     fail('Select one Meta account without header or query overrides.');
   // r25-violations-waves-3b: the account selection above stays first and alone; the body rules are judged at once.
-  const set = violationSet('META_LABEL_INVALID');
+  const set = violationSet('META_LABEL_INVALID', [], true);
   const b = p.body ?? {};
   if (!object(b)) {
     set.rule('body', () => fail('Supply a native label object.'));

@@ -307,7 +307,8 @@ export function buildTiktokSmartPlusInstantFormRecipe(
   // r25-violations-waves-3b (row 237): every independent input rule answers at once; a rule that reads the identity type waits for it.
   const {set, take} = tiktokRecipeRules();
   set.rule('name', () => {
-    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name)) invalid('Use a campaign name without emoji.', 'name');
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
   });
   set.rule('account_id', () => {
     if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
@@ -318,7 +319,10 @@ export function buildTiktokSmartPlusInstantFormRecipe(
   set.rule('page_id', () => {
     if (!numeric(b.page_id)) invalid('Use the numeric ID of a published Instant Form of this advertiser.', 'page_id');
   });
-  const identityType0 = take('identity_type', () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string);
+  const identityType0 = take(
+    'identity_type',
+    () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string,
+  );
   set.rule('identity_id', () => {
     if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
       invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
@@ -546,7 +550,8 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
   // r25-violations-waves-3b (row 236): every independent input rule answers at once; a rule that reads the identity type or the goal waits for it.
   const {set, take} = tiktokRecipeRules();
   set.rule('name', () => {
-    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name)) invalid('Use a campaign name without emoji.', 'name');
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
   });
   set.rule('account_id', () => {
     if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
@@ -555,7 +560,10 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
     if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
   });
   // The identity type, the goal and the purchase event are read by their declared values, and the value used is the listed one (AMCP-08).
-  const identityType0 = take('identity_type', () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string);
+  const identityType0 = take(
+    'identity_type',
+    () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string,
+  );
   set.rule('identity_id', () => {
     if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
       invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
@@ -617,7 +625,11 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
   // The goal of a Search brief is its own choice, CLICK or CONVERT (the page names no other); the keywords are checked first, so that a brief that
   // breaks both hears of the list (R2.5 M4, package r25-m4-search2).
   const keywords = search ? take('keywords', () => searchKeywords(b.keywords)) : undefined,
-    goalName = search ? (given(b.optimization_goal) ? take('optimization_goal', () => goalChoice(b, definition)) : 'CLICK') : undefined;
+    goalName = search
+      ? given(b.optimization_goal)
+        ? take('optimization_goal', () => goalChoice(b, definition))
+        : 'CLICK'
+      : undefined;
   // A Search goal that was refused is no goal: the pixel rules below read it, so they wait for it.
   const goalHeld = !search || goalName !== undefined;
   // Whether the ad group optimizes a pixel event: the purchases pack always, and a Search brief that names CONVERT.

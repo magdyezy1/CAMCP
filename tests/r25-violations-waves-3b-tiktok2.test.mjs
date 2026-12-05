@@ -36,10 +36,19 @@ const together = (e, code, expected, count, first) => {
   assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
   return e;
 };
-const alone = (e, code, field) => {
+// A lone refusal answers exactly as the old throw did (loneAsOld): the old throw of these sites carried no field, so the answer has none. The
+// third argument names the rule that refused (read from the message, never from details).
+const alone = (e, code, rule) => {
   assertRefused(e, code);
   assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
-  if (field !== undefined) assert.equal(e.details.field, field);
+  assert.equal(e.details.field, undefined, 'the old throw had no field (' + rule + ')');
+  return e;
+};
+// A lone refusal whose old throw carried its own field keeps it.
+const aloneField = (e, code, field) => {
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  assert.equal(e.details.field, field);
   return e;
 };
 const codeOf = (e, field) => e.details.violations.find(v => v.field === field)?.code;
@@ -109,17 +118,17 @@ test('row 239 launch pack: every independent input rule answers at once, with th
 });
 
 test('row 239 launch pack: a refused identity type leaves the Business Center rule unjudged; an end waits for its start', () => {
-  alone(
+  aloneField(
     caught(() => buildTiktokLaunchRecipe({...launch, identity_type: 'NOPE', identity_authorized_bc_id: 'abc'}, false)),
     code,
     'identity_type',
   );
-  alone(
+  aloneField(
     caught(() => buildTiktokLaunchRecipe({...launch, end_time: '2026-11-01T10:00:00+03:00'}, false)),
     'RECIPE_DATE_INVALID',
     'end_time',
   );
-  alone(
+  aloneField(
     caught(() => buildTiktokLaunchRecipe({...launch, start_time: 'bad', end_time: '2026-11-01T10:00:00+03:00'}, false)),
     'RECIPE_DATE_INVALID',
     'start_time',
@@ -127,12 +136,30 @@ test('row 239 launch pack: a refused identity type leaves the Business Center ru
 });
 
 test('row 244 tiktokBudget: the currency and the amount together; the places and zero rules read both', () => {
-  together(caught(() => tiktokBudget('abc', 'usd')), 'INVALID_RECIPE_MONEY', ['currency', 'daily_budget'], 2, 'currency');
+  together(
+    caught(() => tiktokBudget('abc', 'usd')),
+    'INVALID_RECIPE_MONEY',
+    ['currency', 'daily_budget'],
+    2,
+    'currency',
+  );
   // An unknown currency leaves the places rule unjudged (it needs the currency's digits).
-  alone(caught(() => tiktokBudget('1.234', 'usd')), 'INVALID_RECIPE_MONEY', 'currency');
-  const places = alone(caught(() => tiktokBudget('0.001', 'USD')), 'INVALID_RECIPE_MONEY', 'daily_budget');
+  aloneField(
+    caught(() => tiktokBudget('1.234', 'usd')),
+    'INVALID_RECIPE_MONEY',
+    'currency',
+  );
+  const places = aloneField(
+    caught(() => tiktokBudget('0.001', 'USD')),
+    'INVALID_RECIPE_MONEY',
+    'daily_budget',
+  );
   assert.equal(places.details.decimal_places, 2, 'the lone refusal keeps its details');
-  alone(caught(() => tiktokBudget('0.00', 'USD')), 'INVALID_RECIPE_MONEY', 'daily_budget');
+  aloneField(
+    caught(() => tiktokBudget('0.00', 'USD')),
+    'INVALID_RECIPE_MONEY',
+    'daily_budget',
+  );
   assert.deepEqual(tiktokBudget('12.50', 'USD'), {text: '12.5', native: 12.5});
 });
 
@@ -166,8 +193,12 @@ test('row 240 Search pack: the inputs and every keyword answer at once; a keywor
     'keywords[0]',
   );
   assert.ok(Array.isArray(e.details.violations[1].allowed), 'the allowed match types ride on their entry');
-  alone(caught(() => buildTiktokSearchRecipe({...search, keywords: [5]})), code, 'keywords[0]');
-  alone(
+  aloneField(
+    caught(() => buildTiktokSearchRecipe({...search, keywords: [5]})),
+    code,
+    'keywords[0]',
+  );
+  aloneField(
     caught(() => buildTiktokSearchRecipe({...search, identity_type: 'NOPE', identity_authorized_bc_id: 'abc'})),
     code,
     'identity_type',
@@ -203,8 +234,10 @@ test('row 237 Instant Form pack: every independent input rule answers at once, a
     2,
     'name',
   );
-  alone(
-    caught(() => buildTiktokSmartPlusInstantFormRecipe({...form, identity_type: 'NOPE', identity_authorized_bc_id: 'abc'})),
+  aloneField(
+    caught(() =>
+      buildTiktokSmartPlusInstantFormRecipe({...form, identity_type: 'NOPE', identity_authorized_bc_id: 'abc'}),
+    ),
     code,
     'identity_type',
   );
@@ -232,9 +265,15 @@ test('row 236 Smart+ packs: the inputs answer at once; a refused Search goal lea
     'name',
   );
   const search = {...smart, keywords: [{keyword: 'shoes', match_type: 'BROAD_WORD'}]};
-  alone(caught(() => buildTiktokSmartPlusSearchRecipe({...search, optimization_goal: 'BOGUS', pixel_id: '9'})), code, 'optimization_goal');
-  alone(
-    caught(() => buildTiktokSmartPlusSearchRecipe({...search, identity_type: 'NOPE', identity_authorized_bc_id: 'abc'})),
+  aloneField(
+    caught(() => buildTiktokSmartPlusSearchRecipe({...search, optimization_goal: 'BOGUS', pixel_id: '9'})),
+    code,
+    'optimization_goal',
+  );
+  aloneField(
+    caught(() =>
+      buildTiktokSmartPlusSearchRecipe({...search, identity_type: 'NOPE', identity_authorized_bc_id: 'abc'}),
+    ),
     code,
     'identity_type',
   );
@@ -263,13 +302,21 @@ test('row 238 brand safety, Pangle: the rules answer at once and the list rules 
     4,
     'request',
   );
-  alone(caught(() => assertTiktokBrandSafety(pangle({clear_old_app: 'x'}))), brandCode, 'clear_old_app');
+  alone(
+    caught(() => assertTiktokBrandSafety(pangle({clear_old_app: 'x'}))),
+    brandCode,
+    'clear_old_app',
+  );
   alone(
     caught(() => assertTiktokBrandSafety(pangle({clear_old_app: true, delete_app_list: ['com.example.game']}))),
     brandCode,
     'clear_old_app',
   );
-  alone(caught(() => assertTiktokBrandSafety(pangle({}))), brandCode, 'request');
+  alone(
+    caught(() => assertTiktokBrandSafety(pangle({}))),
+    brandCode,
+    'request',
+  );
   alone(
     caught(() =>
       assertTiktokBrandSafety(pangle({add_app_list: ['com.example.game'], delete_app_list: ['com.example.game']})),
@@ -351,28 +398,33 @@ test('rows 241 and 245 negative keywords: add answers every rule and every keywo
   );
   const good = {object_type: 'CAMPAIGN', object_ids: ['1']};
   alone(
-    caught(() =>
-      assertTiktokNegativeKeywords(nk('add', {...good, keywords: [{name: 'a'}, {name: 'A'}]})),
-    ),
+    caught(() => assertTiktokNegativeKeywords(nk('add', {...good, keywords: [{name: 'a'}, {name: 'A'}]}))),
     nkCode,
     'keywords',
   );
   alone(
-    caught(() =>
-      assertTiktokNegativeKeywords(nk('add', {...good, keywords: [{name: 'a'}, {name: 'A'}, {name: ''}]})),
-    ),
+    caught(() => assertTiktokNegativeKeywords(nk('add', {...good, keywords: [{name: 'a'}, {name: 'A'}, {name: ''}]}))),
     nkCode,
     'keywords[2].name',
   );
   // A list that is too long is a guard: it is refused alone and never walked.
-  alone(caught(() => assertTiktokNegativeKeywords(nk('add', {...good, keywords: []}))), nkCode, 'keywords');
+  alone(
+    caught(() => assertTiktokNegativeKeywords(nk('add', {...good, keywords: []}))),
+    nkCode,
+    'keywords',
+  );
 });
 
 test('row 241 negative keywords: update and delete answer at once; the pairs wait for the IDs; the scope stays first', () => {
   together(
     caught(() =>
       assertTiktokNegativeKeywords(
-        nk('update', {object_type: 'CAMPAIGN', object_id: 'x', old_keyword_id: 5, keyword: {name: '', match_type: 'Z'}}),
+        nk('update', {
+          object_type: 'CAMPAIGN',
+          object_id: 'x',
+          old_keyword_id: 5,
+          keyword: {name: '', match_type: 'Z'},
+        }),
       ),
     ),
     nkCode,
@@ -392,7 +444,12 @@ test('row 241 negative keywords: update and delete answer at once; the pairs wai
       ),
     ),
     nkCode,
-    ['object_type', 'keyword_info_to_delete[0]', 'keyword_info_to_delete[1].keyword_id', 'keyword_info_to_delete[1].match_type'],
+    [
+      'object_type',
+      'keyword_info_to_delete[0]',
+      'keyword_info_to_delete[1].keyword_id',
+      'keyword_info_to_delete[1].match_type',
+    ],
     4,
     'object_type',
   );
@@ -441,9 +498,7 @@ test('rows 242 and 243 account negative keywords: add, update and delete answer 
   );
   together(
     caught(() =>
-      assertTiktokAccountNegativeKeywords(
-        nka('update', {object_id: '1234', old_keyword_id: '', keyword: {name: 'x'}}),
-      ),
+      assertTiktokAccountNegativeKeywords(nka('update', {object_id: '1234', old_keyword_id: '', keyword: {name: 'x'}})),
     ),
     nkCode,
     ['old_keyword_id', 'keyword.match_type'],

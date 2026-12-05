@@ -310,7 +310,7 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
   // The account selection is the access boundary: it stays first and alone (r25-violations-waves-3b).
   id(input.account_id, 'account_id');
   // `extensionTypes` throws the association code inside the type rules, so the set collects it too (S1-1).
-  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['INVALID_MICROSOFT_ASSOCIATION']);
+  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['INVALID_MICROSOFT_ASSOCIATION'], true);
   set.rule('download_report', () => {
     if (
       input.download_report !== undefined &&
@@ -530,7 +530,7 @@ export function assertMicrosoftWrite(plan: CompiledRequest) {
   const b = plan.body as JsonObject,
     rows = b[c.kind!];
   // r25-violations-waves-3b: every record rule is judged at once (PAUSED_CREATION_REQUIRED is the one other documented code of these rules).
-  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['PAUSED_CREATION_REQUIRED']);
+  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['PAUSED_CREATION_REQUIRED'], true);
   if (plan.method !== 'DELETE') {
     // The record list is a size limit and a shape: it stops the walk of the records.
     const shaped = set.rule(c.kind!, () => {

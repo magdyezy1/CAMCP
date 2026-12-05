@@ -34,7 +34,7 @@ export function assertRedditWrite(plan: CompiledRequest) {
     );
   // r25-violations-waves-3b: every independent rule of the entity is judged at once. The text limit (INVALID_ARGUMENT) and the paused-creation
   // rule are the other documented codes of these rules; the body shape guards every rule that reads it.
-  const set = violationSet('INVALID_REDDIT_MUTATION', ['PAUSED_CREATION_REQUIRED', 'INVALID_ARGUMENT']);
+  const set = violationSet('INVALID_REDDIT_MUTATION', ['PAUSED_CREATION_REQUIRED', 'INVALID_ARGUMENT'], true);
   set.rule('request', () => {
     if (Object.keys(plan.query).length || plan.specialTransport || Object.keys(plan.headers).length)
       fail('Only native JSON bodies are qualified for Reddit write reviews.');
@@ -62,7 +62,8 @@ export function assertRedditWrite(plan: CompiledRequest) {
     'is_max',
   ];
   set.rule('data', () => {
-    if (Object.keys(d).some(k => readOnly.includes(k))) fail('Do not submit server-derived or read-only entity fields.');
+    if (Object.keys(d).some(k => readOnly.includes(k)))
+      fail('Do not submit server-derived or read-only entity fields.');
   });
   // r25-snap-shapes item 5 (owner 2026-12-02): maxLength of the pinned schema .mirror/VENDOR/reddit-v3.json: an ad's supplementary_text 100
   // (ad create dynamic template and ad patch), a campaign's invoice_label 80. UTF-16 units, as the schema names no other rule.

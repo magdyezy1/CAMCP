@@ -88,7 +88,7 @@ export function assertTiktokSmartPlusDeletion(p: CompiledRequest): void {
   const body = object(p.body),
     field = ids[kind];
   // r25-violations-waves-3b (#73): the three rules are independent, so each is judged and the deletion is refused once with all.
-  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_DELETION');
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_DELETION', [], true);
   set.rule('request', () => {
     const extra = Object.keys(body).find(k => !['advertiser_id', field, 'operation_status'].includes(k));
     if (extra === 'postback_window_mode')

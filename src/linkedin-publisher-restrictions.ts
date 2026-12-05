@@ -65,7 +65,7 @@ export function assertLinkedInPublisher(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
-  const rules = violationSet('INVALID_LINKEDIN_PUBLISHER_RESTRICTION'),
+  const rules = violationSet('INVALID_LINKEDIN_PUBLISHER_RESTRICTION', [], true),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
   rules.rule('headers', () => {
     if (

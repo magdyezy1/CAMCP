@@ -135,7 +135,13 @@ function domainKeys(p: CompiledRequest, set?: RuleSet): Key[] {
     })
   )
     return [];
-  if (!run(at, () => (!Array.isArray(values) || !values.length || values.length > maxBatch ? invalid('Name 1–' + maxBatch + ' domains.') : undefined)))
+  if (
+    !run(at, () =>
+      !Array.isArray(values) || !values.length || values.length > maxBatch
+        ? invalid('Name 1–' + maxBatch + ' domains.')
+        : undefined,
+    )
+  )
     return [];
   const keys: Key[] = [];
   let clean = true;
@@ -172,7 +178,7 @@ export function assertLinkedInDomain(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
-  const rules = violationSet('INVALID_LINKEDIN_INSIGHT_DOMAIN'),
+  const rules = violationSet('INVALID_LINKEDIN_INSIGHT_DOMAIN', [], true),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
   rules.rule('headers', () => {
     if (

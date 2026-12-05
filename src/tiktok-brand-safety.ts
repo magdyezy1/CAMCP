@@ -66,7 +66,7 @@ function edit(p: CompiledRequest): {kind: Kind; pangle?: Pangle; hub?: Hub} {
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.');
   // r25-violations-waves-3b (row 238): the independent rules of each update answer at once; the account scope above stays first and alone.
-  const set = violationSet('INVALID_TIKTOK_BRAND_SAFETY');
+  const set = violationSet('INVALID_TIKTOK_BRAND_SAFETY', [], true);
   if (kind === 'pangle') {
     set.rule('request', () => {
       if (Object.keys(b).some(k => !['advertiser_id', 'add_app_list', 'delete_app_list', 'clear_old_app'].includes(k)))

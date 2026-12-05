@@ -49,7 +49,7 @@ export function assertSnapchatMediaCopy(p: CompiledRequest): void {
   if (destination(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The destination must be the selected ad account.', {}, 403);
   // r25-violations-waves-3b: every broken rule at once; the scope check above stays first and alone.
-  const set = violationSet('INVALID_SNAPCHAT_MEDIA_COPY');
+  const set = violationSet('INVALID_SNAPCHAT_MEDIA_COPY', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length) invalid('Media copies take no query parameters.');
   });

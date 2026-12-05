@@ -77,27 +77,42 @@ export function tiktokNegativeKeywordKind(p: CompiledRequest): Kind | undefined 
  * One keyword: the shape is a guard (nothing below reads a value that is no record of name and match_type); then the name and the match
  * type answer at once, each entry naming its path (r25-violations-waves-3b, row 245).
  */
-function keyword(value: unknown, at: string, requireMatch: boolean): {name: string; match: string} {
-  if (!obj(value) || Object.keys(value).some(k => k !== 'name' && k !== 'match_type'))
-    invalid(at + ' takes name and match_type only.');
+function keyword(
+  value: unknown,
+  at: string,
+  requireMatch: boolean,
+  set: ReturnType<typeof violationSet>,
+): {name: string; match: string} | undefined {
+  // The rules go into the caller's set, so each entry names its path and a lone refusal answers as the old throw did.
+  if (
+    !set.rule(at, () => {
+      if (!obj(value) || Object.keys(value).some(k => k !== 'name' && k !== 'match_type'))
+        invalid(at + ' takes name and match_type only.');
+    })
+  )
+    return undefined;
   const name = (value as JsonObject).name,
-    match = (value as JsonObject).match_type,
-    set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD');
-  set.rule(at + '.name', () => {
-    if (typeof name !== 'string' || !name.trim() || name !== name.trim() || [...name].length > 80 || forbidden.test(name))
+    match = (value as JsonObject).match_type;
+  const nameHeld = set.rule(at + '.name', () => {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      name !== name.trim() ||
+      [...name].length > 80 ||
+      forbidden.test(name)
+    )
       invalid(
         at +
           '.name must be 1–80 characters without surrounding spaces or the characters ! @ % ^ ( ) = { } ; ~ ` < > ? \\ |.',
       );
   });
-  set.rule(at + '.match_type', () => {
+  const matchHeld = set.rule(at + '.match_type', () => {
     if (match === undefined && requireMatch)
       invalid(at + '.match_type is required in an update; TikTok otherwise sets BROAD_WORD.');
     if (match !== undefined && !matchTypes.includes(match))
       invalid(at + '.match_type must be PRECISE_WORD, PHRASE_WORD or BROAD_WORD.');
   });
-  set.done();
-  return {name: name as string, match: String(match ?? 'BROAD_WORD')};
+  return nameHeld && matchHeld ? {name: name as string, match: String(match ?? 'BROAD_WORD')} : undefined;
 }
 /**
  * A delete's `keyword_info_to_delete` as the caller gave it (r25-field3-livefix, item 1), or undefined when it gave none: a list of
@@ -112,7 +127,7 @@ export function tiktokKeywordPairs(value: unknown, ids: readonly string[]): Keyw
       'keyword_info_to_delete must list 1 to ' + maxKeywords + ' keywords, each with its keyword_id and match_type.',
     );
   // r25-violations-waves-3b (row 245): each entry answers its own rules at once; the rule on the whole list reads every entry, so it waits for them.
-  const set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD'),
+  const set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD', [], true),
     pairs: KeywordPair[] = [];
   let held = true;
   value.forEach((entry: unknown, i: number) => {
@@ -193,7 +208,7 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.');
   // r25-violations-waves-3b (row 241): the account scope above stays first and alone; the rules below answer at once, each reading only what held.
-  const set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD');
+  const set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD', [], true);
   set.rule('object_type', () => {
     if (!objectTypes.includes(b.object_type)) invalid('object_type must be CAMPAIGN or ADGROUP.');
   });
@@ -225,7 +240,9 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
     if (listed)
       (b.keywords as unknown[]).forEach((k, i) => {
         const at = 'keywords[' + i + ']';
-        if (!set.rule(at, () => void add.push(keyword(k, at, false)))) named = false;
+        const held = keyword(k, at, false, set);
+        if (held) add.push(held);
+        else named = false;
       });
     // The duplicate rule reads every name: it waits for all of them.
     if (named)
@@ -245,8 +262,9 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
       if (typeof b.old_keyword_id !== 'string' || !b.old_keyword_id)
         invalid('old_keyword_id must name the keyword to update.');
     });
-    const next: {name: string; match: string}[] = [];
-    set.rule('keyword', () => void next.push(keyword(b.keyword, 'keyword', true)));
+    const held = keyword(b.keyword, 'keyword', true, set);
+    // A refused keyword left a violation in the set, so done() answers; the guard also narrows for the types.
+    if (!held) return set.done() as never;
     set.done();
     return {
       kind,
@@ -255,7 +273,7 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
       replace: false,
       add: [],
       remove: [],
-      update: {from: b.old_keyword_id, ...next[0]!},
+      update: {from: b.old_keyword_id, ...held},
     };
   }
   const idsHeld = set.rule('keyword_ids', () => {
@@ -271,7 +289,10 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
   // The pairs are checked against the IDs: they wait for the IDs.
   const pairs: (KeywordPair[] | undefined)[] = [];
   if (idsHeld)
-    set.rule('keyword_info_to_delete', () => void pairs.push(tiktokKeywordPairs(b.keyword_info_to_delete, b.keyword_ids)));
+    set.rule(
+      'keyword_info_to_delete',
+      () => void pairs.push(tiktokKeywordPairs(b.keyword_info_to_delete, b.keyword_ids)),
+    );
   set.done();
   return {
     kind,

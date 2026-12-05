@@ -35,10 +35,19 @@ const together = (e, code, expected, count, first) => {
   assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
   return e;
 };
-const alone = (e, code, field) => {
+// A lone refusal answers exactly as the old throw did (loneAsOld): the old throw of these sites carried no field, so the answer has none. The
+// third argument names the rule that refused (read from the message, never from details).
+const alone = (e, code, rule) => {
   assertRefused(e, code);
   assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
-  if (field !== undefined) assert.equal(e.details.field, field);
+  assert.equal(e.details.field, undefined, 'the old throw had no field (' + rule + ')');
+  return e;
+};
+// A lone refusal whose old throw carried its own field keeps it.
+const aloneField = (e, code, field) => {
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  assert.equal(e.details.field, field);
   return e;
 };
 const base = {query: {}, headers: {}};
@@ -57,11 +66,7 @@ test('change log: every window, filter and ID rule together; ordering keys and t
   const path = '/v1.3/changelog/task/create/';
   const ok = {...adv, start_time: '2026-01-01 00:00:00', end_time: '2026-01-02 00:00:00'};
   together(
-    caught(() =>
-      assertTiktokChangeLog(
-        tt(path, {...adv, start_time: 'bad', timezone: 'x', module: 'NOPE', foo: 1}),
-      ),
-    ),
+    caught(() => assertTiktokChangeLog(tt(path, {...adv, start_time: 'bad', timezone: 'x', module: 'NOPE', foo: 1}))),
     'INVALID_TIKTOK_CHANGE_LOG_TASK',
     ['request', 'start_time', 'timezone', 'module'],
     4,
@@ -125,9 +130,7 @@ test('image edit: unknown key, image, method, size and name together', () => {
 test('library asset: a rename and a deletion each judge every rule; a deletion with no list names the missing one once', () => {
   together(
     caught(() =>
-      assertTiktokLibraryAsset(
-        tt('/v1.3/file/image/ad/update/', {...adv, image_id: 'a b', file_name: ' ', foo: 1}),
-      ),
+      assertTiktokLibraryAsset(tt('/v1.3/file/image/ad/update/', {...adv, image_id: 'a b', file_name: ' ', foo: 1})),
     ),
     'INVALID_TIKTOK_LIBRARY_ASSET',
     ['request', 'image_id', 'file_name'],
@@ -174,16 +177,16 @@ test('blocked words: an export judges its list and language; an update judges th
 
 test('deletion: an identity judges its type and ID; a saved audience request has one list rule', () => {
   together(
-    caught(() =>
-      assertTiktokDeletion(tt('/v1.3/identity/delete/', {...adv, identity_type: 'X', identity_id: ' '})),
-    ),
+    caught(() => assertTiktokDeletion(tt('/v1.3/identity/delete/', {...adv, identity_type: 'X', identity_id: ' '}))),
     'INVALID_TIKTOK_DELETION',
     ['identity_type', 'identity_id'],
     2,
     'identity_type',
   );
   alone(
-    caught(() => assertTiktokDeletion(tt('/v1.3/dmp/saved_audience/delete/', {...adv, saved_audience_ids: ['1', '1']}))),
+    caught(() =>
+      assertTiktokDeletion(tt('/v1.3/dmp/saved_audience/delete/', {...adv, saved_audience_ids: ['1', '1']})),
+    ),
     'INVALID_TIKTOK_DELETION',
     'saved_audience_ids',
   );
@@ -204,10 +207,8 @@ test('identity: unknown key, advertiser, name and image together; the length rul
     4,
     'foo',
   );
-  alone(
-    caught(() =>
-      assertTiktokIdentity(tt('/v1.3/identity/create/', {}), {display_name: 'x'.repeat(101)}),
-    ),
+  aloneField(
+    caught(() => assertTiktokIdentity(tt('/v1.3/identity/create/', {}), {display_name: 'x'.repeat(101)})),
     'INVALID_TIKTOK_IDENTITY',
     'display_name',
   );
@@ -252,7 +253,7 @@ test('CTA portfolio: top rules and every group rule together; duplicates wait fo
     'portfolio_content[0].foo',
   );
   // The duplicate-ID rule reads an ID list that held.
-  alone(
+  aloneField(
     caught(() =>
       assertTiktokCtaPortfolio(plan, {
         creative_portfolio_type: 'CTA',
@@ -266,7 +267,7 @@ test('CTA portfolio: top rules and every group rule together; duplicates wait fo
     'portfolio_content[1].asset_ids',
   );
   // The group count is a size guard: the groups are not walked.
-  alone(
+  aloneField(
     caught(() => assertTiktokCtaPortfolio(plan, {creative_portfolio_type: 'CTA', portfolio_content: []})),
     'INVALID_TIKTOK_CTA_PORTFOLIO',
     'portfolio_content',
@@ -313,7 +314,7 @@ test('Spark Ads authorize: every rule together; the same-code rule waits for bot
     2,
     'auth_code',
   );
-  alone(
+  aloneField(
     caught(() => assertTiktokTtVideoAuthorize(tt(path, {...adv, auth_code: 'abcd', original_post_auth_code: 'abcd'}))),
     'INVALID_TIKTOK_TT_VIDEO_AUTHORIZATION',
     'original_post_auth_code',

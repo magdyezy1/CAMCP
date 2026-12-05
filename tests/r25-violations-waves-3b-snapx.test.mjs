@@ -40,10 +40,19 @@ const together = (e, code, expected, count, first) => {
   assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
   return e;
 };
-const alone = (e, code, field) => {
+// A lone refusal answers exactly as the old throw did (loneAsOld): the old throw of these sites carried no field, so the answer has none. The
+// third argument names the rule that refused (read from the message, never from details).
+const alone = (e, code, rule) => {
   assertRefused(e, code);
   assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
-  if (field !== undefined) assert.equal(e.details.field, field);
+  assert.equal(e.details.field, undefined, 'the old throw had no field (' + rule + ')');
+  return e;
+};
+// A lone refusal whose old throw carried its own field keeps it.
+const aloneField = (e, code, field) => {
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  assert.equal(e.details.field, field);
   return e;
 };
 const base = {query: {}, headers: {}};
@@ -95,10 +104,7 @@ test('Snapchat offer disclaimers: query, each disclaimer rule and each element t
           'POST',
           path,
           {
-            offer_disclaimers: [
-              {name: ' ', ad_account_id: 'other', disclaimer_render_type: 'STATIC'},
-              5,
-            ],
+            offer_disclaimers: [{name: ' ', ad_account_id: 'other', disclaimer_render_type: 'STATIC'}, 5],
           },
           {query: {z: '1'}},
         ),
@@ -121,9 +127,7 @@ test('Snapchat offer disclaimers: query, each disclaimer rule and each element t
     caught(() =>
       assertSnapDisclaimers(
         snap('POST', path, {
-          offer_disclaimers: [
-            {name: 'n', ad_account_id: 'acc1', disclaimer_render_type: 'WAT', disclaimer_text: 5},
-          ],
+          offer_disclaimers: [{name: 'n', ad_account_id: 'acc1', disclaimer_render_type: 'WAT', disclaimer_text: 5}],
         }),
       ),
     ),
@@ -208,7 +212,9 @@ test('Snapchat dynamic templates: every template rule and every overlay rule tog
   );
   const frame = {type: 'FRAME', media_id: 'm1', position: 'CENTER'};
   alone(
-    caught(() => assertSnapTemplate(snap('POST', path, {dynamic_templates: [{...template, overlay_specs: [frame, frame]}]}))),
+    caught(() =>
+      assertSnapTemplate(snap('POST', path, {dynamic_templates: [{...template, overlay_specs: [frame, frame]}]})),
+    ),
     'INVALID_SNAPCHAT_DYNAMIC_TEMPLATE',
     'dynamic_templates[0].overlay_specs',
   );
@@ -281,12 +287,12 @@ test('Snapchat launch recipe: identity, declaration, countries, budget and start
     'regulated_content',
   );
   // An end before the start is the only break once both are valid; a refused end is not also an order break.
-  alone(
+  aloneField(
     caught(() => buildSnapchatTrafficRecipe({...recipeBase, end_time: '2029-01-01T00:00:00Z'})),
     'RECIPE_DATE_INVALID',
     'end_time',
   );
-  alone(
+  aloneField(
     caught(() => buildSnapchatTrafficRecipe({...recipeBase, end_time: 'nope'})),
     'RECIPE_DATE_INVALID',
     'end_time',
@@ -454,7 +460,11 @@ test('X line item associations: body, line item and resource rules together; a d
   together(
     caught(() =>
       assertXAssociation(
-        x('POST', '/12/accounts/acc1/media_creatives', {line_item_id: 'li1', account_media_id: 5, landing_url: 'ftp://x'}),
+        x('POST', '/12/accounts/acc1/media_creatives', {
+          line_item_id: 'li1',
+          account_media_id: 5,
+          landing_url: 'ftp://x',
+        }),
       ),
     ),
     'INVALID_X_LINE_ITEM_ASSOCIATION',
@@ -463,9 +473,7 @@ test('X line item associations: body, line item and resource rules together; a d
     'account_media_id',
   );
   together(
-    caught(() =>
-      assertXAssociation(x('DELETE', '/12/accounts/acc1/promoted_accounts/abc', {a: 1}, {query: {z: '1'}})),
-    ),
+    caught(() => assertXAssociation(x('DELETE', '/12/accounts/acc1/promoted_accounts/abc', {a: 1}, {query: {z: '1'}}))),
     'INVALID_X_LINE_ITEM_ASSOCIATION',
     ['query', 'body'],
     2,
@@ -490,7 +498,9 @@ test('X pre-roll calls to action: line item, button and URL together', () => {
     'line_item_id',
   );
   together(
-    caught(() => assertXPrerollCta(x('DELETE', '/12/accounts/acc1/preroll_call_to_actions/c1', {a: 1}, {query: {z: '1'}}))),
+    caught(() =>
+      assertXPrerollCta(x('DELETE', '/12/accounts/acc1/preroll_call_to_actions/c1', {a: 1}, {query: {z: '1'}})),
+    ),
     'INVALID_X_PREROLL_CTA',
     ['query', 'body'],
     2,
@@ -528,7 +538,11 @@ test('X curated categories: body keys, line item and category together', () => {
   together(
     caught(() =>
       assertXCurated(
-        x('POST', '/12/accounts/acc1/line_item_curated_categories', {line_item_id: 'BAD ID', curated_category_id: 5, z: 1}),
+        x('POST', '/12/accounts/acc1/line_item_curated_categories', {
+          line_item_id: 'BAD ID',
+          curated_category_id: 5,
+          z: 1,
+        }),
       ),
     ),
     'INVALID_X_CURATED_CATEGORY',

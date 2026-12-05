@@ -46,7 +46,7 @@ export function assertSnapDisclaimers(p: CompiledRequest): void {
   if (accountOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected ad account.', {}, 403);
   // r25-violations-waves-3b: every broken rule at once; the scope check above stays first and alone.
-  const set = violationSet('INVALID_SNAPCHAT_OFFER_DISCLAIMER');
+  const set = violationSet('INVALID_SNAPCHAT_OFFER_DISCLAIMER', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Offer disclaimer reviews take no query or header overrides.');

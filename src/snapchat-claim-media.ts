@@ -45,7 +45,7 @@ export function assertSnapchatClaimMedia(p: CompiledRequest): void {
   assertNoMethodOverride(p);
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'Claim into the selected ad account.', {}, 403);
   // r25-violations-waves-3b: the three shape rules are independent; the scope check above stays first and alone.
-  const set = violationSet('INVALID_SNAPCHAT_CLAIM_MEDIA');
+  const set = violationSet('INVALID_SNAPCHAT_CLAIM_MEDIA', [], true);
   set.rule('snap_id', () => {
     if (
       Object.keys(p.query).join() !== 'snap_id' ||

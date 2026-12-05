@@ -125,7 +125,7 @@ export function utc(value: unknown, field: string): {text: string; time: number}
  */
 export function tiktokBudget(v: unknown, currency: unknown): {text: string; native: number} {
   // r25-violations-waves-3b: the currency and the amount are independent inputs; the places and the zero rules read both (row 244).
-  const set = violationSet('INVALID_RECIPE_MONEY');
+  const set = violationSet('INVALID_RECIPE_MONEY', [], true);
   const digits = currencyMinorDigits(currency);
   const known = set.rule('currency', () => {
     if (digits === undefined) invalid('Unknown account currency.', 'currency', 'INVALID_RECIPE_MONEY');
@@ -166,7 +166,7 @@ export const tiktokRecipeCodes = [
 ];
 /** One brief's input rules: `take` runs a rule and gives the value it read, or undefined when the rule recorded its violation. */
 export function tiktokRecipeRules() {
-  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes);
+  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes, true);
   const take = <T>(field: string, read: () => T): T | undefined => {
     let out: T | undefined;
     set.rule(field, () => {
@@ -183,7 +183,7 @@ export function buildTiktokLaunchRecipe(b: JsonObject, conversions: boolean): Js
   // From 2027-01-01 TikTok no longer creates the manual Sales campaign this pack compiles to (R2.5 M4, L2): the pack is refused, first.
   if (conversions) tiktokManualCutoffPurchases();
   // r25-violations-waves-3b (row 239): every independent input rule answers at once; the cut-off above stays first and alone.
-  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes);
+  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes, true);
   /** The value a rule read, or undefined when the rule recorded its violation. */
   const take = <T>(field: string, read: () => T): T | undefined => {
     let out: T | undefined;
@@ -193,7 +193,8 @@ export function buildTiktokLaunchRecipe(b: JsonObject, conversions: boolean): Js
     return out;
   };
   set.rule('name', () => {
-    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name)) invalid('Use a campaign name without emoji.', 'name');
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
   });
   set.rule('account_id', () => {
     if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
@@ -203,7 +204,10 @@ export function buildTiktokLaunchRecipe(b: JsonObject, conversions: boolean): Js
   });
   // The identity type, the call to action and the purchase event are read by their declared values, and the value used is the listed one
   // (AMCP-08): a brief that writes TT_USER in small letters sends TT_USER.
-  const identityType0 = take('identity_type', () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string);
+  const identityType0 = take(
+    'identity_type',
+    () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string,
+  );
   set.rule('identity_id', () => {
     if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
       invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
@@ -257,7 +261,10 @@ export function buildTiktokLaunchRecipe(b: JsonObject, conversions: boolean): Js
     for (const key of ['pixel_id', 'optimization_event'])
       set.rule(key, () => {
         if (b[key] !== undefined && b[key] !== '')
-          invalid('The traffic workflow optimizes clicks; choose the purchases workflow to optimize a pixel event.', key);
+          invalid(
+            'The traffic workflow optimizes clicks; choose the purchases workflow to optimize a pixel event.',
+            key,
+          );
       });
   const budget0 = take('daily_budget', () => tiktokBudget(b.daily_budget, b.currency)),
     start0 = take('start_time', () => utc(b.start_time, 'start_time')),

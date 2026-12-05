@@ -37,7 +37,7 @@ function instant(v: unknown, field: TimestampField): number {
 export function snapchatDailyRange(sem: JsonObject, allowUndeclared = false) {
   // r25-violations-waves-3b: the dates, the timezone, the window and the declaration answer together; the window reads the dates and the
   // timezone, and the declaration reads the window, so each waits for the rules it reads.
-  const set = violationSet('INVALID_ARGUMENT', ['REPORT_DATE_MISMATCH', 'INVALID_TIMEZONE']);
+  const set = violationSet('INVALID_ARGUMENT', ['REPORT_DATE_MISMATCH', 'INVALID_TIMEZONE'], true);
   let datesHeld = true;
   for (const key of ['date_from', 'date_to'])
     datesHeld =

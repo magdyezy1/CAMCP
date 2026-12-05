@@ -104,13 +104,17 @@ export function buildMetaWebsiteRecipe(id: string, b: JsonObject): JsonObject {
   const definition = metaWebsiteRecipes.find(r => r.id === id)!;
   // r25-violations-waves-3b: every independent input of the brief is judged at once, in the old order; a rule that reads another input waits
   // for it. The documented codes of these rules are the other codes of the set.
-  const set = violationSet('RECIPE_INPUT_INVALID', [
-    'RECIPE_INPUT_REQUIRED',
-    'INVALID_RECIPE_MONEY',
-    'DESTINATION_REQUIRED',
-    'RECIPE_PREREQUISITES_REQUIRED',
-    'RECIPE_DATE_INVALID',
-  ]);
+  const set = violationSet(
+    'RECIPE_INPUT_INVALID',
+    [
+      'RECIPE_INPUT_REQUIRED',
+      'INVALID_RECIPE_MONEY',
+      'DESTINATION_REQUIRED',
+      'RECIPE_PREREQUISITES_REQUIRED',
+      'RECIPE_DATE_INVALID',
+    ],
+    true,
+  );
   /** Runs one rule that yields a value; the value is read only after `set.done()`, which refuses when any rule failed. */
   const got = <T>(field: string, read: () => T): T | undefined => {
     let value: T | undefined;

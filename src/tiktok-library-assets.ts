@@ -76,7 +76,7 @@ export function assertTiktokLibraryAsset(p: CompiledRequest): void {
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   // r25-violations-waves-3b (#68): the rules of each route are independent, so every one is judged and the edit is refused once.
-  const set = violationSet('INVALID_TIKTOK_LIBRARY_ASSET');
+  const set = violationSet('INVALID_TIKTOK_LIBRARY_ASSET', [], true);
   if (route !== 'delete') {
     const id = route === 'image_name' ? 'image_id' : 'video_id';
     set.rule('request', () => {

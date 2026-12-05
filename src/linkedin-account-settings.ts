@@ -47,7 +47,7 @@ export function assertLinkedInAccountSettings(p: CompiledRequest): void {
   if (!/^[1-9][0-9]{0,19}$/.test(p.accountId ?? '') || p.path.split('/')[3] !== p.accountId)
     invalid('The path names the selected sponsored account.');
   // r25-violations-waves-3b: the account path above stays first and alone; the rest answer at once.
-  const rules = violationSet('INVALID_LINKEDIN_ACCOUNT_SETTING');
+  const rules = violationSet('INVALID_LINKEDIN_ACCOUNT_SETTING', [], true);
   rules.rule('headers', () => {
     if (
       Object.keys(p.headers).some(

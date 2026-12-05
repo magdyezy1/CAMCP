@@ -145,7 +145,7 @@ export function assertXConversationCard(p: CompiledRequest): void {
   if (accountOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
   // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
-  const set = violationSet('INVALID_X_CONVERSATION_CARD');
+  const set = violationSet('INVALID_X_CONVERSATION_CARD', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
       invalid('Card creation takes its parameters in the body, without query or header overrides.');
@@ -195,7 +195,8 @@ export function assertXConversationCard(p: CompiledRequest): void {
     if (choicesHeld)
       set.rule('first_choice', () => {
         const given = choices.filter(c => c !== undefined);
-        if (new Set(given.map(c => String(c).toLowerCase())).size !== given.length) invalid('Poll choices must differ.');
+        if (new Set(given.map(c => String(c).toLowerCase())).size !== given.length)
+          invalid('Poll choices must differ.');
       });
     return set.done();
   }
@@ -204,8 +205,7 @@ export function assertXConversationCard(p: CompiledRequest): void {
     const cta = v[o + '_cta'],
       tweet = v[o + '_cta_tweet'];
     if (cta === undefined && tweet === undefined) {
-      if (i === 0)
-        set.rule('first_cta', () => invalid('A conversation card needs first_cta and first_cta_tweet.'));
+      if (i === 0) set.rule('first_cta', () => invalid('A conversation card needs first_cta and first_cta_tweet.'));
       continue;
     }
     const ctaHeld = set.rule(o + '_cta', () => {

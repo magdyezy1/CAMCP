@@ -47,7 +47,7 @@ export function assertTiktokImageEdit(p: CompiledRequest): void {
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   // r25-violations-waves-3b (#67): every rule is judged and the edit is refused once with all (none reads what another judges).
-  const set = violationSet('INVALID_TIKTOK_IMAGE_EDIT');
+  const set = violationSet('INVALID_TIKTOK_IMAGE_EDIT', [], true);
   set.rule('request', () => {
     const extra = Object.keys(b).filter(
       k => !['advertiser_id', 'image_id', 'edit_method', 'width', 'height', 'image_name'].includes(k),
@@ -76,7 +76,9 @@ export function assertTiktokImageEdit(p: CompiledRequest): void {
         /[\u0000-\u001f\u007f]/.test(n))
     )
       invalid(
-        'image_name has 1–' + nameMax + ' characters without leading or trailing spaces, like other library image names.',
+        'image_name has 1–' +
+          nameMax +
+          ' characters without leading or trailing spaces, like other library image names.',
       );
   });
   set.done();

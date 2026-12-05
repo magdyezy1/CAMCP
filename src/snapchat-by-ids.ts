@@ -36,7 +36,7 @@ export function validateSnapchatByIds(p: CompiledRequest): void {
   if (!kind) return;
   // r25-violations-waves-3b: the body, its entries and the query answer together, in the old order (body, entries, query). The body shape
   // and the size limit are guards for the entries; the query rule judges the query alone.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   const body = p.body;
   const entries = () => {
     if (

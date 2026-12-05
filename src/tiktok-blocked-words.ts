@@ -71,7 +71,7 @@ export function assertTiktokBlockedWords(p: CompiledRequest): void {
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   // r25-violations-waves-3b (#69): create and delete have one list rule (its duplicate check reads the list, so it stays in the same
   // rule); an update's difference rule waits for both words; an export's list and language are independent.
-  const set = violationSet('INVALID_TIKTOK_BLOCKED_WORD');
+  const set = violationSet('INVALID_TIKTOK_BLOCKED_WORD', [], true);
   if (kind === 'create' || kind === 'delete') {
     set.rule('blocked_words', () => void words(b.blocked_words, 'blocked_words', true));
   } else if (kind === 'update') {

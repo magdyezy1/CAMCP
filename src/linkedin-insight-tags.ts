@@ -56,7 +56,7 @@ export function assertLinkedInInsight(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
-  const rules = violationSet('INVALID_LINKEDIN_INSIGHT_TAG'),
+  const rules = violationSet('INVALID_LINKEDIN_INSIGHT_TAG', [], true),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
   rules.rule('headers', () => {
     if (

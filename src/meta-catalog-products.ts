@@ -152,7 +152,7 @@ export function assertMetaCatalogProduct(p: CompiledRequest): void {
   if (!metaCatalogProductKind(p)) return;
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
   // r25-violations-waves-2a: every broken rule at once; the body object is a guard of the field rules.
-  const set = violationSet('INVALID_META_CATALOG_PRODUCT');
+  const set = violationSet('INVALID_META_CATALOG_PRODUCT', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers).length || Object.keys(p.query).length)
       invalid('Send the product in the body, without query or header overrides.');
@@ -169,7 +169,7 @@ export function assertMetaCatalogProductFields(
   // A lone refusal keeps its old field: the import strips this prefix when only one rule broke.
   path = '',
 ): void {
-  const inner = into ?? violationSet('INVALID_META_CATALOG_PRODUCT'),
+  const inner = into ?? violationSet('INVALID_META_CATALOG_PRODUCT', [], true),
     set = {rule: (field: string, check: () => void) => inner.rule(path + field, check), done: () => inner.done()};
   set.rule('body', () => {
     const extra = Object.keys(b).filter(k => !allowed.includes(k));

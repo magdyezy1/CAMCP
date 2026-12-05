@@ -56,7 +56,7 @@ export function assertTiktokTtVideoAuthorize(p: CompiledRequest): void {
     held = p.heldSecrets;
   // r25-violations-waves-3b (#74): every rule is judged and the request is refused once with all; the same-code rule reads both codes,
   // so it waits for their shape rules.
-  const set = violationSet('INVALID_TIKTOK_TT_VIDEO_AUTHORIZATION');
+  const set = violationSet('INVALID_TIKTOK_TT_VIDEO_AUTHORIZATION', [], true);
   set.rule('request', () => {
     const extra = Object.keys(body).find(k => k !== 'advertiser_id' && !(fields as readonly string[]).includes(k));
     if (extra) invalid(extra, '"' + extra + '" is outside the qualified Spark Ads authorization contract.');

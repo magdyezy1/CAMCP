@@ -73,12 +73,11 @@ export function buildSnapchatLeadRecipe(b: JsonObject): JsonObject {
 function buildSnapchatLaunchRecipe(b: JsonObject, leads: boolean): JsonObject {
   // r25-violations-waves-3b: every broken independent rule of the brief at once, in the old order (goal, identity, declaration, countries,
   // budget, start, minimum, end, order). Each of these codes is one the old throws used.
-  const set = violationSet('RECIPE_INPUT_INVALID', [
-    'RECIPE_INPUT_REQUIRED',
-    'RECIPE_PREREQUISITES_REQUIRED',
-    'INVALID_RECIPE_MONEY',
-    'RECIPE_DATE_INVALID',
-  ]);
+  const set = violationSet(
+    'RECIPE_INPUT_INVALID',
+    ['RECIPE_INPUT_REQUIRED', 'RECIPE_PREREQUISITES_REQUIRED', 'INVALID_RECIPE_MONEY', 'RECIPE_DATE_INVALID'],
+    true,
+  );
   // The goal is the person's explicit choice for the lead-form creative, read by its declared values and never defaulted (AMCP-08).
   const got: {goal: string; budget: string; start: number; end?: {value: string; time: number}} = {
     goal: 'SWIPES',

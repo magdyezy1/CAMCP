@@ -85,7 +85,7 @@ export function assertMetaSplitTest(p: CompiledRequest): void {
   if (!/^[1-9][0-9]{0,31}$/.test(account(p.accountId)))
     invalid('Select the ad account whose ad sets or campaigns the study splits.');
   // r25-violations-waves-3b: every independent rule of the study is judged at once; the account selection above stays first and alone.
-  const set = violationSet('INVALID_META_SPLIT_TEST');
+  const set = violationSet('INVALID_META_SPLIT_TEST', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length) invalid('A study request takes no query parameters.');
   });

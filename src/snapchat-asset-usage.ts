@@ -93,7 +93,7 @@ export async function snapchatAssetUsage(
     limit = input.limit ?? 50;
   // r25-violations-waves-3b: the two argument rules answer together. The stored asset's own qualification below judges state, not the caller's
   // arguments, and stays a refusal of its own.
-  const args = violationSet('INVALID_ARGUMENT');
+  const args = violationSet('INVALID_ARGUMENT', [], true);
   args.rule('reference_view', () => {
     if (input.reference_view !== undefined && input.reference_view !== 'snapchat_top_snap')
       bad('Choose the original Snapchat top-snap creative-reference view.', 'INVALID_ARGUMENT');

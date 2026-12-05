@@ -57,7 +57,7 @@ const groupsOf = (v: unknown) =>
 export function assertTiktokCtaPortfolio(plan: CompiledRequest, body: JsonObject): void {
   // r25-violations-waves-3b (#72): every rule is judged and the create is refused once with all. The group count is a size guard (the
   // groups are walked only when it held); inside a group the duplicate rules read the text and the IDs, so each waits for its own rule.
-  const set = violationSet('INVALID_TIKTOK_CTA_PORTFOLIO');
+  const set = violationSet('INVALID_TIKTOK_CTA_PORTFOLIO', [], true);
   set.rule('request', () => {
     const extra = Object.keys(body).find(
       k => !['advertiser_id', 'creative_portfolio_type', 'portfolio_content'].includes(k),
@@ -101,12 +101,7 @@ export function assertTiktokCtaPortfolio(plan: CompiledRequest, body: JsonObject
     const content = group.asset_content;
     if (
       set.rule(at + '.asset_content', () => {
-        if (
-          typeof content !== 'string' ||
-          !content.trim() ||
-          [...content].length > 100 ||
-          /[\x00-\x1f]/.test(content)
-        )
+        if (typeof content !== 'string' || !content.trim() || [...content].length > 100 || /[\x00-\x1f]/.test(content))
           invalid(
             at + '.asset_content',
             'asset_content is the CTA text returned with the IDs, for example "Learn more".',

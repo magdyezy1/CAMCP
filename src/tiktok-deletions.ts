@@ -55,7 +55,7 @@ export function assertTiktokDeletion(p: CompiledRequest): void {
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   // r25-violations-waves-3b (#70): an identity's type and ID are independent rules; a saved audience request has one list rule.
-  const set = violationSet('INVALID_TIKTOK_DELETION');
+  const set = violationSet('INVALID_TIKTOK_DELETION', [], true);
   if (kind === 'identity') {
     set.rule('identity_type', () => {
       if (b.identity_type !== 'CUSTOMIZED_USER')

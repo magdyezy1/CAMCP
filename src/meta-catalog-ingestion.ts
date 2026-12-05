@@ -23,11 +23,11 @@ export function metaCatalogIngestion(input: JsonObject) {
     retire = catalogRetirement(input);
   // r25-violations-waves-2a: every broken request rule at once, and every product's first broken rule (one violation per product: its
   // checks read the parsed price, link and sale). The import limit and the product field rules carry their own documented codes.
-  const set = violationSet('INVALID_ARGUMENT', [
-    'CATALOG_IMPORT_LIMIT',
-    'INVALID_META_CATALOG_PRODUCT',
-    'INVALID_CATALOG_SALE',
-  ]);
+  const set = violationSet(
+    'INVALID_ARGUMENT',
+    ['CATALOG_IMPORT_LIMIT', 'INVALID_META_CATALOG_PRODUCT', 'INVALID_CATALOG_SALE'],
+    true,
+  );
   set.rule('catalog_id', () => {
     if (input.gateway !== gateway || !/^\d+$/.test(input.catalog_id ?? ''))
       bad('Choose a numeric Meta product catalog ID and selected Meta ad account.');

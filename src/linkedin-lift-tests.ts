@@ -116,7 +116,13 @@ type RuleSet = ReturnType<typeof violationSet>;
 // r25-violations-waves-3b: the liftEntity rules answer together; a shape, a list or a size rule that failed ends the walk, because the
 // rules after it read what it judged.
 function entity(p: CompiledRequest, v: unknown, set: RuleSet): void {
-  if (!set.rule('liftEntity', () => (!object(v) || Object.keys(v).length !== 1 ? invalid('liftEntity names the account or its campaign groups.') : undefined)))
+  if (
+    !set.rule('liftEntity', () =>
+      !object(v) || Object.keys(v).length !== 1
+        ? invalid('liftEntity names the account or its campaign groups.')
+        : undefined,
+    )
+  )
     return;
   const e = v as JsonObject;
   if ('account' in e) {
@@ -197,7 +203,7 @@ export function assertLinkedInLift(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
-  const rules = violationSet('INVALID_LINKEDIN_LIFT_TEST'),
+  const rules = violationSet('INVALID_LINKEDIN_LIFT_TEST', [], true),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
   rules.rule('headers', () => {
     if (

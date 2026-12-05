@@ -57,7 +57,7 @@ export function assertMetaAccountSettings(p: CompiledRequest): void {
   if (p.path.split('/')[2] !== 'act_' + account(p.accountId))
     fail('ACCOUNT_SCOPE_MISMATCH', 'Update the selected ad account.', {}, 403);
   // r25-violations-waves-3b: the account scope above stays first and alone; the body rules are judged at once.
-  const set = violationSet('INVALID_META_ACCOUNT_SETTING');
+  const set = violationSet('INVALID_META_ACCOUNT_SETTING', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Account updates take no query or header overrides.');

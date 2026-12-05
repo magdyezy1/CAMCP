@@ -86,7 +86,11 @@ function text(v: unknown, label: string, max: number, optional = false): void {
 }
 // r25-violations-waves-3b: every cell rule is collected; a cell that is no valid shape is judged by that rule alone.
 function cells(v: unknown, set: ReturnType<typeof violationSet>): void {
-  if (!set.rule('cells', () => (!Array.isArray(v) || v.length !== 2 ? invalid('cells lists exactly two cells.') : undefined)))
+  if (
+    !set.rule('cells', () =>
+      !Array.isArray(v) || v.length !== 2 ? invalid('cells lists exactly two cells.') : undefined,
+    )
+  )
     return;
   let sum = 0,
     weights = true;
@@ -128,14 +132,15 @@ function cells(v: unknown, set: ReturnType<typeof violationSet>): void {
         seen.add(id!);
       });
   });
-  if (weights) set.rule('cells', () => (sum !== 100 ? invalid('The traffic weights of the cells add up to 100.') : undefined));
+  if (weights)
+    set.rule('cells', () => (sum !== 100 ? invalid('The traffic weights of the cells add up to 100.') : undefined));
 }
 export function assertLinkedInAb(p: CompiledRequest): void {
   const kind = linkedinAbKind(p);
   if (!kind) return;
   account(p);
   // r25-violations-waves-3b: every independent rule is answered at once; the account selection above stays first and alone.
-  const set = violationSet('INVALID_LINKEDIN_AB_TEST'),
+  const set = violationSet('INVALID_LINKEDIN_AB_TEST', [], true),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
   set.rule('headers', () => {
     if (
@@ -201,7 +206,15 @@ export function assertLinkedInAb(p: CompiledRequest): void {
     set.rule('account', () => {
       if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
     });
-    for (const f of ['name', 'keyMetric', 'confidence', 'scheduledStartAt', 'scheduledEndAt', 'userIntendedState', 'cells'])
+    for (const f of [
+      'name',
+      'keyMetric',
+      'confidence',
+      'scheduledStartAt',
+      'scheduledEndAt',
+      'userIntendedState',
+      'cells',
+    ])
       if (v[f] === undefined) set.rule(f, () => invalid('A new experiment needs ' + f + '.'));
     // A missing state is already refused by the rule above.
     if (v.userIntendedState !== undefined)

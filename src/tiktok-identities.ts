@@ -30,7 +30,7 @@ function invalid(field: string, message: string): never {
 export function assertTiktokIdentity(plan: CompiledRequest, body: JsonObject): void {
   // r25-violations-waves-3b (#71): every rule is judged and the create is refused once with all; the 100-character rule stays in the
   // display_name rule, because it reads the text that rule checks.
-  const set = violationSet('INVALID_TIKTOK_IDENTITY');
+  const set = violationSet('INVALID_TIKTOK_IDENTITY', [], true);
   set.rule('request', () => {
     const extra = Object.keys(body).find(k => !['advertiser_id', 'display_name', 'image_uri'].includes(k));
     if (extra) invalid(extra, '"' + extra + '" is outside the qualified identity contract.');

@@ -74,7 +74,7 @@ export function assertTiktokChangeLog(p: CompiledRequest): void {
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   // r25-violations-waves-3b (#66): every independent rule is judged and the task is refused once with all; the window rules read both
   // times, the ID rules read the IDs (the query, body and advertiser checks above stay first and alone).
-  const set = violationSet('INVALID_TIKTOK_CHANGE_LOG_TASK');
+  const set = violationSet('INVALID_TIKTOK_CHANGE_LOG_TASK', [], true);
   set.rule('order_fields', () => {
     if (Object.hasOwn(b, 'order_fields') || Object.hasOwn(b, 'order_type'))
       invalid('Ordering stays out: the reference does not document the values of order_fields.');

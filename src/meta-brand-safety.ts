@@ -121,7 +121,9 @@ function controls(b: JsonObject, set: ReturnType<typeof violationSet>): void {
       ) {
         const at = 'audience_controls.excluded_geo_locations.';
         if (g.regions !== undefined)
-          set.rule(at + 'regions', () => targets(g.regions, 'excluded_geo_locations.regions', 'key', numeric, ['name']));
+          set.rule(at + 'regions', () =>
+            targets(g.regions, 'excluded_geo_locations.regions', 'key', numeric, ['name']),
+          );
         if (g.cities !== undefined)
           set.rule(at + 'cities', () => targets(g.cities, 'excluded_geo_locations.cities', 'key', numeric, ['name']));
         if (g.zips !== undefined)
@@ -170,7 +172,7 @@ export function assertMetaBrandSafety(p: CompiledRequest): void {
   // The account scope stays first and alone (r25-violations-waves-3b).
   if (p.path.split('/')[2] !== 'act_' + p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected ad account.');
-  const set = violationSet('INVALID_META_BRAND_SAFETY');
+  const set = violationSet('INVALID_META_BRAND_SAFETY', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Brand safety reviews take no query or header overrides.');

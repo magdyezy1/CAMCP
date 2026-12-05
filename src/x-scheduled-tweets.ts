@@ -68,7 +68,7 @@ export function assertXScheduled(p: CompiledRequest): void {
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
   // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
-  const set = violationSet('INVALID_X_SCHEDULED_TWEET');
+  const set = violationSet('INVALID_X_SCHEDULED_TWEET', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
       invalid('Scheduled Tweet writes take their parameters in the body, without query or header overrides.');
@@ -79,7 +79,8 @@ export function assertXScheduled(p: CompiledRequest): void {
     });
   if (kind === 'delete') {
     set.rule('body', () => {
-      if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)) invalid('A deletion takes no body.');
+      if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
+        invalid('A deletion takes no body.');
     });
     return set.done();
   }
@@ -141,7 +142,10 @@ export function assertXScheduled(p: CompiledRequest): void {
     if (v.text !== undefined) tweetText(v.text);
   });
   const carded = set.rule('card_uri', () => {
-    if (v.card_uri !== undefined && (typeof v.card_uri !== 'string' || (v.card_uri !== '' && !cardUri.test(v.card_uri))))
+    if (
+      v.card_uri !== undefined &&
+      (typeof v.card_uri !== 'string' || (v.card_uri !== '' && !cardUri.test(v.card_uri)))
+    )
       invalid('card_uri is a card URI such as card://1234567890, or an empty string to remove the card.');
   });
   // The key list is read only once the value is the string the contract takes.
@@ -153,7 +157,10 @@ export function assertXScheduled(p: CompiledRequest): void {
     mediaIsText &&
     set.rule('media_keys', () => {
       const ids = keysOf(v.media_keys);
-      if (v.media_keys !== undefined && (ids.length > 4 || ids.some(x => !mediaKey.test(x)) || new Set(ids).size !== ids.length))
+      if (
+        v.media_keys !== undefined &&
+        (ids.length > 4 || ids.some(x => !mediaKey.test(x)) || new Set(ids).size !== ids.length)
+      )
         invalid('media_keys names at most four distinct media keys without spaces.');
     });
   // The two rules below read the card and the media, so each waits for the values it reads.
