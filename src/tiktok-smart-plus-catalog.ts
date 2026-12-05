@@ -392,6 +392,43 @@ export function assertCatalogManualTargeting(spec: JsonObject, invalid: Invalid,
       if (spec[k] !== undefined && typeof spec[k] !== 'boolean') invalid(at + k, k + ' is true or false.');
     });
 }
+/**
+ * The targeting settings the shape admits for every catalog ad group (it cannot see the campaign) that TikTok ignores for this campaign type, said in the review and never
+ * refused (r25-smartplus-catalog-3b, last look F2; lead 2026-12-05). create-an-upgraded-smart-ad-group (read 2026-12-04): settings that do not match the mode "will be ignored,
+ * and no errors will occur"; purchase_intention_keyword_ids is listed for MANUAL and with suggestions only; isp_ids is "Valid only when you specify a valid location ID at the
+ * country or region level via location_ids"; with suggestions off a Catalog Ad Group for App lists no operating_systems, and any other ad group no gender or audience_ids;
+ * location_ids is required except for travel catalogs and Search (TikTok refuses that one, and its answer decides).
+ */
+function targetingNotes(b: JsonObject, campaign: JsonObject, spec: JsonObject, salesApp: boolean, appPromo: boolean) {
+  const automaticOff = b.targeting_optimization_mode !== 'MANUAL' && b.suggestion_audience_enabled !== true,
+    ignored = (k: string, why: string) =>
+      spec[k] !== undefined ? [k + ': TikTok ignores it here (' + why + ').'] : [];
+  const notes = [
+    ...(automaticOff
+      ? ignored('purchase_intention_keyword_ids', 'listed for MANUAL targeting and audience suggestions only')
+      : []),
+    ...(spec.location_ids === undefined
+      ? ignored('isp_ids', 'valid only with a country or region in location_ids')
+      : []),
+    ...(automaticOff && salesApp
+      ? ignored('operating_systems', 'a Sales to an app catalog ad group without suggestions has no operating_systems')
+      : []),
+    ...(automaticOff && appPromo
+      ? ['gender', 'audience_ids'].flatMap(k =>
+          ignored(k, 'an app promotion ad group without suggestions takes the general list, which has no ' + k),
+        )
+      : []),
+    ...(spec.location_ids === undefined &&
+    spec.zipcode_ids !== undefined &&
+    campaign.catalog_type !== 'TRAVEL_ENTERTAINMENT' &&
+    campaign.is_search_campaign !== true
+      ? [
+          'location_ids: TikTok requires it for this campaign type (ZIP codes alone are documented for travel catalogs and catalog Search); its answer decides.',
+        ]
+      : []),
+  ];
+  return notes.length ? {targeting_notes: notes} : {};
+}
 /** What `catalog_type` of a campaign admits as the `catalog_type` of the catalog itself (/catalog/get/: ECOM, HOTEL, FLIGHT, DESTINATION, ENTERTAINMENT, GENERIC). */
 const catalogKinds: Readonly<Record<string, readonly string[]>> = Object.freeze({
   ECOMMERCE: Object.freeze(['ECOM']),
@@ -589,6 +626,7 @@ export function catalogAdgroupCheck(
             'A catalog Search ad group: search_keywords, MANUAL targeting and the TikTok placement alone (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web).',
         }
       : {}),
+    ...targetingNotes(b, campaign, spec, app && !appPromo, appPromo),
     ...(lead && !documentedLead
       ? {
           catalog_warning:

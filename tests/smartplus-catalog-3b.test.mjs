@@ -12,6 +12,7 @@ import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {tiktokTargetingProjection} from '../dist/src/tiktok-targeting.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {editsFixture, config} from './fixtures/tiktok-smart-plus-edits.mjs';
 
 // r25-smartplus-catalog-3b: Catalog Search campaigns, app online-to-offline and app travel catalogs (and the iOS 14 dedicated online-to-offline one), the travel DESTINATION
 // rule, shopping ads retargeting, a single video beside the catalog carousel and the catalog creatives of every catalog type. Docs (v1.3, read 2026-12-05):
@@ -794,6 +795,113 @@ test('an ad-level pixel is documented for app online-to-offline and app travel a
   assert.equal(tiktokPixelGroupKind(group, appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'})), 'instant_form');
   assert.equal(tiktokPixelGroupKind(group, campaignRow({sales_destination: 'APP'})), 'other');
   assert.equal(tiktokPixelGroupKind(group), 'other');
+});
+test('the create of an app online-to-offline or travel catalog ad with an ad-level pixel prepares; a Sales to an app one stays refused (last look F3)', () => {
+  const pixels = {data: {pixels: [{pixel_id: '7001', pixel_name: 'App pixel'}]}};
+  const withPixel = appAd({tracking_info: {tracking_pixel_id: '7001'}});
+  prerequisitesOk(withPixel, [
+    ...stateOf({group: appAdgroup(), row: appRow(), catalog: catalogState({catalog_type: 'ONLINE_TO_OFFLINE'})}),
+    pixels,
+  ]);
+  prerequisitesOk(withPixel, [
+    ...stateOf({
+      group: appAdgroup(),
+      row: appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+      catalog: catalogState({catalog_type: 'HOTEL'}),
+    }),
+    pixels,
+  ]);
+  prerequisitesNo(
+    withPixel,
+    [...stateOf({group: appAdgroup(), row: campaignRow({sales_destination: 'APP'})}), pixels],
+    AD,
+    'ad_configuration.tracking_info.tracking_pixel_id',
+  );
+});
+test('editing the ad-level pixel of an app catalog ad is not yet in AMCP: fixable, no TikTok claim, no API limit, nothing sent (last look F1)', async () => {
+  const f = editsFixture();
+  try {
+    // Ad 5305's ad group becomes an app catalog one (online-to-offline or Sales to an app: only its campaign tells).
+    Object.assign(f.groups['305'], {promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'});
+    delete f.groups['305'].pixel_id;
+    const r = await f.prepare({
+      smart_plus_ad_id: '5305',
+      ad_configuration: config({tracking_info: {tracking_pixel_id: '7001'}}),
+    });
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    const pixel = [r.error.details, ...(r.error.details.violations ?? [])].find(
+      v => v.field === 'ad_configuration.tracking_info.tracking_pixel_id',
+    );
+    assert.ok(pixel, JSON.stringify(r.error).slice(0, 600));
+    assert.match(pixel.message ?? r.error.message, /not yet in AMCP/);
+    assert.notEqual(pixel.kind, 'impossible');
+    assert.doesNotMatch(pixel.message ?? r.error.message, /TikTok/);
+    assert.doesNotMatch(JSON.stringify(r.error), /api_limit/);
+  } finally {
+    f.store.close();
+  }
+});
+test('targeting TikTok ignores for this campaign type is said in the review, never refused (last look F2)', () => {
+  const notes = r => r.adgroup.catalog.targeting_notes ?? [];
+  const has = (r, field) => notes(r).some(n => n.startsWith(field + ':'));
+  // purchase intention with suggestions off; none with suggestions on
+  const intent = {location_ids: ['6252001'], purchase_intention_keyword_ids: ['5']};
+  assert.ok(
+    has(
+      reviewGroup(webGroup({targeting_spec: intent}), campaignRow(), catalogState()),
+      'purchase_intention_keyword_ids',
+    ),
+  );
+  assert.ok(
+    !has(
+      reviewGroup(webGroup({suggestion_audience_enabled: true, targeting_spec: intent}), campaignRow(), catalogState()),
+      'purchase_intention_keyword_ids',
+    ),
+  );
+  // ISPs with ZIP codes alone (a Search group may locate by ZIP codes alone)
+  const isp = reviewGroup(
+    searchGroup({targeting_spec: {zipcode_ids: ['90210'], isp_ids: ['11']}}),
+    searchRow(),
+    catalogState(),
+  );
+  assert.ok(has(isp, 'isp_ids'));
+  assert.ok(!has(isp, 'location_ids'));
+  // operating systems of a Sales to an app group without suggestions; gender and audiences of an app promotion one
+  const salesApp = o2oGroup({
+    optimization_goal: 'INSTALL',
+    optimization_event: undefined,
+    targeting_spec: {location_ids: ['6252001'], operating_systems: ['ANDROID']},
+  });
+  assert.ok(
+    has(reviewGroup(salesApp, campaignRow({sales_destination: 'APP'}), appsState, catalogState()), 'operating_systems'),
+  );
+  const promo = reviewGroup(
+    o2oGroup({targeting_spec: {location_ids: ['6252001'], gender: 'GENDER_MALE', audience_ids: ['5']}}),
+    appRow(),
+    appsState,
+    catalogState({catalog_type: 'ONLINE_TO_OFFLINE'}),
+  );
+  assert.ok(has(promo, 'gender') && has(promo, 'audience_ids'));
+  assert.ok(!has(promo, 'operating_systems'));
+  // ZIP codes alone outside travel and Search; a travel group is documented with them
+  assert.ok(
+    has(
+      reviewGroup(webGroup({targeting_spec: {zipcode_ids: ['90210']}}), campaignRow(), catalogState()),
+      'location_ids',
+    ),
+  );
+  assert.ok(
+    !has(
+      reviewGroup(
+        webGroup({targeting_spec: {zipcode_ids: ['90210']}}),
+        campaignRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+        catalogState({catalog_type: 'HOTEL'}),
+      ),
+      'location_ids',
+    ),
+  );
+  // a group with none of these has no notes
+  assert.equal(reviewGroup(webGroup({}), campaignRow(), catalogState()).adgroup.catalog.targeting_notes, undefined);
 });
 test('targeting of catalog ad groups: ZIP codes up to 3,000 with the locations, ISPs, purchase intention; zip-only travel locations; the app list of the page for app promotion', () => {
   const zips = n => Array.from({length: n}, (_, i) => String(10000 + i));
