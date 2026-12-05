@@ -86,12 +86,7 @@ export function assertDV360BiddingFile(p: CompiledRequest): void {
   // The body shape is a guard: the reference is read only from a body that held.
   if (
     !set.rule(f, () => {
-      if (
-        !obj(b) ||
-        Object.keys(b).some(k => k !== f) ||
-        !obj(ref) ||
-        Object.keys(ref).some(k => k !== 'resourceName')
-      )
+      if (!obj(b) || Object.keys(b).some(k => k !== f) || !obj(ref) || Object.keys(ref).some(k => k !== 'resourceName'))
         invalid(
           'Send {' +
             f +
@@ -108,9 +103,9 @@ export function assertDV360BiddingFile(p: CompiledRequest): void {
   set.rule(f + '.resourceName', () => {
     if (
       typeof ref.resourceName !== 'string' ||
-      !new RegExp(
-        '^customBiddingAlgorithms/' + algorithmOf(p) + '/' + refKind(kind) + '/[A-Za-z0-9_.-]{1,256}$',
-      ).test(ref.resourceName)
+      !new RegExp('^customBiddingAlgorithms/' + algorithmOf(p) + '/' + refKind(kind) + '/[A-Za-z0-9_.-]{1,256}$').test(
+        ref.resourceName,
+      )
     )
       invalid(
         f +

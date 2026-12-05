@@ -73,10 +73,7 @@ export function assertDV360AdAsset(p: CompiledRequest): void {
     if (kind === 'create' && (Object.keys(b).length !== 1 || !obj(b.adAsset))) invalid('Creation takes {adAsset}.');
     if (
       kind === 'bulk' &&
-      (Object.keys(b).length !== 1 ||
-        !Array.isArray(b.adAssets) ||
-        !b.adAssets.length ||
-        b.adAssets.length > maxAssets)
+      (Object.keys(b).length !== 1 || !Array.isArray(b.adAssets) || !b.adAssets.length || b.adAssets.length > maxAssets)
     )
       invalid('Bulk creation takes {adAssets} with 1 to ' + maxAssets + ' assets.');
   });

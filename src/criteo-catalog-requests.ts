@@ -144,16 +144,16 @@ export function assertCriteoCatalog(p: CompiledRequest): void {
   if (listed && takes('sellers')) set.rule('sellers', () => list(a.sellers, 'sellers', seller));
   if (takes('modifiedAfter'))
     set.rule('modifiedAfter', () => {
-    if (
-      a.modifiedAfter !== undefined &&
-      a.modifiedAfter !== null &&
-      (typeof a.modifiedAfter !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})$/.test(a.modifiedAfter) ||
-        !Number.isFinite(Date.parse(a.modifiedAfter)) ||
-        Date.parse(a.modifiedAfter) > Date.now())
-    )
-      invalid('modifiedAfter is an ISO 8601 date-time in the past.');
-  });
+      if (
+        a.modifiedAfter !== undefined &&
+        a.modifiedAfter !== null &&
+        (typeof a.modifiedAfter !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})$/.test(a.modifiedAfter) ||
+          !Number.isFinite(Date.parse(a.modifiedAfter)) ||
+          Date.parse(a.modifiedAfter) > Date.now())
+      )
+        invalid('modifiedAfter is an ISO 8601 date-time in the past.');
+    });
   set.done();
 }
 export function assertCriteoCatalogScopes(c: Connection, kind?: Kind): void {

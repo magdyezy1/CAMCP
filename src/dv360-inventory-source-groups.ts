@@ -137,8 +137,7 @@ export function assertDV360InventoryGroup(p: CompiledRequest): void {
     set.rule('displayName', () => name(b.displayName));
     if (kind === 'group_patch')
       set.rule('updateMask', () => {
-        if (p.query.updateMask !== 'displayName')
-          invalid('updateMask is displayName, the only field that can change.');
+        if (p.query.updateMask !== 'displayName') invalid('updateMask is displayName, the only field that can change.');
       });
     return set.done();
   }

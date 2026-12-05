@@ -98,7 +98,8 @@ const order = (x: JsonObject, y: JsonObject) => {
 };
 function invalid(message: string): never {
   return fail('INVALID_CRITEO_LINE_ITEM', message);
-}function unverified(message: string): never {
+}
+function unverified(message: string): never {
   return fail('INCOMPLETE_STATE', message, {}, 502);
 }
 function mismatch(message: string): never {

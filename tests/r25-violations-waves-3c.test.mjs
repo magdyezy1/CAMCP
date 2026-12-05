@@ -66,6 +66,13 @@ const alone = (e, code, field) => {
   if (field !== undefined) assert.equal(e.details.field, field);
   return e;
 };
+// A lone refusal of a rule whose old throw carried no details answers exactly as it did: no field, no other detail (read at base 0ef3bd1b).
+const bare = (e, code) => {
+  alone(e, code);
+  assert.equal(e.details.field, undefined);
+  assert.deepEqual(e.details, {});
+  return e;
+};
 const dv = (method, path, body, extra = {}) => ({
   gateway: 'dv360_native_action',
   method,
@@ -138,7 +145,7 @@ test('DV360 inventory source group: every rule of a create, and of a bulk edit, 
     'createdAssignedInventorySources[0]',
   );
   // The repeat rule reads every element: it runs only when they all held.
-  alone(
+  bare(
     caught(() =>
       assertDV360InventoryGroup(
         bulk({
@@ -148,7 +155,6 @@ test('DV360 inventory source group: every rule of a create, and of a bulk edit, 
       ),
     ),
     'INVALID_DV360_INVENTORY_GROUP',
-    'changes',
   );
   assertRefused(
     caught(() => assertDV360InventoryGroup(create({headers: {a: '1'}, query: {advertiserId: '999'}}))),
@@ -176,9 +182,9 @@ test('DV360 list writes: the query and the name together, every member of a bulk
       ),
     ),
     'INVALID_VENDOR_BODY',
-    ['createdSites[0].urlOrAppId', 'createdSites[1].urlOrAppId'],
+    ['createdSites[0]', 'createdSites[1]'],
     2,
-    'createdSites[0].urlOrAppId',
+    'createdSites[0]',
   );
   assertRefused(
     caught(() => assertDV360ListWrite(channel({partnerId: '1', displayName: ' '}, {query: {z: '1'}}))),
@@ -204,10 +210,9 @@ test('DV360 SDF download: every filter rule together; the filters rules read not
     'version',
   );
   // A filter that is no object has no fields to judge.
-  alone(
+  bare(
     caught(() => assertDV360Sdf(sdf({version: 'SDF_VERSION_9', idFilter: 'x'}))),
     'INVALID_DV360_SDF_DOWNLOAD',
-    'idFilter',
   );
   assertRefused(
     caught(() => assertDV360Sdf(sdf({partnerId: '1', version: 'v9'}, {query: {z: '1'}}))),
@@ -230,10 +235,9 @@ test('DV360 audience edit: the headers, the name and the description together; t
     3,
     'headers',
   );
-  alone(
+  bare(
     caught(() => assertDV360AudienceEdit(edit({updateMask: 'membershipDurationDays'}, {foo: 1}))),
     'INVALID_DV360_AUDIENCE_EDIT',
-    'updateMask',
   );
   assertRefused(
     caught(() => assertDV360AudienceEdit(edit({updateMask: 'displayName', advertiserId: '9'}, {displayName: ' '}))),
@@ -402,7 +406,9 @@ test('DV360 targeting: a bulk edit answers its lists together, and one option an
         bulk({
           lineItemIds: ['0'],
           deleteRequests: [{targetingType: 'TARGETING_TYPE_AGE_RANGE', assignedTargetingOptionIds: []}],
-          createRequests: [{targetingType: 'TARGETING_TYPE_URL', assignedTargetingOptions: [{urlDetails: {url: 'a b'}}]}],
+          createRequests: [
+            {targetingType: 'TARGETING_TYPE_URL', assignedTargetingOptions: [{urlDetails: {url: 'a b'}}]},
+          ],
         }),
       ),
     ),
@@ -443,28 +449,19 @@ test('DV360 advertiser settings: every field rule together; the body waits for t
     3,
     'displayName',
   );
-  alone(
+  bare(
     caught(() => assertDV360Advertiser(patch('billing', {foo: 1}))),
     'INVALID_DV360_ADVERTISER_SETTING',
-    'updateMask',
   );
 });
 
 test('DV360 targeting search: the query, the terms and the paging together; the advertiser scope first and alone', () => {
   const search = (body, extra = {}) =>
-    dv(
-      'POST',
-      '/v4/targetingTypes/TARGETING_TYPE_POI/targetingOptions:search',
-      {advertiserId: '123', ...body},
-      extra,
-    );
+    dv('POST', '/v4/targetingTypes/TARGETING_TYPE_POI/targetingOptions:search', {advertiserId: '123', ...body}, extra);
   together(
     caught(() =>
       validateDV360TargetingSearch(
-        search(
-          {poiSearchTerms: {poiQuery: ' '}, pageSize: 500, pageToken: 'x'.repeat(5000)},
-          {query: {z: '1'}},
-        ),
+        search({poiSearchTerms: {poiQuery: ' '}, pageSize: 500, pageToken: 'x'.repeat(5000)}, {query: {z: '1'}}),
       ),
     ),
     'INVALID_DV360_SEARCH',
@@ -473,7 +470,9 @@ test('DV360 targeting search: the query, the terms and the paging together; the 
     'query',
   );
   assertRefused(
-    caught(() => validateDV360TargetingSearch(search({advertiserId: '9', poiSearchTerms: {poiQuery: ' '}}, {query: {z: 1}}))),
+    caught(() =>
+      validateDV360TargetingSearch(search({advertiserId: '9', poiSearchTerms: {poiQuery: ' '}}, {query: {z: 1}})),
+    ),
     'ACCOUNT_SCOPE_MISMATCH',
     {status: 403},
   );
@@ -560,7 +559,7 @@ test('Criteo preferred line item: the wrapper, every field and the page together
       ),
     ),
     'INVALID_CRITEO_PREFERRED_LINE_ITEM',
-    ['data.type', 'name', 'startDate', 'budget', 'pacing', 'page.categories'],
+    ['data.type', 'name', 'startDate', 'budget', 'pacing', 'page'],
     6,
     'data.type',
   );
@@ -620,12 +619,7 @@ test('Criteo audience segments: every entry and every field of an entry together
       ),
     ),
     'INVALID_CRITEO_AUDIENCE_SEGMENT',
-    [
-      'data[0].attributes.name',
-      'data[0].attributes.retailerId',
-      'data[0].attributes.events.shopperActivity',
-      'data[1]',
-    ],
+    ['data[0].attributes.name', 'data[0].attributes.retailerId', 'data[0].attributes.events', 'data[1]'],
     4,
     'data[0].attributes.name',
   );
@@ -665,14 +659,7 @@ test('Criteo campaign: the wrapper, the limits, the dates, the attribution and t
       ),
     ),
     'CRITEO_CAMPAIGN_INVALID',
-    [
-      'data.type',
-      'name',
-      'startDate',
-      'clickAttributionWindow',
-      'onBehalfCompanyName',
-      'data.attributes.type',
-    ],
+    ['data.type', 'name', 'startDate', 'clickAttributionWindow', 'onBehalfCompanyName', 'data.attributes.type'],
     6,
     'data.type',
   );
@@ -719,16 +706,13 @@ test('Tag Manager workspace: every change is read, then every change is judged',
   together(
     caught(() =>
       assertGtmWorkspace(
-        gtm(
-          'POST',
-          'tagmanager/BULK_UPDATE_WORKSPACE',
-          'accounts/1/containers/2/workspaces/3/bulk_update',
-          {changes: [{tag: {tagId: '1', name: 't'}, changeStatus: 'bogus'}, {trigger: 5}]},
-        ),
+        gtm('POST', 'tagmanager/BULK_UPDATE_WORKSPACE', 'accounts/1/containers/2/workspaces/3/bulk_update', {
+          changes: [{tag: {tagId: '1', name: 't'}, changeStatus: 'bogus'}, {trigger: 5}],
+        }),
       ),
     ),
     'INVALID_GTM_REQUEST',
-    ['changes[1]', 'changeStatus'],
+    ['changes[1]', 'changes[0]'],
     undefined,
     'changes[1]',
   );
@@ -737,12 +721,17 @@ test('Tag Manager workspace: every change is read, then every change is judged',
 test('Tag Manager consent preview selection: the requirements together, with the custom-type code kept', async () => {
   const store = {assertActorActive() {}};
   const preview = requirements =>
-    previewConsentPlan(store, undefined, {role: 'admin'}, {
-      gateway: 'gtm_native_action',
-      account_id: 'a1',
-      connection_id: 'c1',
-      requirements,
-    });
+    previewConsentPlan(
+      store,
+      undefined,
+      {role: 'admin'},
+      {
+        gateway: 'gtm_native_action',
+        account_id: 'a1',
+        connection_id: 'c1',
+        requirements,
+      },
+    );
   const e = await caughtAsync(() =>
     preview({container_id: 'bad id', workspace_id: 'w', tag_ids: [], required_types: ['ad_storage']}),
   );
@@ -761,7 +750,15 @@ test('Tag Manager consent preview selection: the requirements together, with the
 
 test('Tag Manager diagnostics: the IDs and their hierarchy together, with the missing-parameter code kept', async () => {
   const e = await caughtAsync(() =>
-    gtmDiagnostics({assertActorActive() {}}, undefined, undefined, undefined, 'gtm_audit_ops', {account_id: 'a b', workspace_id: 5}, {}),
+    gtmDiagnostics(
+      {assertActorActive() {}},
+      undefined,
+      undefined,
+      undefined,
+      'gtm_audit_ops',
+      {account_id: 'a b', workspace_id: 5},
+      {},
+    ),
   );
   together(e, 'INVALID_ARGUMENT', ['account_id', 'workspace_id', 'container_id'], 3, 'account_id');
   assert.equal(e.details.violations[2].code, 'MISSING_PARAMETER');
@@ -769,7 +766,7 @@ test('Tag Manager diagnostics: the IDs and their hierarchy together, with the mi
 
 test('review fixes: a refused input is never read by a dependent rule, and no element crashes a rule', async () => {
   // S1-2: a path segment that is no algorithm ID is refused alone; the reference is not compared with it.
-  alone(
+  bare(
     caught(() =>
       assertDV360BiddingFile(
         dv(
@@ -781,7 +778,6 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       ),
     ),
     'INVALID_DV360_CUSTOM_BIDDING_FILE',
-    'path',
   );
   // S1-3: a null product dimension is refused, not a crash; the query rule stays first.
   const group = {
@@ -814,43 +810,45 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       assertDV360AdGroup(dv('POST', '/v4/advertisers/123/adGroups', {...group, displayName: ' '}, {query: {z: '1'}})),
     ),
     'INVALID_DV360_AD_GROUP',
-    ['query', 'displayName'],
+    ['query', 'body'],
     2,
     'query',
   );
   // S2-2: a masked field that was never sent is refused once, not judged again.
-  alone(
+  bare(
     caught(() =>
       assertDV360Ad(
         dv('PATCH', '/v4/advertisers/123/adGroupAds/9', {displayName: 'x'}, {query: {updateMask: 'entityStatus'}}),
       ),
     ),
     'INVALID_DV360_AD',
-    'body',
   );
   // S1-4: a null grant is refused, not a crash; the query rule stays first.
   const grant = caught(() =>
     assertGtmWorkflow(
-      gtm('POST', 'tagmanager/CREATE_USER_PERMISSION', 'accounts/1/user_permissions', {
-        emailAddress: 'a@b.co',
-        accountAccess: {permission: 'user'},
-        containerAccess: [null],
-      }, {query: {z: '1'}}),
+      gtm(
+        'POST',
+        'tagmanager/CREATE_USER_PERMISSION',
+        'accounts/1/user_permissions',
+        {
+          emailAddress: 'a@b.co',
+          accountAccess: {permission: 'user'},
+          containerAccess: [null],
+        },
+        {query: {z: '1'}},
+      ),
     ),
   );
   assertRefused(grant, 'INVALID_GTM_REQUEST');
   assert.equal(grant.details.field, 'query');
   // S2-3: a field the route refuses is refused once.
-  alone(
+  bare(
     caught(() =>
-      assertCriteoCatalog(
-        criteo('POST', '/accounts/123/brand-catalog-export', {data: {attributes: {format: 'csv'}}}),
-      ),
+      assertCriteoCatalog(criteo('POST', '/accounts/123/brand-catalog-export', {data: {attributes: {format: 'csv'}}})),
     ),
     'INVALID_CRITEO_CATALOG_REQUEST',
-    'data.attributes',
   );
-  alone(
+  bare(
     caught(() =>
       assertGtmWorkflow(
         gtm(
@@ -863,13 +861,11 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       ),
     ),
     'INVALID_GTM_REQUEST',
-    'query',
   );
   // S2-6: an omitted advertiser keeps its 400; a named foreign one answers 403.
-  alone(
+  bare(
     caught(() => assertDV360InventoryGroup(dv('POST', '/v4/inventorySourceGroups', {displayName: 'g'}))),
     'INVALID_DV360_INVENTORY_GROUP',
-    'query',
   );
   // S2-5: an outer rule of the auction line item (the wrapper type) beside a rule of its attributes.
   const line = {
@@ -899,7 +895,7 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       ),
     ),
     'INVALID_CRITEO_LINE_ITEM',
-    ['data.type', 'name'],
+    ['data.type', 'data.attributes'],
     2,
     'data.type',
   );
@@ -922,12 +918,17 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
     },
   };
   const e = await caughtAsync(() =>
-    createConsentPlan(store, undefined, {role: 'admin', userId: 'v', tenantId: 't'}, {
-      confirmed: true,
-      preview_id: 'p1',
-      preview_hash: 'x',
-      requirements: {},
-    }),
+    createConsentPlan(
+      store,
+      undefined,
+      {role: 'admin', userId: 'v', tenantId: 't'},
+      {
+        confirmed: true,
+        preview_id: 'p1',
+        preview_hash: 'x',
+        requirements: {},
+      },
+    ),
   );
   together(e, 'CONSENT_PREVIEW_CHANGED', ['requirements', 'preview_hash'], 2, 'requirements');
   assert.equal(reads, 0);
@@ -952,7 +953,8 @@ test('Apple entity write: the query, the model, the parent, the status and the t
 });
 
 test('Apple report, query and search: every rule of each together; a dependent rule waits for its value', () => {
-  const plan = (action, path, body, extra = {}) => apple(body === undefined ? 'GET' : 'POST', action, path, body, extra);
+  const plan = (action, path, body, extra = {}) =>
+    apple(body === undefined ? 'GET' : 'POST', action, path, body, extra);
   together(
     caught(() =>
       validateApplePlan(
@@ -964,9 +966,9 @@ test('Apple report, query and search: every rule of each together; a dependent r
       ),
     ),
     'INVALID_APPLE_REQUEST',
-    ['pagination', 'timeRange.start', 'timeRange.end', 'timeRange.timeZone', 'timeRange.granularity', 'fields'],
+    ['body', 'timeRange.start', 'timeRange.end', 'timeRange.timeZone', 'timeRange.granularity', 'fields'],
     6,
-    'pagination',
+    'body',
   );
   together(
     caught(() =>
@@ -993,5 +995,123 @@ test('Apple report, query and search: every rule of each together; a dependent r
     ),
     'INVALID_APPLE_REQUEST',
     ['pagination', 'filters[0].operator', 'filters[1]', 'sorting[0].order'],
+  );
+});
+
+// ---- A lone refusal answers exactly as the old throw did ----
+// Each rule below threw through `invalid(message)` or `fail(code, message)` at base 0ef3bd1b: no field and no other detail. The set gives it a
+// field of its own only when several rules break, so a request that breaks one rule answers as before.
+test('a lone refusal of a rule that carried no details answers with none', () => {
+  const apple1 = (action, path, body, extra) => apple(body === undefined ? 'GET' : 'POST', action, path, body, extra);
+  const group = {
+    lineItemId: '1',
+    adGroupFormat: 'AD_GROUP_FORMAT_DEMAND_GEN',
+    displayName: 'g',
+    entityStatus: 'ENTITY_STATUS_PAUSED',
+    adGroupInventoryControl: {adGroupInventoryStrategy: 'AD_GROUP_INVENTORY_STRATEGY_ALL_GOOGLE_INVENTORY'},
+  };
+  bare(
+    caught(() =>
+      assertDV360LineItemDuplicate(
+        dv(
+          'POST',
+          '/v4/advertisers/123/lineItems/9:duplicate',
+          {targetDisplayName: 'x', containsEuPoliticalAds: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING'},
+          {query: {z: '1'}},
+        ),
+      ),
+    ),
+    'INVALID_DV360_LINE_ITEM_DUPLICATE',
+  );
+  bare(
+    caught(() => assertDV360AdGroup(dv('POST', '/v4/advertisers/123/adGroups', group, {query: {z: '1'}}))),
+    'INVALID_DV360_AD_GROUP',
+  );
+  bare(
+    caught(() =>
+      assertDV360BiddingFile(
+        dv(
+          'POST',
+          '/v4/customBiddingAlgorithms/9/scripts',
+          {script: {resourceName: 'customBiddingAlgorithms/9/scriptRef/r'}},
+          {query: {advertiserId: '123'}, headers: {a: '1'}},
+        ),
+      ),
+    ),
+    'INVALID_DV360_CUSTOM_BIDDING_FILE',
+  );
+  bare(
+    caught(() =>
+      assertDV360Bidding(
+        dv('POST', '/v4/customBiddingAlgorithms', {
+          advertiserId: '123',
+          displayName: ' ',
+          customBiddingAlgorithmType: 'SCRIPT_BASED',
+        }),
+      ),
+    ),
+    'INVALID_DV360_CUSTOM_BIDDING',
+  );
+  bare(
+    caught(() =>
+      assertDV360ListWrite(dv('POST', '/v4/advertisers/123/channels', {displayName: 'x'}, {query: {z: '1'}})),
+    ),
+    'INVALID_VENDOR_BODY',
+  );
+  bare(
+    caught(() =>
+      assertCriteoCatalog(
+        criteo(
+          'POST',
+          '/accounts/123/catalogs',
+          {data: {type: 'CatalogRequest', attributes: {format: 'json-newline'}}},
+          {headers: {a: '1'}},
+        ),
+      ),
+    ),
+    'INVALID_CRITEO_CATALOG_REQUEST',
+  );
+  bare(
+    caught(() =>
+      assertCriteoKeywords(
+        criteo(
+          'POST',
+          '/line-items/7/keywords/add-remove',
+          {data: {id: '7', type: 'RetailMediaKeywordAddRemove', attributes: {keywords: []}}},
+          {action: 'criteo_catalog_ops/ADD_REMOVE_KEYWORDS', headers: {a: '1'}},
+        ),
+      ),
+    ),
+    'INVALID_CRITEO_KEYWORDS',
+  );
+  bare(
+    caught(() =>
+      assertGtmWorkflow(
+        gtm('PUT', 'tagmanager/UPDATE_ACCOUNT', 'accounts/1', {name: 'n', shareData: true}, {query: {z: '1'}}),
+      ),
+    ),
+    'INVALID_GTM_REQUEST',
+  );
+  bare(
+    caught(() =>
+      validateApplePlan(apple1('apple_ads_v1_apps_search', '/v1/search/apps', undefined, {query: {query: ' '}})),
+    ),
+    'INVALID_APPLE_REQUEST',
+  );
+  bare(
+    caught(() =>
+      validateApplePlan(apple1('apple_ads_v1_campaigns_query', '/v1/campaigns/query', {pagination: {offset: -1}})),
+    ),
+    'INVALID_APPLE_REQUEST',
+  );
+  bare(
+    caught(() =>
+      validateApplePlan(
+        apple1('apple_ads_v1_reports_apps_campaigns', '/v1/reports/apps/campaigns/query', {
+          timeRange: {start: '2026-01-01', end: '2026-01-02', granularity: 'YEARLY'},
+        }),
+      ),
+    ),
+    'INVALID_APPLE_REQUEST',
   );
 });

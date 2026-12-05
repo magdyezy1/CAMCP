@@ -523,17 +523,18 @@ function option(type: string, value: unknown, at: string, path: string): void {
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
   const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY'], true);
   if (
-    !set.rule(path,() => {
+    !set.rule(path, () => {
       if (!obj(value)) invalid(at + ' must be an assigned targeting option object.');
     }) ||
     !obj(value)
   )
     return set.done();
-  const modeled = set.rule(path,() => validateDiscoveryBody('AssignedTargetingOption', models(), value, true));
+  const modeled = set.rule(path, () => validateDiscoveryBody('AssignedTargetingOption', models(), value, true));
   const field = dv360DetailsField(type),
     d = value[field];
-  const shaped = set.rule(path,() => {
-    if (Object.keys(value).length !== 1 || !obj(d)) invalid(at + ' must hold only ' + field + ', the details of ' + type + '.');
+  const shaped = set.rule(path, () => {
+    if (Object.keys(value).length !== 1 || !obj(d))
+      invalid(at + ' must hold only ' + field + ', the details of ' + type + '.');
   });
   if (!modeled || !shaped || !obj(d)) return set.done();
   set.rule(path + '.' + field, () => {
@@ -566,9 +567,7 @@ function option(type: string, value: unknown, at: string, path: string): void {
     });
     set.rule(path + '.' + field + '.exemptedPolicyNames', () => {
       if (d.exemptedPolicyNames !== undefined)
-        invalid(
-          'Keyword policy exemptions apply only to allowlisted Demand Gen resources and are not qualified here.',
-        );
+        invalid('Keyword policy exemptions apply only to allowlisted Demand Gen resources and are not qualified here.');
     });
   }
   if (type === 'TARGETING_TYPE_URL')

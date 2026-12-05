@@ -84,9 +84,7 @@ export function assertCriteoTargeting(p: CompiledRequest) {
       fail('A supplied native type must be a nonempty string.');
   });
   const attributes = data.attributes;
-  set.rule('data.attributes', () =>
-    keys(attributes, [...fields[kind]!, ...(p.method === 'PUT' ? ['scope'] : [])]),
-  );
+  set.rule('data.attributes', () => keys(attributes, [...fields[kind]!, ...(p.method === 'PUT' ? ['scope'] : [])]));
   if (p.method === 'PUT')
     set.rule('data.attributes.scope', () => {
       if (!['include', 'exclude'].includes(attributes.scope)) fail('Scope changes require include or exclude.');
@@ -104,9 +102,7 @@ export function assertCriteoTargeting(p: CompiledRequest) {
   if (counted)
     set.rule('data.attributes', () => {
       if (n > 100 || (p.method !== 'PUT' && !n))
-        fail(
-          'Each review accepts 1–100 membership changes, or a scope change preserving up to 100 existing targets.',
-        );
+        fail('Each review accepts 1–100 membership changes, or a scope change preserving up to 100 existing targets.');
     });
   set.done();
 }

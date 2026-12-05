@@ -111,7 +111,8 @@ function events(v: unknown, at: string, create: boolean): void {
   if (minHeld && maxHeld)
     set.rule(at, () => {
       const {min, max} = prices;
-      if (typeof min === 'number' && typeof max === 'number' && min > max) invalid(at + ': minPrice is above maxPrice.');
+      if (typeof min === 'number' && typeof max === 'number' && min > max)
+        invalid(at + ': minPrice is above maxPrice.');
     });
   if (!create)
     set.rule(at, () => {
