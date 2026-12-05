@@ -34,7 +34,16 @@ function fixture({lose} = {}) {
   const store = new Store(':memory:', key);
   store.putConnection(
     owner,
-    {id: TIKTOK, tenantId: actor.tenantId, gateway, accounts: [account], writeAccounts: [account], enabled: true, label: 'Synthetic', scopes: []},
+    {
+      id: TIKTOK,
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: [account],
+      writeAccounts: [account],
+      enabled: true,
+      label: 'Synthetic',
+      scopes: [],
+    },
     {accessToken: 'synthetic'},
   );
   saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
@@ -47,10 +56,22 @@ function fixture({lose} = {}) {
     6200: info('6200', 'UNAVAILABLE'),
     // Available as a whole, with one rejected creative.
     6201: info('6201', 'ALL_AVAILABLE'),
+    // The list returns the ID, but the row names another advertiser (the family's own ownership rule, past the kit's ID match).
+    6202: info('6202', 'UNAVAILABLE'),
+    // Listed for the advertiser, but absent from the review info.
+    6203: info('6203', 'UNAVAILABLE'),
   };
+  const unreviewed = new Set(['6203']);
   const foreign = new Set(['6200']),
     creatives = {
-      6201: [{ad_material_id: 'm9', smart_plus_ad_id: '6201', review_status: 'UNAVAILABLE', reject_info: [{reasons: ['Misleading claim']}]}],
+      6201: [
+        {
+          ad_material_id: 'm9',
+          smart_plus_ad_id: '6201',
+          review_status: 'UNAVAILABLE',
+          reject_info: [{reasons: ['Misleading claim']}],
+        },
+      ],
     };
   // A wrong answer: asked for 6300, TikTok names 6100.
   ads[6300] = info('6100', 'UNAVAILABLE');
@@ -68,13 +89,21 @@ function fixture({lose} = {}) {
       const want = JSON.parse(u.searchParams.get('filtering')).smart_plus_ad_ids,
         rows = want
           .filter(id => ads[id] && !foreign.has(id))
-          .map(id => ({smart_plus_ad_id: id, adgroup_id: '300', ad_name: 'Ad', operation_status: 'ENABLE'}));
+          .map(id => ({
+            smart_plus_ad_id: id,
+            ...(id === '6202' ? {advertiser_id: '999'} : {}),
+            adgroup_id: '300',
+            ad_name: 'Ad',
+            operation_status: 'ENABLE',
+          }));
       return ok({list: rows, page_info: {page: 1, page_size: 100, total_number: rows.length, total_page: 1}});
     }
     if (method === 'GET' && path === '/v1.3/smart_plus/ad/review_info/') {
       const want = JSON.parse(u.searchParams.get('smart_plus_ad_ids'));
       return ok({
-        smart_plus_ad_review_infos: want.filter(id => ads[id]).map(id => structuredClone(ads[id])),
+        smart_plus_ad_review_infos: want
+          .filter(id => ads[id] && !unreviewed.has(id))
+          .map(id => structuredClone(ads[id])),
         material_review_infos: want.flatMap(id => creatives[id] ?? []),
       });
     }
@@ -100,7 +129,8 @@ function fixture({lose} = {}) {
     requests,
     writes,
     call,
-    prepare: payload => call('amcp_write', {action: 'prepare', gateway, connection_id: TIKTOK, arguments: args(payload)}),
+    prepare: payload =>
+      call('amcp_write', {action: 'prepare', gateway, connection_id: TIKTOK, arguments: args(payload)}),
     execute: id => call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true}),
     verify: id => call('amcp_campaign', {action: 'verify', review_id: id}),
     lag: v => {
@@ -145,9 +175,15 @@ test('a rejected ad is appealed through prepare and execute, shown without links
 test('an ad that passed review, one already being appealed and another advertiser’s ad are refused before any write', async () => {
   const f = fixture();
   try {
-    assertRefused(await f.prepare({smart_plus_ad_id: '6101'}), 'INVALID_TIKTOK_SMART_PLUS_APPEAL', {writes: () => f.writes.length});
-    assertRefused(await f.prepare({smart_plus_ad_id: '6102'}), 'INVALID_TIKTOK_SMART_PLUS_APPEAL', {writes: () => f.writes.length});
-    assertRefused(await f.prepare({smart_plus_ad_id: '6199'}), 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
+    assertRefused(await f.prepare({smart_plus_ad_id: '6101'}), 'INVALID_TIKTOK_SMART_PLUS_APPEAL', {
+      writes: () => f.writes.length,
+    });
+    assertRefused(await f.prepare({smart_plus_ad_id: '6102'}), 'INVALID_TIKTOK_SMART_PLUS_APPEAL', {
+      writes: () => f.writes.length,
+    });
+    assertRefused(await f.prepare({smart_plus_ad_id: '6199'}), 'STATE_TARGET_MISMATCH', {
+      writes: () => f.writes.length,
+    });
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
@@ -161,6 +197,12 @@ test('an ad the advertiser’s own list does not return is refused though the re
     assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
     assert.doesNotMatch(JSON.stringify(r), /Restricted content|UNAVAILABLE/);
     assert.equal(f.writes.length, 0);
+    const other = await f.prepare({smart_plus_ad_id: '6202'});
+    assertRefused(other, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
+    assert.match(JSON.stringify(other), /not returned by TikTok’s ad list for the selected advertiser/);
+    const unseen = await f.prepare({smart_plus_ad_id: '6203'});
+    assertRefused(unseen, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
+    assert.match(JSON.stringify(unseen), /not returned by TikTok’s review info/);
   } finally {
     f.store.close();
   }
@@ -256,7 +298,10 @@ test('malformed requests are refused before any request, naming each broken fiel
       [{}, 'smart_plus_ad_id'],
       [{smart_plus_ad_id: '6100', ad_name: 'x'}, 'ad_name'],
       [{smart_plus_ad_id: '6100', appeal_reason: 'a\u0000b'}, 'appeal_reason'],
-      [{smart_plus_ad_id: '6100', attachment_list: Array.from({length: 101}, (_, i) => 'https://a.example.com/' + i)}, 'attachment_list'],
+      [
+        {smart_plus_ad_id: '6100', attachment_list: Array.from({length: 101}, (_, i) => 'https://a.example.com/' + i)},
+        'attachment_list',
+      ],
       [{smart_plus_ad_id: '6100', attachment_list: [7]}, 'attachment_list'],
     ]) {
       const r = await f.prepare(payload);

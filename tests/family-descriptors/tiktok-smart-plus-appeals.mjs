@@ -29,7 +29,9 @@ export default {
     if (method === 'GET' && path.endsWith('/v1.3/smart_plus/ad/get/')) {
       const ids = JSON.parse(url.searchParams.get('filtering')).smart_plus_ad_ids;
       return list(
-        ids.filter(id => state.ads[id]).map(id => ({smart_plus_ad_id: id, adgroup_id: '300', operation_status: 'ENABLE'})),
+        ids
+          .filter(id => state.ads[id])
+          .map(id => ({smart_plus_ad_id: id, adgroup_id: '300', operation_status: 'ENABLE'})),
         mode.paginate,
       );
     }

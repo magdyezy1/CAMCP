@@ -21,7 +21,7 @@ const reason = (v: unknown): string | null => {
   if (typeof v !== 'string' || !v.trim()) return null;
   const clean = v
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
-    .replace(/(?:https?:\/\/|www\.)\S+/gi, '[link removed]')
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, '(link removed)')
     .trim();
   return clean.length > 300 ? clean.slice(0, 300) + ' [cut]' : clean;
 };
@@ -67,7 +67,8 @@ export function smartPlusReviewNext(review: unknown, appeal: unknown, creativeRe
   return {edit: 'tiktok_smart_plus_ad_update', appeal: 'tiktok_smart_plus_ad_appeal'};
 }
 
-const hasReasons = (x: unknown): boolean => obj(x) && obj(x.rejection) && Array.isArray(x.rejection.reasons) && x.rejection.reasons.length > 0;
+const hasReasons = (x: unknown): boolean =>
+  obj(x) && obj(x.rejection) && Array.isArray(x.rejection.reasons) && x.rejection.reasons.length > 0;
 /** A projected ad or creative that TikTok does not report as deliverable everywhere, or that carries a rejection. */
 const rejected = (x: unknown): boolean => obj(x) && (x.review_status !== 'ALL_AVAILABLE' || hasReasons(x));
 /** True when the ad, or any of its creatives (projected as `projectSmartPlusReview` gives them), is rejected in whole or in part. */
@@ -113,5 +114,8 @@ export function projectSmartPlusReview(data: unknown): {ads: JsonObject[]; creat
     if (ad.next === null && creatives.some(c => c.smart_plus_ad_id === ad.smart_plus_ad_id && rejected(c)))
       ad.next = smartPlusReviewNext(ad.review_status, ad.appeal_status, true);
   const byId = (a: JsonObject, b: JsonObject) => (String(a.smart_plus_ad_id) < String(b.smart_plus_ad_id) ? -1 : 1);
-  return {ads: ads.sort(byId), creatives: creatives.sort((a, b) => String(a.ad_material_id).localeCompare(String(b.ad_material_id)))};
+  return {
+    ads: ads.sort(byId),
+    creatives: creatives.sort((a, b) => String(a.ad_material_id).localeCompare(String(b.ad_material_id))),
+  };
 }

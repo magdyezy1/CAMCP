@@ -2,7 +2,7 @@ import {MirrorError} from './errors.js';
 import {assertNoMethodOverride, object, responseData} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import type {TransportResult} from './transport.js';
-import type {CompiledRequest, JsonObject} from './types.js';
+import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
 import {violationSet} from './violation-set.js';
 import {projectSmartPlusReview, smartPlusRejected, smartPlusReviewInfoPath} from './tiktok-smart-plus-review-status.js';
@@ -139,7 +139,9 @@ export async function readTiktokSmartPlusAppeal(
       tiktok_smart_plus_appeal: {
         smart_plus_ad_id: marker.smart_plus_ad_id,
         found: !!ad,
-        ...(ad ? {ad, creatives: projected!.creatives.filter(c => c.smart_plus_ad_id === marker.smart_plus_ad_id)} : {}),
+        ...(ad
+          ? {ad, creatives: projected!.creatives.filter(c => c.smart_plus_ad_id === marker.smart_plus_ad_id)}
+          : {}),
       },
     },
   };
@@ -151,7 +153,11 @@ export function validateTiktokSmartPlusAppealState(read: CompiledRequest, r: Tra
     unverified('Missing the review info of the Upgraded Smart+ ad.');
 }
 export const tiktokSmartPlusAppealState = (read: CompiledRequest, data: JsonObject): JsonObject | undefined =>
-  isTiktokSmartPlusAppealRead(read) ? (obj(data.tiktok_smart_plus_appeal) ? data : {tiktok_smart_plus_appeal: {}}) : undefined;
+  isTiktokSmartPlusAppealRead(read)
+    ? obj(data.tiktok_smart_plus_appeal)
+      ? data
+      : {tiktok_smart_plus_appeal: {}}
+    : undefined;
 
 const adIn = (state: unknown[]): JsonObject | undefined =>
   state.map(s => (obj(s) ? s.tiktok_smart_plus_appeal : undefined)).find(obj) as JsonObject | undefined;
@@ -187,7 +193,10 @@ export function tiktokSmartPlusAppealPrerequisites(plan: CompiledRequest, state:
     );
   // The creatives are judged as well as the ad: an ad that is available everywhere can hold a rejected creative.
   if (!smartPlusRejected(found.ad, Array.isArray(found.creatives) ? found.creatives : []))
-    invalid('smart_plus_ad_id', 'Smart+ ad ' + id + ' and its creatives passed review (ALL_AVAILABLE); there is no rejection to appeal.');
+    invalid(
+      'smart_plus_ad_id',
+      'Smart+ ad ' + id + ' and its creatives passed review (ALL_AVAILABLE); there is no rejection to appeal.',
+    );
   // AMCP's duplicate protection (the 2026-11-19 principle), not a rule of the page, which says to wait some time after an appeal.
   if (found.ad.appeal_status === 'APPEALING')
     invalid('smart_plus_ad_id', 'An appeal of Smart+ ad ' + id + ' is already being processed (APPEALING).');
@@ -239,7 +248,11 @@ export function tiktokSmartPlusAppealVerification(
   return [{read: infoRead(verificationRead, plan.accountId, id), expected: {appealed: true}, id}];
 }
 const appealedStates = ['APPEALING', 'APPEAL_SUCCESSFUL', 'APPEAL_FAILED', 'APPEAL_DONE'];
-export function tiktokSmartPlusAppealObserved(read: CompiledRequest, data: JsonObject, gatewayObserved: () => JsonObject) {
+export function tiktokSmartPlusAppealObserved(
+  read: CompiledRequest,
+  data: JsonObject,
+  gatewayObserved: () => JsonObject,
+) {
   if (!isTiktokSmartPlusAppealRead(read)) return gatewayObserved();
   const s = object(data.tiktok_smart_plus_appeal),
     status = object(s.ad).appeal_status;
@@ -247,7 +260,12 @@ export function tiktokSmartPlusAppealObserved(read: CompiledRequest, data: JsonO
   return {appealed: typeof status === 'string' && appealedStates.includes(status) ? true : null};
 }
 /** The uncertain appeal is reconciled from the review info, which names the ad. */
-const appealTargets = (plan: CompiledRequest): JsonObject => ({smart_plus_ad_id: String(object(plan.body).smart_plus_ad_id)});
+const appealTargets = (plan: CompiledRequest): JsonObject => ({
+  smart_plus_ad_id: String(object(plan.body).smart_plus_ad_id),
+});
+
+// A named function: the registry test refuses a family hook whose name a lifecycle module also uses.
+const appealOperation = (): DeclaredOperation => ({operation: 'update', entity: 'ad appeal'});
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAppealFamily: ReviewedFamily = defineFamily({
@@ -272,7 +290,7 @@ export const tiktokSmartPlusAppealFamily: ReviewedFamily = defineFamily({
   namedTargets: appealTargets,
   // The page: after an appeal "wait for some time" before reading the review info again.
   retryReadAfterMs: 60000,
-  operation: () => ({operation: 'change', entity: 'ad appeal'}),
+  operation: appealOperation,
   // An appeal changes no budget, bid or status: the spend text match does not apply (the appeal_reason may say any word).
   exemptFromSpendTextMatch: true,
 });

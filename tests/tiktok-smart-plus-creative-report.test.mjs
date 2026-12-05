@@ -20,7 +20,16 @@ function fixture(t) {
   t.after(() => store.close());
   store.putConnection(
     {...actor, role: 'admin'},
-    {id: TIKTOK, tenantId: actor.tenantId, gateway, accounts: [account], writeAccounts: [], enabled: true, label: 'Synthetic', scopes: []},
+    {
+      id: TIKTOK,
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: [account],
+      writeAccounts: [],
+      enabled: true,
+      label: 'Synthetic',
+      scopes: [],
+    },
     {accessToken: 'synthetic'},
   );
   const calls = [],
@@ -29,7 +38,11 @@ function fixture(t) {
       store,
       new NativeTransport(async (raw, init = {}) => {
         const u = new URL(String(raw));
-        calls.push({path: u.pathname.replace(/^\/open_api/, ''), method: init.method, query: Object.fromEntries(u.searchParams)});
+        calls.push({
+          path: u.pathname.replace(/^\/open_api/, ''),
+          method: init.method,
+          query: Object.fromEntries(u.searchParams),
+        });
         return Response.json({
           code: 0,
           message: 'OK',
@@ -42,7 +55,7 @@ function fixture(t) {
     );
   return {
     calls,
-    run: (kind, query) =>
+    run: (kind, query, dry = false) =>
       service.call(
         gateway,
         {
@@ -51,7 +64,7 @@ function fixture(t) {
           connection_id: TIKTOK,
           query,
           aggregate_pages: false,
-          dry_run: false,
+          dry_run: dry,
         },
         actor,
       ),
@@ -71,7 +84,10 @@ test('a valid overview and a valid breakdown are sent as written', async t => {
   assert.equal(a.success, true, JSON.stringify(a).slice(0, 400));
   const b = await f.run('breakdown', {dimensions: ['main_material_id', 'stat_time_day'], ...window, page_size: 100});
   assert.equal(b.success, true, JSON.stringify(b).slice(0, 400));
-  const lifetime = await f.run('overview', {dimensions: ['smart_plus_ad_id', 'ad_text_entity_id'], query_lifetime: true});
+  const lifetime = await f.run('overview', {
+    dimensions: ['smart_plus_ad_id', 'ad_text_entity_id'],
+    query_lifetime: true,
+  });
   assert.equal(lifetime.success, true, JSON.stringify(lifetime).slice(0, 400));
   assert.deepEqual(
     f.calls.map(c => c.path),
@@ -106,7 +122,10 @@ test('the 400-ID rule names the split, and the other limits refuse before any re
     ['overview', {dimensions: ['campaign_id'], filtering: {main_material_ids: ['1']}, ...window}],
     ['overview', {dimensions: ['campaign_id'], filtering: {main_material_types: ['NO_SUCH_TYPE']}, ...window}],
     ['overview', {dimensions: ['campaign_id'], page_size: 101, ...window}],
-    ['breakdown', {dimensions: ['stat_time_hour', 'main_material_id'], start_date: '2026-11-01', end_date: '2026-11-09'}],
+    [
+      'breakdown',
+      {dimensions: ['stat_time_hour', 'main_material_id'], start_date: '2026-11-01', end_date: '2026-11-09'},
+    ],
     ['breakdown', {dimensions: ['main_material_id'], sort_type: 'UP', ...window}],
   ];
   for (const [kind, query] of refused) assertRefused(await f.run(kind, query), 'INVALID_TIKTOK_MATERIAL_REPORT');
@@ -122,14 +141,26 @@ test('a dimension, filter or metric the pages do not list is sent with a warning
     ...window,
   });
   assert.equal(overview.success, true, JSON.stringify(overview).slice(0, 500));
-  assert.match(JSON.stringify(overview), /smart_plus_creative_id is not a dimension the overview report page lists/);
+  // A live read sends the request; the warnings are read from the dry run of the same request (request.warnings).
+  const dry = await f.run(
+    'overview',
+    {
+      dimensions: ['campaign_id', 'smart_plus_creative_id'],
+      filtering: {campaign_ids: [], some_new_filter: ['1']},
+      metrics: [],
+      ...window,
+    },
+    true,
+  );
+  assert.match(JSON.stringify(dry), /smart_plus_creative_id is not a dimension the overview report page lists/);
   // Listed on the overview page, not on the breakdown page's list.
   const breakdown = await f.run('breakdown', {dimensions: ['campaign_id', 'stat_time_day'], ...window});
   assert.equal(breakdown.success, true, JSON.stringify(breakdown).slice(0, 500));
-  assert.match(JSON.stringify(breakdown), /campaign_id is not a dimension the breakdown report page lists/);
-  const listed = await f.run('breakdown', {dimensions: ['main_material_id', 'stat_time_day'], ...window});
+  const dryBreakdown = await f.run('breakdown', {dimensions: ['campaign_id', 'stat_time_day'], ...window}, true);
+  assert.match(JSON.stringify(dryBreakdown), /campaign_id is not a dimension the breakdown report page lists/);
+  const listed = await f.run('breakdown', {dimensions: ['main_material_id', 'stat_time_day'], ...window}, true);
   assert.doesNotMatch(JSON.stringify(listed), /is not a dimension/);
-  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls.length, 2);
 });
 
 test('every broken rule is named at once', async t => {

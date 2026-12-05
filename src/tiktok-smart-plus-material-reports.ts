@@ -48,7 +48,12 @@ const levels = ['advertiser_id', 'campaign_id', 'adgroup_id', 'smart_plus_ad_id'
     'CATALOG_MULTI_SHOW',
   ],
   parentLists = ['campaign_ids', 'adgroup_ids', 'smart_plus_ad_ids'],
-  sharedLists = ['main_material_ids', 'ad_text_entity_ids', 'call_to_action_entity_ids', 'interactive_add_on_entity_ids'],
+  sharedLists = [
+    'main_material_ids',
+    'ad_text_entity_ids',
+    'call_to_action_entity_ids',
+    'interactive_add_on_entity_ids',
+  ],
   maxParentIds = 200,
   maxSharedIds = 400,
   maxDays = 365,
@@ -91,7 +96,10 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
     filtering = val(q.filtering);
   set.rule('dimensions', () => {
     if (!Array.isArray(dims) || !dims.length || !dims.every(d => typeof d === 'string'))
-      invalid('dimensions', 'dimensions lists the dimensions to group by, for example campaign_id and main_material_id.');
+      invalid(
+        'dimensions',
+        'dimensions lists the dimensions to group by, for example campaign_id and main_material_id.',
+      );
     if (kind === 'overview') {
       const time = (dims as string[]).find(d => d.startsWith('stat_time_'));
       if (time)
@@ -128,7 +136,9 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
     const allowed = [...parentLists, 'main_material_types', ...sharedLists],
       unknown = Object.keys(filtering).filter(k => !allowed.includes(k));
     if (unknown.length)
-      warnings.push(unknown.join(', ') + ' is not a filter the report pages list (' + allowed.join(', ') + '); TikTok decides.');
+      warnings.push(
+        unknown.join(', ') + ' is not a filter the report pages list (' + allowed.join(', ') + '); TikTok decides.',
+      );
     for (const [k, v] of Object.entries(filtering))
       if (allowed.includes(k) && (!Array.isArray(v) || !v.every(x => typeof x === 'string')))
         invalid('filtering.' + k, k + ' lists IDs as strings.');
@@ -137,8 +147,13 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
       invalid('filtering', named.join(' and ') + ' cannot be used together; filter by one of them.', {lists: named});
     for (const k of named)
       if ((filtering[k] as unknown[]).length > maxParentIds)
-        invalid('filtering.' + k, k + ' holds at most ' + maxParentIds + ' IDs; this request has ' + (filtering[k] as unknown[]).length + '.');
-    const counts = Object.fromEntries(sharedLists.map(k => [k, Array.isArray(filtering[k]) ? (filtering[k] as unknown[]).length : 0])),
+        invalid(
+          'filtering.' + k,
+          k + ' holds at most ' + maxParentIds + ' IDs; this request has ' + (filtering[k] as unknown[]).length + '.',
+        );
+    const counts = Object.fromEntries(
+        sharedLists.map(k => [k, Array.isArray(filtering[k]) ? (filtering[k] as unknown[]).length : 0]),
+      ),
       total = Object.values(counts).reduce((a, b) => a + b, 0);
     if (total > maxSharedIds)
       invalid(
@@ -158,7 +173,10 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
     if (types && !types.every(t => typeof t === 'string' && materialTypes.includes(t)))
       invalid('filtering.main_material_types', 'main_material_types are ' + materialTypes.join(', ') + '.');
     if (kind === 'overview' && filtering.main_material_ids !== undefined && (!types || types.length !== 1))
-      invalid('filtering.main_material_ids', 'main_material_ids needs main_material_types in the same request, with exactly one type.');
+      invalid(
+        'filtering.main_material_ids',
+        'main_material_ids needs main_material_types in the same request, with exactly one type.',
+      );
   });
   set.rule('dates', () => {
     const lifetime = kind === 'overview' && val(q.query_lifetime) === true;
@@ -168,16 +186,35 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
     const start = day(q.start_date),
       end = day(q.end_date);
     if (start === undefined || end === undefined)
-      invalid('start_date', 'start_date and end_date are YYYY-MM-DD days in the ad account time zone' + (kind === 'overview' ? ' unless query_lifetime is true' : '') + '.');
+      invalid(
+        'start_date',
+        'start_date and end_date are YYYY-MM-DD days in the ad account time zone' +
+          (kind === 'overview' ? ' unless query_lifetime is true' : '') +
+          '.',
+      );
     if (end! < start!) invalid('end_date', 'end_date is not before start_date.');
     const gap = end! - start!,
       hourly = Array.isArray(dims) && dims.includes('stat_time_hour');
-    if (gap > maxDays) invalid('end_date', 'The window is at most ' + maxDays + ' days; this one is ' + gap + '. Split it into windows of ' + maxDays + ' days.');
+    if (gap > maxDays)
+      invalid(
+        'end_date',
+        'The window is at most ' +
+          maxDays +
+          ' days; this one is ' +
+          gap +
+          '. Split it into windows of ' +
+          maxDays +
+          ' days.',
+      );
     if (kind === 'breakdown' && hourly && gap > maxHourDays)
-      invalid('end_date', 'With stat_time_hour the window is at most ' + maxHourDays + ' days; this one is ' + gap + '.');
+      invalid(
+        'end_date',
+        'With stat_time_hour the window is at most ' + maxHourDays + ' days; this one is ' + gap + '.',
+      );
   });
   set.rule('paging', () => {
-    if (q.sort_type !== undefined && q.sort_type !== 'ASC' && q.sort_type !== 'DESC') invalid('sort_type', 'sort_type is ASC or DESC.');
+    if (q.sort_type !== undefined && q.sort_type !== 'ASC' && q.sort_type !== 'DESC')
+      invalid('sort_type', 'sort_type is ASC or DESC.');
     const page = q.page === undefined ? 1 : whole(q.page),
       size = q.page_size === undefined ? 10 : whole(q.page_size);
     if (page === undefined || page < 1) invalid('page', 'page is a whole number from 1.');

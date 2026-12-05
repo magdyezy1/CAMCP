@@ -47,7 +47,13 @@ const reviewInfo = {
     },
   ],
   material_review_infos: [
-    {ad_material_id: 'm1', smart_plus_ad_id: '7004', review_status: 'UNAVAILABLE', passed_locations: null, reject_info: []},
+    {
+      ad_material_id: 'm1',
+      smart_plus_ad_id: '7004',
+      review_status: 'UNAVAILABLE',
+      passed_locations: null,
+      reject_info: [],
+    },
   ],
 };
 function fixture(t, answer = reviewInfo) {
@@ -142,7 +148,7 @@ test('an ad available as a whole with a rejected creative still has a next step,
     good = r.data.rows[0].review;
   assert.equal(good.review_status, 'ALL_AVAILABLE');
   assert.equal(good.next.appeal, 'tiktok_smart_plus_ad_appeal');
-  assert.deepEqual(good.creatives[0].rejection.reasons, ['Misleading claim. See [link removed]']);
+  assert.deepEqual(good.creatives[0].rejection.reasons, ['Misleading claim. See (link removed)']);
 });
 
 test('without review: true no review info is read, and the rows are as before', async t => {
