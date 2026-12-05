@@ -1286,6 +1286,14 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     if (b.page_list !== undefined)
       invalid('page_list', 'Ad group ' + b.adgroup_id + ' is a Growth Max ad group; its ads take no Instant Form.');
   }
+  // The lead generic guide documents a catalog for the Website and TikTok Direct Message ad groups too; AMCP's ads there are the next package's (r25-smartplus-catalog-3).
+  if (catalog && leadDestination !== undefined && leadDestination !== 'instant_form')
+    invalid(
+      'adgroup_id',
+      'AMCP does not create lead generic catalog ads for Website or Direct Message ad groups yet (ad group ' +
+        b.adgroup_id +
+        '): add the ad in Ads Manager, or use an Instant Form ad group.',
+    );
   if (!website && !lead && !otherLead && !app && !minis)
     invalid(
       'adgroup_id',

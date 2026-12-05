@@ -170,7 +170,7 @@ export function assertCatalogAdgroup(
   b: JsonObject,
   spec: JsonObject,
   invalid: Invalid,
-  kind: {lead: boolean; minis: boolean; app: boolean},
+  kind: {minis: boolean; app: boolean},
 ): void {
   const named = ['catalog_id', 'catalog_authorized_bc_id'].filter(k => b[k] !== undefined);
   if (b.product_source !== undefined && b.product_source !== 'CATALOG')
@@ -178,12 +178,10 @@ export function assertCatalogAdgroup(
   if (b.product_source !== undefined && !named.length)
     invalid('product_source', 'product_source goes with a catalog (catalog_id and catalog_authorized_bc_id).');
   if (named.length) {
-    if (kind.lead || kind.minis)
+    if (kind.minis)
       invalid(
         named[0]!,
-        kind.lead
-          ? 'Not built here: the Website and TikTok Direct Message lead generic ad groups with a catalog are documented (create-upgraded-smart-lead-generic-catalog-ads), but AMCP qualifies only the Instant Form one.'
-          : 'A catalog ad group is a website or an app ad group: Growth Max ad groups take no catalog here.',
+        'A catalog ad group is a website or an app ad group: Growth Max ad groups take no catalog here.',
       );
     if (named.length !== 2)
       invalid(
@@ -278,7 +276,8 @@ export function catalogAdgroupCheck(
       'Smart+ campaign ' + b.campaign_id + ' is not a catalog campaign: its ad groups take no catalog.',
     );
   // An Instant Form ad group of a lead generic campaign (r25-smartplus-catalog-rest), a sales catalog campaign's website or app ad group otherwise.
-  const lead = b.promotion_type === 'LEAD_GENERATION';
+  // The guide also documents a catalog for the Website and TikTok Direct Message ad groups (promotion_type LEAD_GENERATION with EXTERNAL_WEBSITE, or LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE).
+  const lead = typeof b.promotion_type === 'string' && b.promotion_type.startsWith('LEAD_GEN');
   if (
     campaign.objective_type !== (lead ? 'LEAD_GENERATION' : 'WEB_CONVERSIONS') ||
     campaign.is_search_campaign === true
@@ -359,6 +358,12 @@ export function catalogAdgroupCheck(
     campaign_catalog_type: type,
     destination,
     proof: 'read just now: /v1.3/catalog/get/ (the catalog is bound to this advertiser, or TikTok assigns it to it)',
+    ...(lead && !(b.promotion_type === 'LEAD_GENERATION' && b.promotion_target_type !== 'EXTERNAL_WEBSITE')
+      ? {
+          catalog_ads:
+            'AMCP does not yet create catalog ads in a lead generic Website or Direct Message ad group (the next package, r25-smartplus-catalog-3, builds them): add the ads in Ads Manager.',
+        }
+      : {}),
   };
 }
 /** The reads of a catalog ad group's review: its catalog (the catalog family's own read, so that the scope check and the assignment re-read apply). */

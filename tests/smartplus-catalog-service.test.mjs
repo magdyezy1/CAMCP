@@ -482,6 +482,41 @@ test('a lead generic Instant Form ad group is read against its campaign and a GE
     f.store.close();
   }
 });
+const dmCatalogGroup = () =>
+  leadCatalogGroup({
+    promotion_type: 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE',
+    promotion_target_type: undefined,
+    optimization_goal: 'CLICK',
+    bid_type: 'BID_TYPE_NO_BID',
+    conversion_bid_price: undefined,
+    billing_event: 'CPC',
+  });
+test('a lead generic Direct Message ad group with a catalog prepares, and the review says AMCP creates no catalog ads in it yet', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(f, dmCatalogGroup());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('an ad of a lead generic Direct Message ad group with a catalog is refused as not built yet, fixable, with nothing written', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    Object.assign(f.groups.get('9100'), {promotion_type: 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE', optimization_goal: 'CLICK'});
+    const r = await prepareAd(f, adBody({catalog_creative_toggle: false}));
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(r.error.details.field, 'adgroup_id');
+    assert.match(r.error.message, /does not create lead generic catalog ads for Website or Direct Message ad groups yet/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
 test('a mini series catalog ad names one series: ALL is refused at prepare with nothing written (review S2-4)', async () => {
   const f = fixture();
   try {

@@ -1084,8 +1084,6 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     const spec = body.targeting_spec;
     if (obj(spec))
       assertCatalogAdgroup(body, spec, invalid, {
-        // The Instant Form ad group of a lead generic campaign takes a catalog (r25-smartplus-catalog-rest); the other lead destinations do not.
-        lead: lead && destination !== 'instant_form',
         minis: tiktokSmartPlusMinisAdgroup(body),
         app: tiktokSmartPlusAppAdgroup(body),
       });
@@ -1306,19 +1304,9 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
   // A Search campaign is one of these two shapes with is_search_campaign (R2.5 M4, package r25-m4-search2): the campaign row decides.
   const search = campaign.is_search_campaign === true;
   if (lead) {
-    // A lead generic catalog campaign takes the Instant Form ad group (`catalogAdgroupCheck` judges the catalog and the campaign); no other lead ad group.
-    if (
-      campaign.objective_type !== 'LEAD_GENERATION' ||
-      (campaign.catalog_enabled === true && destination !== 'instant_form')
-    )
-      invalid(
-        'campaign_id',
-        'Smart+ campaign ' +
-          b.campaign_id +
-          (campaign.catalog_enabled === true
-            ? ' is a lead generation catalog campaign: not built here for this ad group (the guide also documents Website and TikTok Direct Message ad groups with a catalog; AMCP qualifies only the Instant Form one).'
-            : ' is not a lead generation campaign without catalog.'),
-      );
+    // A lead generic catalog campaign takes the Instant Form, Website and TikTok Direct Message ad groups with a catalog (`catalogAdgroupCheck` judges the catalog and the campaign).
+    if (campaign.objective_type !== 'LEAD_GENERATION')
+      invalid('campaign_id', 'Smart+ campaign ' + b.campaign_id + ' is not a lead generation campaign.');
   } else if (minis) {
     // A Growth Max ad group sits in an APP_PROMOTION campaign of app_promotion_type MINIS that is no Search or catalog campaign (the guides, read 2026-12-04).
     if (

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {assertTiktokSmartPlusCampaign, tiktokSmartPlusCampaignImpact} from '../dist/src/tiktok-smart-plus-campaigns.js';
 import {assertTiktokSmartPlusAdgroup, tiktokSmartPlusAdgroupImpact} from '../dist/src/tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusAd} from '../dist/src/tiktok-smart-plus-ads.js';
-import {catalogAdImpact, catalogAdPrerequisites} from '../dist/src/tiktok-smart-plus-catalog.js';
+import {catalogAdImpact, catalogAdPrerequisites, catalogAdgroupCheck} from '../dist/src/tiktok-smart-plus-catalog.js';
 import {tiktokCatalogReadSpecs} from '../dist/src/tiktok-catalog-sets.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
@@ -133,22 +133,38 @@ const groupNo = (body, field) =>
     () => assertTiktokSmartPlusAdgroup(groupPlan(body), body),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') && fieldsOf(e).includes(field),
   );
-test('lead generic ad group: an Instant Form ad group takes the catalog and its Business Center together; the other lead destinations take none', () => {
+test('lead generic ad group: an Instant Form, Website or Direct Message ad group takes the catalog and its Business Center together', () => {
   assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(leadGroup({})), leadGroup({})));
   const plain = leadGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined});
   assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(plain), plain));
   groupNo(leadGroup({catalog_authorized_bc_id: undefined}), 'catalog_authorized_bc_id');
   groupNo(leadGroup({catalog_id: undefined}), 'catalog_id');
-  // a website form, direct messages and the others are not built with a catalog
-  groupNo(
-    leadGroup({
-      promotion_target_type: 'EXTERNAL_WEBSITE',
-      optimization_goal: 'CLICK',
-      bid_type: 'BID_TYPE_NO_BID',
-      conversion_bid_price: undefined,
-      billing_event: 'CPC',
-    }),
-    'catalog_id',
+  // the guide also documents a catalog for the Website and TikTok Direct Message ad groups: they are sent, never refused for the catalog (AMCP's gap is the ads)
+  const website = leadGroup({
+    promotion_target_type: 'EXTERNAL_WEBSITE',
+    optimization_goal: 'CONVERT',
+    pixel_id: '7001',
+    optimization_event: 'FORM',
+  });
+  const dm = leadGroup({
+    promotion_type: 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE',
+    promotion_target_type: undefined,
+    optimization_goal: 'CLICK',
+    bid_type: 'BID_TYPE_NO_BID',
+    conversion_bid_price: undefined,
+    billing_event: 'CPC',
+  });
+  for (const body of [website, dm]) {
+    assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(body), body), body.promotion_type);
+    const check = catalogAdgroupCheck(body, leadRow(), [catalogState()], (field, message) => {
+      throw new Error(field + ': ' + message);
+    });
+    assert.match(check.catalog_ads, /does not yet create catalog ads.*r25-smartplus-catalog-3/);
+  }
+  assert.equal(
+    catalogAdgroupCheck(leadGroup({}), leadRow(), [catalogState()], () => assert.fail('refused')).catalog_ads,
+    undefined,
+    'the Instant Form ad group has ads built',
   );
 });
 const leadRow = extra => ({
