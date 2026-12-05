@@ -2,6 +2,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Business Profile location attributes, per the pinned Business Information API v1 Discovery document
@@ -62,66 +63,105 @@ export function assertBusinessAttribute(p: CompiledRequest): void {
       {},
       403,
     );
-  if (Object.keys(p.headers ?? {}).length) invalid('Attribute edits take no header overrides.');
-  if (Object.keys(p.query).some(k => k !== 'attributeMask') || typeof p.query.attributeMask !== 'string')
-    invalid('An attribute edit takes only attributeMask in the query.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The body shape is the guard of the attributes; an attribute
+  // whose name was refused stops the rules that read it; the mask rule judges the mask (a mask over its size is not matched).
+  const set = violationSet('INVALID_BUSINESS_LOCATION_ATTRIBUTE', [], true);
+  set.rule('headers', () => {
+    if (Object.keys(p.headers ?? {}).length) invalid('Attribute edits take no header overrides.');
+  });
+  const queried = set.rule('query', () => {
+    if (Object.keys(p.query).some(k => k !== 'attributeMask') || typeof p.query.attributeMask !== 'string')
+      invalid('An attribute edit takes only attributeMask in the query.');
+  });
   const mask = maskOf(p);
-  if (
-    !mask.length ||
-    mask.length > maxAttributes ||
-    mask.some(m => !attributeName.test(m)) ||
-    new Set(mask).size !== mask.length
-  )
-    invalid('attributeMask lists 1–' + maxAttributes + ' distinct attributes/{attribute} names.');
+  const masked = set.rule('attributeMask', () => {
+    // A mask that is not a string was refused with the query: the same fact is not told twice.
+    if (typeof p.query.attributeMask !== 'string') return;
+    if (
+      !mask.length ||
+      mask.length > maxAttributes ||
+      mask.some(m => !attributeName.test(m)) ||
+      new Set(mask).size !== mask.length
+    )
+      invalid('attributeMask lists 1–' + maxAttributes + ' distinct attributes/{attribute} names.');
+  });
   const b = p.body;
   if (
-    !obj(b) ||
-    Object.keys(b).some(k => !['name', 'attributes'].includes(k)) ||
-    b.name !== locationOf(p) + '/attributes' ||
-    !Array.isArray(b.attributes)
+    !set.rule('body', () => {
+      if (
+        !obj(b) ||
+        Object.keys(b).some(k => !['name', 'attributes'].includes(k)) ||
+        b.name !== locationOf(p) + '/attributes' ||
+        !Array.isArray(b.attributes)
+      )
+        invalid('Send {name: "' + locationOf(p) + '/attributes", attributes: [...]}.');
+    })
   )
-    invalid('Send {name: "' + locationOf(p) + '/attributes", attributes: [...]}.');
+    return set.done();
   const names = new Set<string>();
-  (b.attributes as unknown[]).forEach((a, i) => {
+  ((b as JsonObject).attributes as unknown[]).forEach((a, i) => {
     const at = 'attributes[' + i + ']';
-    if (!obj(a) || !attributeName.test(String(a.name))) invalid(at + ' names attributes/{attribute}.');
-    if (names.has(String(a.name))) invalid(at + ' repeats ' + String(a.name) + '.');
-    names.add(String(a.name));
-    if (!mask.includes(String(a.name))) invalid(at + ' is not in attributeMask; Business Profile would ignore it.');
-    const fields = ['values', 'uriValues', 'repeatedEnumValue'].filter(k => a[k] !== undefined);
     if (
-      Object.keys(a).some(k => !['name', 'values', 'uriValues', 'repeatedEnumValue'].includes(k)) ||
-      fields.length !== 1
+      !set.rule(at, () => {
+        if (!obj(a) || !attributeName.test(String(a.name))) invalid(at + ' names attributes/{attribute}.');
+      })
     )
-      invalid(at + ' carries exactly one of values, uriValues and repeatedEnumValue (valueType is read-only).');
-    if (
-      a.values !== undefined &&
-      (!Array.isArray(a.values) || a.values.length !== 1 || !['boolean', 'string'].includes(typeof a.values[0]))
-    )
-      invalid(at + '.values holds one true/false or enum value.');
-    if (
-      a.uriValues !== undefined &&
-      (!Array.isArray(a.uriValues) ||
-        !a.uriValues.length ||
-        a.uriValues.length > 10 ||
-        a.uriValues.some(u => !obj(u) || Object.keys(u).join() !== 'uri' || !uri(u.uri)))
-    )
-      invalid(at + '.uriValues lists 1–10 {uri} http(s) URLs without credentials.');
-    if (a.repeatedEnumValue !== undefined) {
-      const r = a.repeatedEnumValue,
-        ok =
-          obj(r) &&
-          Object.keys(r).every(k => ['setValues', 'unsetValues'].includes(k)) &&
-          ['setValues', 'unsetValues'].every(
-            k => r[k] === undefined || (Array.isArray(r[k]) && (r[k] as unknown[]).every(x => typeof x === 'string')),
-          );
-      const all = ok
-        ? [...(((r as JsonObject).setValues as string[]) ?? []), ...(((r as JsonObject).unsetValues as string[]) ?? [])]
-        : [];
-      if (!ok || !all.length || new Set(all).size !== all.length)
-        invalid(at + '.repeatedEnumValue sets and unsets distinct enum values.');
-    }
+      return;
+    const o = a as JsonObject;
+    set.rule(at, () => {
+      if (names.has(String(o.name))) invalid(at + ' repeats ' + String(o.name) + '.');
+    });
+    names.add(String(o.name));
+    // The mask rule reads a mask that held.
+    if (queried && masked)
+      set.rule(at, () => {
+        if (!mask.includes(String(o.name))) invalid(at + ' is not in attributeMask; Business Profile would ignore it.');
+      });
+    const fields = ['values', 'uriValues', 'repeatedEnumValue'].filter(k => o[k] !== undefined);
+    set.rule(at, () => {
+      if (
+        Object.keys(o).some(k => !['name', 'values', 'uriValues', 'repeatedEnumValue'].includes(k)) ||
+        fields.length !== 1
+      )
+        invalid(at + ' carries exactly one of values, uriValues and repeatedEnumValue (valueType is read-only).');
+    });
+    set.rule(at + '.values', () => {
+      if (
+        o.values !== undefined &&
+        (!Array.isArray(o.values) || o.values.length !== 1 || !['boolean', 'string'].includes(typeof o.values[0]))
+      )
+        invalid(at + '.values holds one true/false or enum value.');
+    });
+    set.rule(at + '.uriValues', () => {
+      if (
+        o.uriValues !== undefined &&
+        (!Array.isArray(o.uriValues) ||
+          !o.uriValues.length ||
+          o.uriValues.length > 10 ||
+          o.uriValues.some(u => !obj(u) || Object.keys(u).join() !== 'uri' || !uri(u.uri)))
+      )
+        invalid(at + '.uriValues lists 1–10 {uri} http(s) URLs without credentials.');
+    });
+    if (o.repeatedEnumValue !== undefined)
+      set.rule(at + '.repeatedEnumValue', () => {
+        const r = o.repeatedEnumValue,
+          ok =
+            obj(r) &&
+            Object.keys(r).every(k => ['setValues', 'unsetValues'].includes(k)) &&
+            ['setValues', 'unsetValues'].every(
+              k => r[k] === undefined || (Array.isArray(r[k]) && (r[k] as unknown[]).every(x => typeof x === 'string')),
+            );
+        const all = ok
+          ? [
+              ...(((r as JsonObject).setValues as string[]) ?? []),
+              ...(((r as JsonObject).unsetValues as string[]) ?? []),
+            ]
+          : [];
+        if (!ok || !all.length || new Set(all).size !== all.length)
+          invalid(at + '.repeatedEnumValue sets and unsets distinct enum values.');
+      });
   });
+  set.done();
 }
 export function assertBusinessAttributeScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))

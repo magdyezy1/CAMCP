@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import {sha256, stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {chainLimits} from './google-temp-names.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
@@ -327,50 +328,90 @@ export function assertTree(a: TreeAdapter, tree: Map<string, TreeNode>): void {
       'An excluded root would exclude every product; include all products, or subdivide.',
       treeDetails('excluded_root', roots[0]),
     );
-  a.tree?.(nodes);
+  // r25-violations-waves-3a: every broken rule of every node at once, in the old order (node by node). The adapter's own hooks may throw
+  // a code the set does not collect: the rules recorded before it are refused first, as before. The path rules read the dimension of every
+  // node, so they run only when the node rules held.
+  const set = violationSet(a.code, [], true);
+  const run = (field: string, check: () => void): boolean => {
+    try {
+      return set.rule(field, check);
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+  };
+  run(wholeTree, () => a.tree?.(nodes));
   // The dimension each non-root node splits by, read once, for the rules on a path below.
   const paths = new Map<string, PathDimension>();
   for (const n of nodes) {
-    a.node?.(n);
+    run(wholeTree, () => a.node?.(n));
     const kids = nodes.filter(k => k.parent === n.name);
     if (!a.isSubdivision(n)) {
-      if (kids.length) invalid(a.code, 'Unit ' + n.name + ' cannot have children.', treeDetails('unit_children', n));
+      if (kids.length)
+        run(wholeTree, () =>
+          invalid(a.code, 'Unit ' + n.name + ' cannot have children.', treeDetails('unit_children', n)),
+        );
       continue;
     }
-    if (kids.length < 2)
-      invalid(
-        a.code,
-        'Subdivision ' + n.name + ' needs at least one product group and an "Other" node.',
-        treeDetails('subdivision_children', n, '', {found: kids.length}),
-      );
-    const dims = kids.map(k =>
-      dimension(a, k.caseValue, k.name, {
-        ...(k.op !== undefined ? {operation: k.op} : {}),
-        node: k.name,
-        ...(k.at ? {field: k.at + '.' + a.fields.caseValue} : {}),
-      }),
-    );
-    if (new Set(dims.map(d => d.key)).size !== 1)
-      invalid(
-        a.code,
-        'All children of ' + n.name + ' must use the same dimension (and level or index).',
-        treeDetails('mixed_dimensions', n, '', {dimensions: [...new Set(dims.map(d => d.key))]}),
-      );
-    const others = dims.filter(d => d.other).length;
-    if (others !== 1)
-      invalid(
-        a.code,
-        'Subdivision ' + n.name + ' needs exactly one "Other" node, with the dimension and no value.',
-        treeDetails(others ? 'other_repeated' : 'other_missing', n, '', {found: others}),
-      );
-    const values = dims.filter(d => !d.other).map(d => d.value);
-    if (new Set(values).size !== values.length)
-      invalid(a.code, 'Subdivision ' + n.name + ' repeats a product group value.', treeDetails('repeated_value', n));
+    const enough = run(wholeTree, () => {
+      if (kids.length < 2)
+        invalid(
+          a.code,
+          'Subdivision ' + n.name + ' needs at least one product group and an "Other" node.',
+          treeDetails('subdivision_children', n, '', {found: kids.length}),
+        );
+    });
+    const dims: (ReturnType<typeof dimension> | undefined)[] = kids.map(k => {
+      let d: ReturnType<typeof dimension> | undefined;
+      run(wholeTree, () => {
+        d = dimension(a, k.caseValue, k.name, {
+          ...(k.op !== undefined ? {operation: k.op} : {}),
+          node: k.name,
+          ...(k.at ? {field: k.at + '.' + a.fields.caseValue} : {}),
+        });
+      });
+      return d;
+    });
+    // The rules on the dimensions read every child's, and the "Other" counts need the children to be at least two.
+    const held = dims.filter((d): d is ReturnType<typeof dimension> => !!d);
+    if (held.length !== dims.length) continue;
+    // The mixed-dimension rule needs children; the "Other" and repeat rules need children of one dimension.
+    const uniform =
+      enough &&
+      run(wholeTree, () => {
+        if (new Set(held.map(d => d.key)).size !== 1)
+          invalid(
+            a.code,
+            'All children of ' + n.name + ' must use the same dimension (and level or index).',
+            treeDetails('mixed_dimensions', n, '', {dimensions: [...new Set(held.map(d => d.key))]}),
+          );
+      });
+    if (uniform) {
+      const others = held.filter(d => d.other).length;
+      run(wholeTree, () => {
+        if (others !== 1)
+          invalid(
+            a.code,
+            'Subdivision ' + n.name + ' needs exactly one "Other" node, with the dimension and no value.',
+            treeDetails(others ? 'other_repeated' : 'other_missing', n, '', {found: others}),
+          );
+      });
+      const values = held.filter(d => !d.other).map(d => d.value);
+      run(wholeTree, () => {
+        if (new Set(values).size !== values.length)
+          invalid(
+            a.code,
+            'Subdivision ' + n.name + ' repeats a product group value.',
+            treeDetails('repeated_value', n),
+          );
+      });
+    }
     kids.forEach((k, i) => {
-      const [name, level] = dims[i]!.key.split(':');
-      paths.set(k.name, {key: dims[i]!.key, name: name!, ...(level ? {level} : {}), other: dims[i]!.other});
+      const [name, level] = held[i]!.key.split(':');
+      paths.set(k.name, {key: held[i]!.key, name: name!, ...(level ? {level} : {}), other: held[i]!.other});
     });
   }
+  set.done();
   assertPaths(a, tree, nodes, paths);
 }
 /** The dimension a node splits its parent by: its key (dimension, with the level or index), the dimension, the level or index, "Other". */

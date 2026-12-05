@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Applying keyword and campaign budget recommendations, Google Ads API v23 (pinned Discovery document:
@@ -57,42 +58,89 @@ export function assertGoogleApply(p: CompiledRequest): void {
   if (!googleApplyKind(p)) return;
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Recommendation reviews take no query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the body, the operation list and an operation's keys are
+  // guards, and the parameter rules of keyword read a keyword object that held.
+  const set = violationSet('INVALID_GOOGLE_RECOMMENDATION_APPLY', [], true);
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Recommendation reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
-  if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure'].includes(k)))
-    invalid('Send {operations} only.');
-  if (b.partialFailure !== undefined && b.partialFailure !== false)
-    invalid('partialFailure must be false: every recommendation is applied, or none.');
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
-    invalid('Apply 1–' + maxOperations + ' recommendations of one type.');
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure'].includes(k)))
+        invalid('Send {operations} only.');
+    })
+  )
+    return set.done();
+  set.rule('partialFailure', () => {
+    if (b.partialFailure !== undefined && b.partialFailure !== false)
+      invalid('partialFailure must be false: every recommendation is applied, or none.');
+  });
+  if (
+    !set.rule('operations', () => {
+      if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
+        invalid('Apply 1–' + maxOperations + ' recommendations of one type.');
+    })
+  )
+    return set.done();
   const seen = new Set<string>();
-  for (const op of b.operations as unknown[]) {
-    if (!object(op) || Object.keys(op).some(k => !['resourceName', 'keyword', 'campaignBudget'].includes(k)))
-      invalid(
-        'Each operation names a recommendation and optionally keyword or campaignBudget parameters; other recommendation types are outside this contract.',
-      );
-    if (!name(p, op.resourceName, 'recommendations', '[A-Za-z0-9_.~=-]{1,1024}'))
-      invalid('resourceName is a recommendation of the selected customer.');
-    if (seen.has(String(op.resourceName))) invalid('Each recommendation appears once.');
-    seen.add(String(op.resourceName));
-    if (op.keyword !== undefined && op.campaignBudget !== undefined)
-      invalid('An operation carries parameters of one recommendation type.');
-    if (op.keyword !== undefined) {
-      const k = op.keyword;
-      if (!object(k) || Object.keys(k).some(f => !['matchType', 'adGroup', 'cpcBidMicros'].includes(f)))
-        invalid('keyword takes matchType, adGroup and cpcBidMicros.');
-      if (!matchTypes.includes(k.matchType) || !name(p, k.adGroup, 'adGroups'))
-        invalid('keyword parameters need matchType (EXACT, PHRASE or BROAD) and the adGroup of the selected customer.');
-      if (k.cpcBidMicros !== undefined && !micros(k.cpcBidMicros))
-        invalid('cpcBidMicros is a positive whole number of micros.');
+  (b.operations as unknown[]).forEach((op, i) => {
+    const at = 'operations[' + i + ']';
+    if (
+      !set.rule(at, () => {
+        if (!object(op) || Object.keys(op).some(k => !['resourceName', 'keyword', 'campaignBudget'].includes(k)))
+          invalid(
+            'Each operation names a recommendation and optionally keyword or campaignBudget parameters; other recommendation types are outside this contract.',
+          );
+      })
+    )
+      return;
+    const o = op as JsonObject;
+    if (
+      set.rule(at + '.resourceName', () => {
+        if (!name(p, o.resourceName, 'recommendations', '[A-Za-z0-9_.~=-]{1,1024}'))
+          invalid('resourceName is a recommendation of the selected customer.');
+      })
+    ) {
+      set.rule(at + '.resourceName', () => {
+        if (seen.has(String(o.resourceName))) invalid('Each recommendation appears once.');
+      });
+      seen.add(String(o.resourceName));
     }
-    if (op.campaignBudget !== undefined) {
-      const c = op.campaignBudget;
-      if (!object(c) || Object.keys(c).some(f => f !== 'newBudgetAmountMicros') || !micros(c.newBudgetAmountMicros))
-        invalid('campaignBudget takes newBudgetAmountMicros, a positive whole number of micros.');
+    set.rule(at, () => {
+      if (o.keyword !== undefined && o.campaignBudget !== undefined)
+        invalid('An operation carries parameters of one recommendation type.');
+    });
+    if (o.keyword !== undefined) {
+      const k = o.keyword;
+      if (
+        set.rule(at + '.keyword', () => {
+          if (!object(k) || Object.keys(k).some(f => !['matchType', 'adGroup', 'cpcBidMicros'].includes(f)))
+            invalid('keyword takes matchType, adGroup and cpcBidMicros.');
+        })
+      ) {
+        const kk = k as JsonObject;
+        set.rule(at + '.keyword', () => {
+          if (!matchTypes.includes(kk.matchType) || !name(p, kk.adGroup, 'adGroups'))
+            invalid(
+              'keyword parameters need matchType (EXACT, PHRASE or BROAD) and the adGroup of the selected customer.',
+            );
+        });
+        set.rule(at + '.keyword.cpcBidMicros', () => {
+          if (kk.cpcBidMicros !== undefined && !micros(kk.cpcBidMicros))
+            invalid('cpcBidMicros is a positive whole number of micros.');
+        });
+      }
     }
-  }
+    if (o.campaignBudget !== undefined)
+      set.rule(at + '.campaignBudget', () => {
+        const c = o.campaignBudget;
+        if (!object(c) || Object.keys(c).some(f => f !== 'newBudgetAmountMicros') || !micros(c.newBudgetAmountMicros))
+          invalid('campaignBudget takes newBudgetAmountMicros, a positive whole number of micros.');
+      });
+  });
+  set.done();
 }
 function search(p: CompiledRequest, query: string): Read {
   return readOf<Read>(

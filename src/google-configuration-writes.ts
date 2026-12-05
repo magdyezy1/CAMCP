@@ -57,6 +57,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 type Reference = {field: string; collection: string; parts: number; resource: string; fields: string[]};
 type Contract = {
@@ -516,105 +517,154 @@ const leaves = (v: JsonObject, prefix = ''): string[] =>
     object(x) && Object.keys(x).length ? leaves(x, prefix + k + '.') : [prefix + k],
   );
 function validateRecord(kind: string, c: Contract, r: JsonObject, creating: boolean) {
-  assertKeywordPlanRecord(kind, r, creating);
-  assertGoogleSegmentRecord(kind, r, creating);
-  assertGoogleUserListRecord(kind, r, creating);
+  // r25-violations-waves-3a: every broken rule of the record at once, in the old order. The family checks above (keyword plans, custom
+  // segments, user lists, asset sets) answer a list of their own, which is recorded rule by rule; a value that is not an object stops the
+  // rules that read its keys; the conversion-variable name rule reads a name that held.
+  const set = violationSet(
+    'INVALID_CONFIGURATION_MUTATION',
+    ['INVALID_CUSTOM_SEGMENT', 'INVALID_GOOGLE_USER_LIST', 'ASSET_SET_VARIANT_UNQUALIFIED'],
+    true,
+  );
+  set.rule('record', () => assertKeywordPlanRecord(kind, r, creating));
+  set.rule('record', () => assertGoogleSegmentRecord(kind, r, creating));
+  set.rule('record', () => assertGoogleUserListRecord(kind, r, creating));
   if (r.name !== undefined) {
-    text(
-      r.name,
-      'name',
-      kind === 'assetSets'
-        ? 128
-        : kind === 'labels'
-          ? 80
-          : kind === 'customizerAttributes'
-            ? 40
-            : kind === 'conversionCustomVariables'
-              ? 100
-              : 255,
-    );
-    if (kind === 'conversionCustomVariables' && r.name !== r.name.trim())
-      invalid('Conversion variable names cannot have surrounding spaces.');
+    if (
+      set.rule('name', () =>
+        text(
+          r.name,
+          'name',
+          kind === 'assetSets'
+            ? 128
+            : kind === 'labels'
+              ? 80
+              : kind === 'customizerAttributes'
+                ? 40
+                : kind === 'conversionCustomVariables'
+                  ? 100
+                  : 255,
+        ),
+      )
+    )
+      set.rule('name', () => {
+        if (kind === 'conversionCustomVariables' && r.name !== r.name.trim())
+          invalid('Conversion variable names cannot have surrounding spaces.');
+      });
   }
-  if (kind === 'assetSets') assertAssetSetRecord(r, creating);
+  if (kind === 'assetSets') set.rule('record', () => assertAssetSetRecord(r, creating));
   if (r.textLabel !== undefined) {
-    if (!object(r.textLabel)) invalid('textLabel must be an object.');
-    keys(r.textLabel, ['backgroundColor', 'description']);
-    if (
-      r.textLabel.backgroundColor !== undefined &&
-      !/^#(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{3})$/.test(r.textLabel.backgroundColor)
-    )
-      invalid('Use a 3- or 6-digit label HEX color.');
-    if (r.textLabel.description !== undefined) text(r.textLabel.description, 'textLabel.description', 200, true);
+    const label = r.textLabel;
+    if (set.rule('textLabel', () => !object(label) && invalid('textLabel must be an object.'))) {
+      set.rule('textLabel', () => keys(label, ['backgroundColor', 'description']));
+      set.rule('textLabel.backgroundColor', () => {
+        if (label.backgroundColor !== undefined && !/^#(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{3})$/.test(label.backgroundColor))
+          invalid('Use a 3- or 6-digit label HEX color.');
+      });
+      if (label.description !== undefined)
+        set.rule('textLabel.description', () => text(label.description, 'textLabel.description', 200, true));
+    }
   }
-  if (kind === 'customizerAttributes' && !['TEXT', 'NUMBER', 'PRICE', 'PERCENT'].includes(r.type))
-    invalid('Choose a declared customizer attribute type.');
+  set.rule('type', () => {
+    if (kind === 'customizerAttributes' && !['TEXT', 'NUMBER', 'PRICE', 'PERCENT'].includes(r.type))
+      invalid('Choose a declared customizer attribute type.');
+  });
   if (r.value !== undefined) {
-    if (!object(r.value)) invalid('value must be a CustomizerValue object.');
-    keys(r.value, ['type', 'stringValue']);
-    if (
-      !['TEXT', 'NUMBER', 'PRICE', 'PERCENT'].includes(r.value.type) ||
-      typeof r.value.stringValue !== 'string' ||
-      !r.value.stringValue.trim()
-    )
-      invalid('A customizer value requires type and nonempty stringValue; the provider enforces native formatting.');
+    const value = r.value;
+    if (set.rule('value', () => !object(value) && invalid('value must be a CustomizerValue object.'))) {
+      set.rule('value', () => keys(value, ['type', 'stringValue']));
+      set.rule('value', () => {
+        if (
+          !['TEXT', 'NUMBER', 'PRICE', 'PERCENT'].includes(value.type) ||
+          typeof value.stringValue !== 'string' ||
+          !value.stringValue.trim()
+        )
+          invalid(
+            'A customizer value requires type and nonempty stringValue; the provider enforces native formatting.',
+          );
+      });
+    }
   }
   if (kind === 'adParameters') {
-    if (creating && !['1', '2'].includes(String(r.parameterIndex))) invalid('parameterIndex must be 1 or 2.');
-    if (
-      r.insertionText !== undefined &&
-      (typeof r.insertionText !== 'string' ||
-        !r.insertionText.trim() ||
-        /[\u0000\r\n]/.test(r.insertionText) ||
-        !/[0-9]/.test(r.insertionText))
-    )
-      invalid(
-        'insertionText must contain a numeric value without line breaks; Google validates its currency, separator and numeric formatting.',
-      );
+    set.rule('parameterIndex', () => {
+      if (creating && !['1', '2'].includes(String(r.parameterIndex))) invalid('parameterIndex must be 1 or 2.');
+    });
+    set.rule('insertionText', () => {
+      if (
+        r.insertionText !== undefined &&
+        (typeof r.insertionText !== 'string' ||
+          !r.insertionText.trim() ||
+          /[\u0000\r\n]/.test(r.insertionText) ||
+          !/[0-9]/.test(r.insertionText))
+      )
+        invalid(
+          'insertionText must contain a numeric value without line breaks; Google validates its currency, separator and numeric formatting.',
+        );
+    });
   }
-  if (kind === 'campaignGroups' && r.status !== undefined && r.status !== 'ENABLED')
-    invalid('Campaign groups use ENABLED on creation; deletion is a remove operation.');
+  if (kind === 'campaignGroups')
+    set.rule('status', () => {
+      if (r.status !== undefined && r.status !== 'ENABLED')
+        invalid('Campaign groups use ENABLED on creation; deletion is a remove operation.');
+    });
   if (kind === 'conversionCustomVariables') {
-    if (r.tag !== undefined && (typeof r.tag !== 'string' || !/^[a-z0-9_]{1,100}$/.test(r.tag)))
-      invalid('Conversion tags use at most 100 lowercase letters, digits or underscores.');
-    if (r.status !== undefined && !['ENABLED', 'PAUSED'].includes(r.status))
-      invalid('Use ENABLED or PAUSED for a conversion custom variable.');
+    set.rule('tag', () => {
+      if (r.tag !== undefined && (typeof r.tag !== 'string' || !/^[a-z0-9_]{1,100}$/.test(r.tag)))
+        invalid('Conversion tags use at most 100 lowercase letters, digits or underscores.');
+    });
+    set.rule('status', () => {
+      if (r.status !== undefined && !['ENABLED', 'PAUSED'].includes(r.status))
+        invalid('Use ENABLED or PAUSED for a conversion custom variable.');
+    });
   }
   if (kind === 'assetGroupSignals' && creating) {
-    if (['audience', 'searchTheme'].filter(k => r[k] !== undefined).length !== 1)
-      invalid('Choose exactly one audience or searchTheme signal.');
+    set.rule('audience', () => {
+      if (['audience', 'searchTheme'].filter(k => r[k] !== undefined).length !== 1)
+        invalid('Choose exactly one audience or searchTheme signal.');
+    });
     if (r.searchTheme !== undefined) {
-      if (!object(r.searchTheme)) invalid('searchTheme must be an object.');
-      keys(r.searchTheme, ['text']);
-      text(r.searchTheme.text, 'searchTheme.text', 80);
+      const theme = r.searchTheme;
+      if (set.rule('searchTheme', () => !object(theme) && invalid('searchTheme must be an object.'))) {
+        set.rule('searchTheme', () => keys(theme, ['text']));
+        set.rule('searchTheme.text', () => text(theme.text, 'searchTheme.text', 80));
+      }
     }
   }
   if (kind === 'customerNegativeCriteria' && creating) {
     const kinds = c.create.filter(k => r[k] !== undefined);
-    if (kinds.length !== 1) invalid('Choose exactly one customer exclusion criterion.');
-    const type = kinds[0]!,
-      fields: Record<string, string[]> = {
-        ipBlock: ['ipAddress'],
-        placementList: ['sharedSet'],
-        mobileAppCategory: ['mobileAppCategoryConstant'],
-        negativeKeywordList: ['sharedSet'],
-        placement: ['url'],
-        youtubeChannel: ['channelId'],
-        contentLabel: ['type'],
-        youtubeVideo: ['videoId'],
-        mobileApplication: ['appId', 'name'],
-      },
-      value = r[type];
-    if (!object(value)) invalid('A customer exclusion requires its native criterion object.');
-    keys(value, fields[type]!);
-    for (const field of fields[type]!)
-      if (field !== 'name' || Object.hasOwn(value, field)) text(value[field], type + '.' + field, 1024);
     if (
-      type === 'mobileAppCategory' &&
-      !/^mobileAppCategoryConstants\/[1-9][0-9]*$/.test(value.mobileAppCategoryConstant)
-    )
-      invalid('Use a documented mobileAppCategoryConstants resource.');
+      set.rule('criterion', () => kinds.length !== 1 && invalid('Choose exactly one customer exclusion criterion.'))
+    ) {
+      const type = kinds[0]!,
+        fields: Record<string, string[]> = {
+          ipBlock: ['ipAddress'],
+          placementList: ['sharedSet'],
+          mobileAppCategory: ['mobileAppCategoryConstant'],
+          negativeKeywordList: ['sharedSet'],
+          placement: ['url'],
+          youtubeChannel: ['channelId'],
+          contentLabel: ['type'],
+          youtubeVideo: ['videoId'],
+          mobileApplication: ['appId', 'name'],
+        },
+        value = r[type];
+      if (
+        set.rule(type, () => !object(value) && invalid('A customer exclusion requires its native criterion object.'))
+      ) {
+        set.rule(type, () => keys(value, fields[type]!));
+        for (const field of fields[type]!)
+          if (field !== 'name' || Object.hasOwn(value, field))
+            set.rule(type + '.' + field, () => text(value[field], type + '.' + field, 1024));
+        set.rule(type, () => {
+          if (
+            type === 'mobileAppCategory' &&
+            !/^mobileAppCategoryConstants\/[1-9][0-9]*$/.test(value.mobileAppCategoryConstant)
+          )
+            invalid('Use a documented mobileAppCategoryConstants resource.');
+        });
+      }
+    }
   }
+  set.done();
 }
 export function assertGoogleConfiguration(p: CompiledRequest): void {
   const kind = googleConfigurationKind(p);

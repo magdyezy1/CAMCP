@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * YouTube video uploads made through the Google Ads API, v23 (pinned Discovery document: YouTubeVideoUploadService
@@ -52,38 +53,65 @@ export function assertGoogleUploads(p: CompiledRequest): void {
   if (!kind) return;
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('These reviews take no query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the request object is the guard, the videoPrivacy rule waits
+  // for the upload object, and a removal list over its limit is not walked.
+  const set = violationSet('INVALID_GOOGLE_YOUTUBE_UPLOAD', [], true);
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('These reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
-  if (!object(b)) invalid('Send the native request object.');
+  if (!set.rule('body', () => !object(b) && invalid('Send the native request object.'))) return set.done();
   if (kind === 'update') {
-    if (Object.keys(b).some(k => !['youTubeVideoUpload', 'updateMask'].includes(k)) || b.updateMask !== 'videoPrivacy')
-      invalid(
-        'Send {youTubeVideoUpload: {resourceName, videoPrivacy}, updateMask: "videoPrivacy"}: the title, description and channel cannot change.',
-      );
+    set.rule('body', () => {
+      if (
+        Object.keys(b).some(k => !['youTubeVideoUpload', 'updateMask'].includes(k)) ||
+        b.updateMask !== 'videoPrivacy'
+      )
+        invalid(
+          'Send {youTubeVideoUpload: {resourceName, videoPrivacy}, updateMask: "videoPrivacy"}: the title, description and channel cannot change.',
+        );
+    });
     const u = b.youTubeVideoUpload;
-    if (
-      !object(u) ||
-      Object.keys(u).some(k => !['resourceName', 'videoPrivacy'].includes(k)) ||
-      typeof u.resourceName !== 'string' ||
-      !uploadPattern(p).test(u.resourceName)
-    )
-      invalid('youTubeVideoUpload is {resourceName: customers/{customer}/youTubeVideoUploads/{upload}, videoPrivacy}.');
-    if (!privacies.includes(u.videoPrivacy)) invalid('videoPrivacy is PUBLIC or UNLISTED.');
-    return;
+    set.rule('youTubeVideoUpload', () => {
+      if (
+        !object(u) ||
+        Object.keys(u).some(k => !['resourceName', 'videoPrivacy'].includes(k)) ||
+        typeof u.resourceName !== 'string' ||
+        !uploadPattern(p).test(u.resourceName)
+      )
+        invalid(
+          'youTubeVideoUpload is {resourceName: customers/{customer}/youTubeVideoUploads/{upload}, videoPrivacy}.',
+        );
+    });
+    if (object(u))
+      set.rule('youTubeVideoUpload.videoPrivacy', () => {
+        if (!privacies.includes(u.videoPrivacy)) invalid('videoPrivacy is PUBLIC or UNLISTED.');
+      });
+    return set.done();
   }
   if (
-    Object.keys(b).some(k => k !== 'resourceNames') ||
-    !Array.isArray(b.resourceNames) ||
-    !b.resourceNames.length ||
-    b.resourceNames.length > maxRemovals
+    !set.rule('resourceNames', () => {
+      if (
+        Object.keys(b).some(k => k !== 'resourceNames') ||
+        !Array.isArray(b.resourceNames) ||
+        !b.resourceNames.length ||
+        b.resourceNames.length > maxRemovals
+      )
+        invalid('Send resourceNames with 1–' + maxRemovals + ' uploads.');
+    })
   )
-    invalid('Send resourceNames with 1–' + maxRemovals + ' uploads.');
-  if (
-    b.resourceNames.some((r: unknown) => typeof r !== 'string' || !uploadPattern(p).test(r)) ||
-    new Set(b.resourceNames).size !== b.resourceNames.length
-  )
-    invalid('resourceNames lists distinct customers/{customer}/youTubeVideoUploads/{upload} of the selected customer.');
+    return set.done();
+  set.rule('resourceNames', () => {
+    if (
+      b.resourceNames.some((r: unknown) => typeof r !== 'string' || !uploadPattern(p).test(r)) ||
+      new Set(b.resourceNames).size !== b.resourceNames.length
+    )
+      invalid(
+        'resourceNames lists distinct customers/{customer}/youTubeVideoUploads/{upload} of the selected customer.',
+      );
+  });
+  set.done();
 }
 const quote = (v: string[]) => v.map(n => "'" + n + "'").join(', ');
 function read(p: CompiledRequest, query: string): Read {
