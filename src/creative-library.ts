@@ -154,7 +154,7 @@ export function creativeLibrary(store: Store, actor: Actor, input: JsonObject): 
         throw new MirrorError('REVISION_CONFLICT', 'Reload the asset before updating its metadata.', {}, 409);
       store.putDocument(actor.tenantId, 'creative_metadata', row.id, {
         name: name.trim(),
-        tags: [...new Set(tags.map(t => t.trim().toLowerCase()))],
+        tags: [...new Set((tags as string[]).map(t => t.trim().toLowerCase()))],
         updated_at: Date.now(),
         updated_by: actor.userId,
       });

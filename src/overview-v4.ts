@@ -376,7 +376,7 @@ export function normalizeOverviewV4Source(input: JsonObject, capabilities: Overv
   // reach no row, so v4 refuses them as v3 does (overviewSourceLevel), before any request is sent.
   if (levelsOk)
     set.rule('native_metrics', () => {
-      if (levels.some(level => level !== 'campaign') && source.native_metrics?.length)
+      if ((levels as string[]).some(level => level !== 'campaign') && source.native_metrics?.length)
         invalid(
           'Detailed reporting uses the preset metrics. Clear additional native metrics before selecting this level.',
           'INVALID_NATIVE_METRICS',
@@ -434,7 +434,7 @@ export function normalizeOverviewV4Source(input: JsonObject, capabilities: Overv
     })
   )
     set.rule('statuses', () => {
-      if (statuses.some(status => !capabilities.supported_statuses.includes(status)))
+      if ((statuses as string[]).some(status => !capabilities.supported_statuses.includes(status)))
         invalid('Choose statuses supported by this report source.');
     });
   set.rule('delivered_only', () => {

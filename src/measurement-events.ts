@@ -189,7 +189,7 @@ export async function measurementEvents(store: Store, call: ToolCall, actor: Act
           a.minutes_ago - b.minutes_ago ||
           a.stream_id.localeCompare(b.stream_id),
       );
-      const events = names.map((name: string) => ({
+      const events = (names as string[]).map(name => ({
           event_name: name,
           reported_count: totals.has(name) ? String(totals.get(name)) : null,
           state: (totals.get(name) ?? 0n) > 0n ? 'observed' : 'not_observed',
