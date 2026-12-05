@@ -4,6 +4,7 @@ import {bad, fingerprint, obj, validate, type ToolCall} from './workspace-core.j
 import {ReportCollectionBudget} from './report-collection-budget.js';
 import {storedLogin} from './connection-authority.js';
 import {assertGa4TestProperty} from './measurement-test-properties.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'ga4_native_action',
   dimension = 'customEvent:amcp_test_id',
@@ -101,24 +102,47 @@ export async function measurementEventIdentity(store: Store, call: ToolCall, act
     minutes = config.minutes ?? 30,
     first = calendarDay(from),
     last = calendarDay(to);
-  if (mode !== 'core_report' && mode !== 'realtime_user_scope')
-    bad('Choose mode core_report (property calendar dates) or realtime_user_scope (the last 1–30 minutes).');
-  if (typeof event !== 'string' || !/^\p{L}[\p{L}\p{N}_]{0,39}$/u.test(event))
-    bad('Use one exact GA4 event name, up to 40 letters, digits or underscores, starting with a letter.');
-  if (typeof testId !== 'string' || !/^amcp-test-[A-Za-z0-9-]{8,64}$/.test(testId))
-    bad('Use a synthetic amcp-test- identifier with 8–64 letters, digits or hyphens after the prefix.');
-  if (realtime) {
-    if (from !== undefined || to !== undefined)
-      bad('The realtime mode reads the last 1–30 minutes. Omit date_from and date_to.');
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 30) bad('Choose a recent window of 1–30 minutes.');
-  } else {
-    if (config.minutes !== undefined) bad('Choose minutes only with mode realtime_user_scope.');
-    if (first === null || last === null || last < first || last - first > 6 * 86400000)
-      bad('Choose valid explicit dates covering at most seven calendar days. Dates use the GA4 property timezone.');
+  // r25-violations-waves-3d: every broken rule at once; the window rules wait for a mode that names them.
+  const set = violationSet('INVALID_ARGUMENT', [], true),
+    modeOk = set.rule('mode', () => {
+      if (mode !== 'core_report' && mode !== 'realtime_user_scope')
+        bad('Choose mode core_report (property calendar dates) or realtime_user_scope (the last 1–30 minutes).');
+    });
+  set.rule('event_name', () => {
+    if (typeof event !== 'string' || !/^\p{L}[\p{L}\p{N}_]{0,39}$/u.test(event))
+      bad('Use one exact GA4 event name, up to 40 letters, digits or underscores, starting with a letter.');
+  });
+  set.rule('test_id', () => {
+    if (typeof testId !== 'string' || !/^amcp-test-[A-Za-z0-9-]{8,64}$/.test(testId))
+      bad('Use a synthetic amcp-test- identifier with 8–64 letters, digits or hyphens after the prefix.');
+  });
+  const windowMinutes = () => {
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 30) bad('Choose a recent window of 1–30 minutes.');
+    },
+    windowDates = () => {
+      if (first === null || last === null || last < first || last - first > 6 * 86400000)
+        bad('Choose valid explicit dates covering at most seven calendar days. Dates use the GA4 property timezone.');
+    };
+  if (modeOk && realtime) {
+    set.rule('date_from', () => {
+      if (from !== undefined || to !== undefined)
+        bad('The realtime mode reads the last 1–30 minutes. Omit date_from and date_to.');
+    });
+    set.rule('minutes', windowMinutes);
+  } else if (modeOk) {
+    set.rule('minutes', () => {
+      if (config.minutes !== undefined) bad('Choose minutes only with mode realtime_user_scope.');
+    });
+    set.rule('date_from', windowDates);
   }
-  if (stream !== undefined && !numericId(stream)) bad('Use an exact numeric stream ID or omit it.');
-  if (!Number.isInteger(expected) || expected < 1 || expected > 1000)
-    bad('Declare an expected test count between 1 and 1000. This declaration is not provider evidence.');
+  set.rule('stream_id', () => {
+    if (stream !== undefined && !numericId(stream)) bad('Use an exact numeric stream ID or omit it.');
+  });
+  set.rule('expected_count', () => {
+    if (!Number.isInteger(expected) || expected < 1 || expected > 1000)
+      bad('Declare an expected test count between 1 and 1000. This declaration is not provider evidence.');
+  });
+  set.done();
   const connection = store.resolveConnection(actor, gateway, input.account_id, input.connection_id),
     authorization = fingerprint(storedLogin(store, connection));
   const current = () => {

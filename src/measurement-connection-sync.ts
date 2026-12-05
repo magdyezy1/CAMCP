@@ -8,6 +8,7 @@ import type {CredentialProvider} from './auth.js';
 import type {NativeTransport} from './transport.js';
 import {loginStamp, storedLogin} from './connection-authority.js';
 import {holdsLock} from './service-lock-repository.js';
+import {violationSet} from './violation-set.js';
 
 export const measurementConnectionSyncKind = (gateway: string, operation: string, action: unknown) =>
   (gateway === 'ga4_native_action' &&
@@ -40,24 +41,31 @@ export async function syncMeasurementConnection(
     allowed = ga4
       ? ['connection_id', 'include_details', 'max_pages', 'dry_run']
       : ['action', 'connection_id', 'dry_run'];
-  if (
-    !measurementConnectionSyncKind(gateway, operation, input.action) ||
-    Object.keys(input).some(k => !allowed.includes(k)) ||
-    (input.dry_run !== undefined && typeof input.dry_run !== 'boolean') ||
-    (input.include_details !== undefined && typeof input.include_details !== 'boolean') ||
-    (input.max_pages !== undefined &&
-      (!Number.isInteger(input.max_pages) || input.max_pages < 1 || input.max_pages > 50))
-  )
-    throw new MirrorError(
-      'INVALID_ARGUMENT',
-      'Use the discovered synchronization parameters; OAuth codes, redirects and grant changes do not belong in discovery.',
-    );
-  if (
-    input.connection_id !== undefined &&
-    (typeof input.connection_id !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.connection_id))
-  )
-    throw new MirrorError('CONNECTION_ID_REQUIRED', 'Select the connection UUID.');
+  // r25-violations-waves-3d: the argument rule and the connection ID are independent.
+  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED'], true);
+  set.rule('arguments', () => {
+    if (
+      !measurementConnectionSyncKind(gateway, operation, input.action) ||
+      Object.keys(input).some(k => !allowed.includes(k)) ||
+      (input.dry_run !== undefined && typeof input.dry_run !== 'boolean') ||
+      (input.include_details !== undefined && typeof input.include_details !== 'boolean') ||
+      (input.max_pages !== undefined &&
+        (!Number.isInteger(input.max_pages) || input.max_pages < 1 || input.max_pages > 50))
+    )
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'Use the discovered synchronization parameters; OAuth codes, redirects and grant changes do not belong in discovery.',
+      );
+  });
+  set.rule('connection_id', () => {
+    if (
+      input.connection_id !== undefined &&
+      (typeof input.connection_id !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.connection_id))
+    )
+      throw new MirrorError('CONNECTION_ID_REQUIRED', 'Select the connection UUID.');
+  });
+  set.done();
   const choices = store.connectionsFor(actor).filter(c => c.gateway === gateway),
     defaults = choices.filter(c => c.isDefault && c.enabled);
   const connection = input.connection_id
