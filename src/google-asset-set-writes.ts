@@ -6,6 +6,7 @@ import {stable, sha256} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
+import {violationSet} from './violation-set.js';
 
 export const googleAssetSetFields = [
   'name',
@@ -106,57 +107,92 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
     );
   const locationGroup =
     creating && ['STATIC_LOCATION_GROUP', 'BUSINESS_PROFILE_DYNAMIC_LOCATION_GROUP'].includes(r.type);
-  if (
-    creating &&
-    (locationGroup ? !id(r.locationGroupParentAssetSetId) : r.locationGroupParentAssetSetId !== undefined)
-  )
-    invalid('Location groups require an existing positive parent asset-set ID; other feed types cannot set it.');
-  if (creating && (r.type === 'MERCHANT_CENTER_FEED' ? !r.merchantCenterFeed : r.merchantCenterFeed !== undefined))
-    invalid('merchantCenterFeed must be supplied only for a MERCHANT_CENTER_FEED set.');
-  if (r.merchantCenterFeed !== undefined) {
-    if (!object(r.merchantCenterFeed)) invalid('merchantCenterFeed must be a native object.');
-    keys(r.merchantCenterFeed, ['merchantId', 'feedLabel']);
-    if (r.merchantCenterFeed.merchantId !== undefined && !id(String(r.merchantCenterFeed.merchantId)))
-      invalid('merchantId must be a positive decimal ID.');
-    if (creating && !id(String(r.merchantCenterFeed.merchantId)))
-      invalid('The Merchant Center feed requires merchantId.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The qualified-variant refusal above is a different code and
+  // stands first, as before. A value that is not an object stops the rules that read its keys; the required-merchantId rule waits for the
+  // merchantId rule.
+  const set = violationSet('INVALID_CONFIGURATION_MUTATION', [], true);
+  set.rule('locationGroupParentAssetSetId', () => {
     if (
-      r.merchantCenterFeed.feedLabel !== undefined &&
-      (typeof r.merchantCenterFeed.feedLabel !== 'string' ||
-        r.merchantCenterFeed.feedLabel.length > 20 ||
-        !/^[A-Z0-9-]*$/.test(r.merchantCenterFeed.feedLabel))
+      creating &&
+      (locationGroup ? !id(r.locationGroupParentAssetSetId) : r.locationGroupParentAssetSetId !== undefined)
     )
-      invalid('Use the native Merchant Center feed label (at most 20 uppercase letters, digits or hyphens).');
-  }
-  if (
-    creating &&
-    (r.type === 'BUSINESS_PROFILE_DYNAMIC_LOCATION_GROUP'
-      ? !r.businessProfileLocationGroup
-      : r.businessProfileLocationGroup !== undefined)
-  )
-    invalid('Business Profile location-group filters must match the asset-set type.');
-  if (r.businessProfileLocationGroup !== undefined) {
-    if (!object(r.businessProfileLocationGroup)) invalid('businessProfileLocationGroup must be an object.');
-    keys(r.businessProfileLocationGroup, ['dynamicBusinessProfileLocationGroupFilter']);
-    const f = r.businessProfileLocationGroup.dynamicBusinessProfileLocationGroupFilter;
-    if (!object(f))
-      invalid(
-        'Supply explicit dynamicBusinessProfileLocationGroupFilter, including an empty object for all parent locations.',
-      );
-    keys(f, ['businessNameFilter', 'labelFilters', 'listingIdFilters']);
-    if (f.businessNameFilter !== undefined) {
-      if (
-        !object(f.businessNameFilter) ||
-        f.businessNameFilter.filterType !== 'EXACT' ||
-        typeof f.businessNameFilter.businessName !== 'string' ||
-        !f.businessNameFilter.businessName
-      )
-        invalid('Business-name filtering requires an explicit EXACT name.');
-      keys(f.businessNameFilter, ['businessName', 'filterType']);
+      invalid('Location groups require an existing positive parent asset-set ID; other feed types cannot set it.');
+  });
+  const feedPresent = set.rule('merchantCenterFeed', () => {
+    if (creating && (r.type === 'MERCHANT_CENTER_FEED' ? !r.merchantCenterFeed : r.merchantCenterFeed !== undefined))
+      invalid('merchantCenterFeed must be supplied only for a MERCHANT_CENTER_FEED set.');
+  });
+  // The contents are judged only for a feed this set may carry: a value that must be dropped is not fixed field by field.
+  if (feedPresent && r.merchantCenterFeed !== undefined) {
+    const feed = r.merchantCenterFeed;
+    if (set.rule('merchantCenterFeed', () => !object(feed) && invalid('merchantCenterFeed must be a native object.'))) {
+      const m = feed as JsonObject;
+      set.rule('merchantCenterFeed', () => keys(m, ['merchantId', 'feedLabel']));
+      const merchant = set.rule('merchantCenterFeed.merchantId', () => {
+        if (m.merchantId !== undefined && !id(String(m.merchantId)))
+          invalid('merchantId must be a positive decimal ID.');
+      });
+      if (merchant)
+        set.rule('merchantCenterFeed.merchantId', () => {
+          if (creating && !id(String(m.merchantId))) invalid('The Merchant Center feed requires merchantId.');
+        });
+      set.rule('merchantCenterFeed.feedLabel', () => {
+        if (
+          m.feedLabel !== undefined &&
+          (typeof m.feedLabel !== 'string' || m.feedLabel.length > 20 || !/^[A-Z0-9-]*$/.test(m.feedLabel))
+        )
+          invalid('Use the native Merchant Center feed label (at most 20 uppercase letters, digits or hyphens).');
+      });
     }
-    if (f.labelFilters !== undefined) members(f.labelFilters, 'labelFilters');
-    if (f.listingIdFilters !== undefined) members(f.listingIdFilters, 'listingIdFilters', true);
   }
+  const groupPresent = set.rule('businessProfileLocationGroup', () => {
+    if (
+      creating &&
+      (r.type === 'BUSINESS_PROFILE_DYNAMIC_LOCATION_GROUP'
+        ? !r.businessProfileLocationGroup
+        : r.businessProfileLocationGroup !== undefined)
+    )
+      invalid('Business Profile location-group filters must match the asset-set type.');
+  });
+  if (groupPresent && r.businessProfileLocationGroup !== undefined) {
+    const group = r.businessProfileLocationGroup;
+    if (
+      set.rule(
+        'businessProfileLocationGroup',
+        () => !object(group) && invalid('businessProfileLocationGroup must be an object.'),
+      )
+    ) {
+      const g = group as JsonObject;
+      set.rule('businessProfileLocationGroup', () => keys(g, ['dynamicBusinessProfileLocationGroupFilter']));
+      const f = g.dynamicBusinessProfileLocationGroupFilter;
+      if (
+        set.rule(
+          'businessProfileLocationGroup.dynamicBusinessProfileLocationGroupFilter',
+          () =>
+            !object(f) &&
+            invalid(
+              'Supply explicit dynamicBusinessProfileLocationGroupFilter, including an empty object for all parent locations.',
+            ),
+        )
+      ) {
+        const filter = f as JsonObject;
+        const at = 'businessProfileLocationGroup.dynamicBusinessProfileLocationGroupFilter';
+        set.rule(at, () => keys(filter, ['businessNameFilter', 'labelFilters', 'listingIdFilters']));
+        if (filter.businessNameFilter !== undefined)
+          set.rule(at + '.businessNameFilter', () => {
+            const n = filter.businessNameFilter;
+            if (!object(n) || n.filterType !== 'EXACT' || typeof n.businessName !== 'string' || !n.businessName)
+              invalid('Business-name filtering requires an explicit EXACT name.');
+            keys(n, ['businessName', 'filterType']);
+          });
+        if (filter.labelFilters !== undefined)
+          set.rule(at + '.labelFilters', () => members(filter.labelFilters, 'labelFilters'));
+        if (filter.listingIdFilters !== undefined)
+          set.rule(at + '.listingIdFilters', () => members(filter.listingIdFilters, 'listingIdFilters', true));
+      }
+    }
+  }
+  set.done();
 }
 function setNames(p: CompiledRequest) {
   const k = kind(p),

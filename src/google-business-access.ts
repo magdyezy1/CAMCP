@@ -2,6 +2,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {defineFamily, familyStateErrors, readOf, type StateFlaggedRefusal} from './family-kit.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {checkHashes} from './verification-core.js';
 import {changedComparableFields} from './review-state-core.js';
 import {googleBusinessReviewVolatile} from './google-review-volatile.js';
@@ -73,50 +74,71 @@ export function assertBusinessAccess(p: CompiledRequest): void {
   if (!kind) return;
   const resource = parent(p),
     b = p.body;
-  if (Object.keys(p.headers).length) fail('Business access changes do not accept header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The grant-to-path match above is the account scope, so it
+  // stands first; the payload shape is the guard of the rules that read the body; the role enum is judged after the transfer refusal held.
+  const set = violationSet('INVALID_BUSINESS_ACCESS', [], true);
+  set.rule('headers', () => {
+    if (Object.keys(p.headers).length) fail('Business access changes do not accept header overrides.');
+  });
   if (kind === 'delete') {
-    only(p.query, []);
-    if (b !== undefined && (!object(b) || Object.keys(b).length)) fail('Admin deletion has no body.');
-    return;
+    set.rule('query', () => only(p.query, []));
+    set.rule('body', () => {
+      if (b !== undefined && (!object(b) || Object.keys(b).length)) fail('Admin deletion has no body.');
+    });
+    return set.done();
   }
-  if (!object(b)) fail('Provide the native Account or Admin payload.');
+  if (!set.rule('body', () => !object(b) && fail('Provide the native Account or Admin payload.'))) return set.done();
   const body = b as JsonObject;
   if (kind === 'rename') {
-    only(body, ['name', 'accountName']);
-    only(p.query, ['updateMask']);
-    if (
-      p.query.updateMask !== 'accountName' ||
-      !text(body.accountName) ||
-      (body.name !== undefined && body.name !== resource)
-    )
-      fail('Account rename supports exactly accountName with updateMask=accountName and an optional matching name.');
-    return;
+    set.rule('body', () => only(body, ['name', 'accountName']));
+    set.rule('query', () => only(p.query, ['updateMask']));
+    set.rule('accountName', () => {
+      if (
+        p.query.updateMask !== 'accountName' ||
+        !text(body.accountName) ||
+        (body.name !== undefined && body.name !== resource)
+      )
+        fail('Account rename supports exactly accountName with updateMask=accountName and an optional matching name.');
+    });
+    return set.done();
   }
   if (kind === 'create') {
-    only(body, ['admin', 'account', 'role']);
-    only(p.query, []);
-    if (Object.hasOwn(body, 'admin') === Object.hasOwn(body, 'account'))
-      fail('Choose one invitee email or one LocationGroup account; never supply both.');
-    if (body.admin !== undefined) email(body.admin);
-    if (
-      body.account !== undefined &&
-      (!resource.startsWith('locations/') ||
-        typeof body.account !== 'string' ||
-        !/^accounts\/[1-9][0-9]*$/.test(body.account))
-    )
-      fail('Only location invitations can name a LocationGroup account, using accounts/{id}.');
+    set.rule('body', () => only(body, ['admin', 'account', 'role']));
+    set.rule('query', () => only(p.query, []));
+    set.rule('admin', () => {
+      if (Object.hasOwn(body, 'admin') === Object.hasOwn(body, 'account'))
+        fail('Choose one invitee email or one LocationGroup account; never supply both.');
+    });
+    if (body.admin !== undefined) set.rule('admin', () => void email(body.admin));
+    set.rule('account', () => {
+      if (
+        body.account !== undefined &&
+        (!resource.startsWith('locations/') ||
+          typeof body.account !== 'string' ||
+          !/^accounts\/[1-9][0-9]*$/.test(body.account))
+      )
+        fail('Only location invitations can name a LocationGroup account, using accounts/{id}.');
+    });
   } else {
-    only(body, ['name', 'role']);
-    only(p.query, ['updateMask']);
-    if (p.query.updateMask !== 'role' || (body.name !== undefined && body.name !== p.path.slice(4)))
-      fail('Update only role, with an exact matching admin name and updateMask=role.');
+    set.rule('body', () => only(body, ['name', 'role']));
+    set.rule('query', () => only(p.query, ['updateMask']));
+    set.rule('name', () => {
+      if (p.query.updateMask !== 'role' || (body.name !== undefined && body.name !== p.path.slice(4)))
+        fail('Update only role, with an exact matching admin name and updateMask=role.');
+    });
   }
-  if (body.role === 'PRIMARY_OWNER')
-    fail(
-      'Primary-ownership transfer needs a separate verified acting-owner and former-owner transition contract. Use OWNER or MANAGER here; do not disguise a transfer as an invitation.',
-    );
-  if (!['OWNER', 'MANAGER', ...(resource.startsWith('locations/') ? ['SITE_MANAGER'] : [])].includes(body.role))
-    fail('Choose OWNER or MANAGER; SITE_MANAGER is a native location-only role.');
+  const transfer = set.rule('role', () => {
+    if (body.role === 'PRIMARY_OWNER')
+      fail(
+        'Primary-ownership transfer needs a separate verified acting-owner and former-owner transition contract. Use OWNER or MANAGER here; do not disguise a transfer as an invitation.',
+      );
+  });
+  if (transfer)
+    set.rule('role', () => {
+      if (!['OWNER', 'MANAGER', ...(resource.startsWith('locations/') ? ['SITE_MANAGER'] : [])].includes(body.role))
+        fail('Choose OWNER or MANAGER; SITE_MANAGER is a native location-only role.');
+    });
+  set.done();
 }
 function read(
   p: CompiledRequest,

@@ -4,6 +4,7 @@ import {isIP} from 'node:net';
 import {MirrorError} from './errors.js';
 import {defineFamily, familyErrors, readOf, type ReasonFirstRefusal} from './family-kit.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {checkHashes} from './verification-core.js';
 import {changedComparableFields} from './review-state-core.js';
 import {googleBusinessReviewVolatile} from './google-review-volatile.js';
@@ -155,34 +156,54 @@ export function assertPlaceAction(p: CompiledRequest) {
   const kind = placeActionKind(p);
   if (!kind) return;
   location(p);
-  if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
-    fail('Only the exact PATCH updateMask query is supported; do not override headers or response fields.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the location grant above is the scope and stands first, and the
+  // payload shape is the guard of the rules that read the body.
+  const set = violationSet('INVALID_PLACE_ACTION', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
+      fail('Only the exact PATCH updateMask query is supported; do not override headers or response fields.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && (!object(p.body) || Object.keys(p.body).length)) fail('DELETE has no request body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && (!object(p.body) || Object.keys(p.body).length)) fail('DELETE has no request body.');
+    });
+    return set.done();
   }
-  if (!object(p.body)) fail('Provide a native PlaceActionLink payload.');
+  if (!set.rule('body', () => !object(p.body) && fail('Provide a native PlaceActionLink payload.'))) return set.done();
   const b = p.body as JsonObject;
-  only(b, [...mutable, ...(kind === 'patch' ? ['name'] : [])]);
-  if (kind === 'create' && (!Object.hasOwn(b, 'uri') || !Object.hasOwn(b, 'placeActionType')))
-    fail('Creation requires an explicit destination URI and action type.');
-  if (b.uri !== undefined) placeActionUri(b.uri);
-  if (b.placeActionType !== undefined && !placeActionTypes.includes(b.placeActionType))
-    fail('Choose a documented action type and verify its availability for this location.');
-  if (Object.hasOwn(b, 'isPreferred') && typeof b.isPreferred !== 'boolean')
-    fail('isPreferred must be an explicit boolean.');
+  set.rule('body', () => only(b, [...mutable, ...(kind === 'patch' ? ['name'] : [])]));
+  set.rule('uri', () => {
+    if (kind === 'create' && (!Object.hasOwn(b, 'uri') || !Object.hasOwn(b, 'placeActionType')))
+      fail('Creation requires an explicit destination URI and action type.');
+  });
+  if (b.uri !== undefined) set.rule('uri', () => void placeActionUri(b.uri));
+  set.rule('placeActionType', () => {
+    if (b.placeActionType !== undefined && !placeActionTypes.includes(b.placeActionType))
+      fail('Choose a documented action type and verify its availability for this location.');
+  });
+  set.rule('isPreferred', () => {
+    if (Object.hasOwn(b, 'isPreferred') && typeof b.isPreferred !== 'boolean')
+      fail('isPreferred must be an explicit boolean.');
+  });
   if (kind === 'patch') {
     const name = p.path.slice(4);
-    if (b.name !== undefined && b.name !== name) fail('The payload name must match the exact selected link.');
+    set.rule('name', () => {
+      if (b.name !== undefined && b.name !== name) fail('The payload name must match the exact selected link.');
+    });
     const mask = typeof p.query.updateMask === 'string' ? p.query.updateMask.split(',') : [];
-    if (
-      !mask.length ||
-      new Set(mask).size !== mask.length ||
-      mask.some(k => !mutable.includes(k) || !Object.hasOwn(b, k) || b[k] === null) ||
-      Object.keys(b).some(k => k !== 'name' && !mask.includes(k))
-    )
-      fail('The updateMask must cover exactly the supplied mutable fields; use false explicitly to clear preference.');
+    set.rule('updateMask', () => {
+      if (
+        !mask.length ||
+        new Set(mask).size !== mask.length ||
+        mask.some(k => !mutable.includes(k) || !Object.hasOwn(b, k) || b[k] === null) ||
+        Object.keys(b).some(k => k !== 'name' && !mask.includes(k))
+      )
+        fail(
+          'The updateMask must cover exactly the supplied mutable fields; use false explicitly to clear preference.',
+        );
+    });
   }
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}, host = origin): CompiledRequest {
   return readOf(p, {
