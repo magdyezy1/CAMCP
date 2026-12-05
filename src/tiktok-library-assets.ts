@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok asset library edits, per API for Business v1.3 "Update the name of an image", "Update the name of a video",
@@ -74,43 +75,59 @@ export function assertTiktokLibraryAsset(p: CompiledRequest): void {
   if (!obj(b)) invalid('Send the request as a JSON object.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
+  // r25-violations-waves-3b (#68): the rules of each route are independent, so every one is judged and the edit is refused once.
+  const set = violationSet('INVALID_TIKTOK_LIBRARY_ASSET', [], true);
   if (route !== 'delete') {
-    const id = route === 'image_name' ? 'image_id' : 'video_id',
-      extra = Object.keys(b).filter(k => !['advertiser_id', id, 'file_name'].includes(k));
-    if (extra.length) invalid('A rename takes ' + id + ' and file_name, not ' + extra.join(', ') + '.');
-    if (route === 'image_name' ? !imageId(b.image_id) : !videoId(b.video_id))
-      invalid(id + ' names one ' + (route === 'image_name' ? 'image' : 'video') + ' of the asset library.');
-    const n = b.file_name;
-    if (
-      typeof n !== 'string' ||
-      !n.trim() ||
-      n !== n.trim() ||
-      [...n].length > nameMax ||
-      /[\u0000-\u001f\u007f]/.test(n)
-    )
-      invalid(
-        'file_name has 1–' + nameMax + ' characters, without leading or trailing spaces (TikTok cuts longer names).',
-      );
+    const id = route === 'image_name' ? 'image_id' : 'video_id';
+    set.rule('request', () => {
+      const extra = Object.keys(b).filter(k => !['advertiser_id', id, 'file_name'].includes(k));
+      if (extra.length) invalid('A rename takes ' + id + ' and file_name, not ' + extra.join(', ') + '.');
+    });
+    set.rule(id, () => {
+      if (route === 'image_name' ? !imageId(b.image_id) : !videoId(b.video_id))
+        invalid(id + ' names one ' + (route === 'image_name' ? 'image' : 'video') + ' of the asset library.');
+    });
+    set.rule('file_name', () => {
+      const n = b.file_name;
+      if (
+        typeof n !== 'string' ||
+        !n.trim() ||
+        n !== n.trim() ||
+        [...n].length > nameMax ||
+        /[\u0000-\u001f\u007f]/.test(n)
+      )
+        invalid(
+          'file_name has 1–' + nameMax + ' characters, without leading or trailing spaces (TikTok cuts longer names).',
+        );
+    });
+    set.done();
     return;
   }
-  const extra = Object.keys(b).filter(k => !['advertiser_id', 'image_ids', 'video_ids'].includes(k));
-  if (extra.length) invalid('A deletion takes image_ids and video_ids, not ' + extra.join(', ') + '.');
+  set.rule('request', () => {
+    const extra = Object.keys(b).filter(k => !['advertiser_id', 'image_ids', 'video_ids'].includes(k));
+    if (extra.length) invalid('A deletion takes image_ids and video_ids, not ' + extra.join(', ') + '.');
+  });
   for (const [k, check] of [
     ['image_ids', imageId],
     ['video_ids', videoId],
-  ] as const) {
-    const v = b[k];
-    if (v === undefined) continue;
-    if (
-      !Array.isArray(v) ||
-      !v.length ||
-      v.length > maxDelete ||
-      v.some(x => !check(x)) ||
-      new Set(v).size !== v.length
-    )
-      invalid(k + ' lists 1–' + maxDelete + ' different asset IDs.');
-  }
-  if (b.image_ids === undefined && b.video_ids === undefined) invalid('A deletion names image_ids, video_ids or both.');
+  ] as const)
+    set.rule(k, () => {
+      const v = b[k];
+      if (v === undefined) return;
+      if (
+        !Array.isArray(v) ||
+        !v.length ||
+        v.length > maxDelete ||
+        v.some(x => !check(x)) ||
+        new Set(v).size !== v.length
+      )
+        invalid(k + ' lists 1–' + maxDelete + ' different asset IDs.');
+    });
+  set.rule('image_ids', () => {
+    if (b.image_ids === undefined && b.video_ids === undefined)
+      invalid('A deletion names image_ids, video_ids or both.');
+  });
+  set.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state?: State): Read =>
   stateReadOf<Read>(p, action, path, {advertiser_id: p.accountId, ...query}, {tiktokLibraryState: state});

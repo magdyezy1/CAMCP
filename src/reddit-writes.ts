@@ -12,6 +12,7 @@ import {MirrorError} from './errors.js';
 import {assertTextLimits, textsOver} from './text-limits.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal, readOf} from './family-kit.js';
 import {recordedWriteGrant} from './provider-grants.js';
+import {violationSet} from './violation-set.js';
 const kinds = ['campaigns', 'ad_groups', 'ads', 'saved_audiences'];
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail: OneCodeRefusal = familyCodeError('INVALID_REDDIT_MUTATION');
@@ -31,12 +32,22 @@ export function assertRedditWrite(plan: CompiledRequest) {
       'WRITE_CONTRACT_UNAVAILABLE',
       'Reddit execution supports reviewed campaign, ad-group, existing-post ad and saved Reddit-audience creates/updates.',
     );
-  if (Object.keys(plan.query).length || plan.specialTransport || Object.keys(plan.headers).length)
-    fail('Only native JSON bodies are qualified for Reddit write reviews.');
+  // r25-violations-waves-3b: every independent rule of the entity is judged at once. The text limit (INVALID_ARGUMENT) and the paused-creation
+  // rule are the other documented codes of these rules; the body shape guards every rule that reads it.
+  const set = violationSet('INVALID_REDDIT_MUTATION', ['PAUSED_CREATION_REQUIRED', 'INVALID_ARGUMENT'], true);
+  set.rule('request', () => {
+    if (Object.keys(plan.query).length || plan.specialTransport || Object.keys(plan.headers).length)
+      fail('Only native JSON bodies are qualified for Reddit write reviews.');
+  });
   const b = plan.body;
-  if (!object(b) || Object.keys(b).some(k => k !== 'data') || !object(b.data) || !Object.keys(b.data).length)
-    fail('Use the native {data:{...}} request body.');
-  const d = b.data;
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => k !== 'data') || !object(b.data) || !Object.keys(b.data).length)
+        fail('Use the native {data:{...}} request body.');
+    })
+  )
+    return set.done();
+  const d = (b as JsonObject).data as JsonObject;
   const readOnly = [
     'id',
     'created_at',
@@ -50,69 +61,110 @@ export function assertRedditWrite(plan: CompiledRequest) {
     'campaign_objective_type',
     'is_max',
   ];
-  if (Object.keys(d).some(k => readOnly.includes(k))) fail('Do not submit server-derived or read-only entity fields.');
+  set.rule('data', () => {
+    if (Object.keys(d).some(k => readOnly.includes(k)))
+      fail('Do not submit server-derived or read-only entity fields.');
+  });
   // r25-snap-shapes item 5 (owner 2026-12-02): maxLength of the pinned schema .mirror/VENDOR/reddit-v3.json: an ad's supplementary_text 100
   // (ad create dynamic template and ad patch), a campaign's invoice_label 80. UTF-16 units, as the schema names no other rule.
-  assertTextLimits(
-    textsOver(
-      d,
-      route.kind === 'ads' ? {supplementary_text: 100} : route.kind === 'campaigns' ? {invoice_label: 80} : {},
-      'data.',
+  set.rule('data', () =>
+    assertTextLimits(
+      textsOver(
+        d,
+        route.kind === 'ads' ? {supplementary_text: 100} : route.kind === 'campaigns' ? {invoice_label: 80} : {},
+        'data.',
+      ),
+      '.mirror/VENDOR/reddit-v3.json',
     ),
-    '.mirror/VENDOR/reddit-v3.json',
   );
-  if (d.ad_account_id !== undefined && d.ad_account_id !== plan.accountId)
-    fail('ad_account_id must match the selected account.');
-  if (
-    d.type !== undefined &&
-    !(
-      (route.kind === 'ad_groups' && d.type === 'MANUAL') ||
-      (route.kind === 'ads' && d.type === 'UNSPECIFIED') ||
-      (route.kind === 'saved_audiences' && d.type === 'REDDIT_AUDIENCE')
-    )
-  )
-    fail('Reddit Max and customer-list audience workflows need additional contracts.');
-  if (route.create) {
-    if (typeof d.name !== 'string' || !d.name.trim()) fail('New resources require a name.');
-    if (route.kind === 'saved_audiences') {
-      if (d.type !== 'REDDIT_AUDIENCE' || !object(d.targeting))
-        fail('Saved-audience creation requires type REDDIT_AUDIENCE and native targeting.');
-    } else if (
-      d.configured_status !== 'PAUSED' &&
-      // Q1(b), owner 2026-11-15, extended 2026-12-02: an ad group or ad may be created ACTIVE when the review reads every parent it names
-      // (src/paused-parents.ts, the provider's pausedParents levels); a campaign may be created ACTIVE too (owner 2026-12-02), with the flag.
-      d.configured_status !== 'ACTIVE'
-    )
-      throw new MirrorError(
-        'PAUSED_CREATION_REQUIRED',
-        'New Reddit serving entities must use configured_status: PAUSED or ACTIVE (ACTIVE needs spend_change_confirmed).',
-      );
-    if (route.kind === 'ad_groups' && !identifier(d.campaign_id)) fail('Ad groups require an existing campaign_id.');
-    if (route.kind === 'ads' && (!identifier(d.ad_group_id) || !identifier(d.post_id)))
-      fail(
-        'Reviewed ad creation requires an existing ad_group_id and post_id. Media/Reddit Max templates are separate, unqualified workflows.',
-      );
+  set.rule('data.ad_account_id', () => {
+    if (d.ad_account_id !== undefined && d.ad_account_id !== plan.accountId)
+      fail('ad_account_id must match the selected account.');
+  });
+  const refused = new Set<string>();
+  set.rule('data.type', () => {
     if (
-      (route.kind === 'ad_groups' || (route.kind === 'campaigns' && d.is_campaign_budget_optimization === true)) &&
-      !identifier(d.conversion_pixel_id)
-    )
-      fail('Reddit requires conversion_pixel_id for ad groups and CBO campaigns.');
-  } else {
-    if (d.campaign_id !== undefined || d.ad_group_id !== undefined || d.type !== undefined)
-      fail('A review cannot change an existing resource parent or type.');
-    if (route.kind === 'saved_audiences') {
-      if (
-        Object.keys(d).some(k => !['name', 'targeting', 'status'].includes(k)) ||
-        (d.status !== undefined && d.status !== 'DELETED')
+      d.type !== undefined &&
+      !(
+        (route.kind === 'ad_groups' && d.type === 'MANUAL') ||
+        (route.kind === 'ads' && d.type === 'UNSPECIFIED') ||
+        (route.kind === 'saved_audiences' && d.type === 'REDDIT_AUDIENCE')
       )
-        fail('Saved-audience updates support name/targeting or status DELETED.');
-    }
+    )
+      fail('Reddit Max and customer-list audience workflows need additional contracts.');
+  });
+  if (route.create) {
+    set.rule('data.name', () => {
+      if (typeof d.name !== 'string' || !d.name.trim()) fail('New resources require a name.');
+    });
+    if (route.kind === 'saved_audiences')
+      set.rule('data.type', () => {
+        if (d.type !== 'REDDIT_AUDIENCE' || !object(d.targeting))
+          fail('Saved-audience creation requires type REDDIT_AUDIENCE and native targeting.');
+      });
+    else
+      set.rule('data.configured_status', () => {
+        if (
+          d.configured_status !== 'PAUSED' &&
+          // Q1(b), owner 2026-11-15, extended 2026-12-02: an ad group or ad may be created ACTIVE when the review reads every parent it names
+          // (src/paused-parents.ts, the provider's pausedParents levels); a campaign may be created ACTIVE too (owner 2026-12-02), with the flag.
+          d.configured_status !== 'ACTIVE'
+        )
+          throw new MirrorError(
+            'PAUSED_CREATION_REQUIRED',
+            'New Reddit serving entities must use configured_status: PAUSED or ACTIVE (ACTIVE needs spend_change_confirmed).',
+          );
+      });
+    if (route.kind === 'ad_groups')
+      set.rule('data.campaign_id', () => {
+        if (!identifier(d.campaign_id)) fail('Ad groups require an existing campaign_id.');
+      });
+    if (route.kind === 'ads')
+      set.rule('data.ad_group_id', () => {
+        if (!identifier(d.ad_group_id) || !identifier(d.post_id))
+          fail(
+            'Reviewed ad creation requires an existing ad_group_id and post_id. Media/Reddit Max templates are separate, unqualified workflows.',
+          );
+      });
+    set.rule('data.conversion_pixel_id', () => {
+      if (
+        (route.kind === 'ad_groups' || (route.kind === 'campaigns' && d.is_campaign_budget_optimization === true)) &&
+        !identifier(d.conversion_pixel_id)
+      )
+        fail('Reddit requires conversion_pixel_id for ad groups and CBO campaigns.');
+    });
+  } else {
+    // A key these update rules refused is one the caller must remove, so its value rules below do not judge it (S2-2).
+    if (
+      !set.rule('data', () => {
+        if (d.campaign_id !== undefined || d.ad_group_id !== undefined || d.type !== undefined)
+          fail('A review cannot change an existing resource parent or type.');
+      })
+    )
+      for (const k of ['campaign_id', 'ad_group_id', 'type']) refused.add(k);
+    if (
+      route.kind === 'saved_audiences' &&
+      !set.rule('data', () => {
+        if (
+          Object.keys(d).some(k => !['name', 'targeting', 'status'].includes(k)) ||
+          (d.status !== undefined && d.status !== 'DELETED')
+        )
+          fail('Saved-audience updates support name/targeting or status DELETED.');
+      })
+    )
+      for (const k of Object.keys(d)) if (!['name', 'targeting', 'status'].includes(k)) refused.add(k);
   }
-  if (d.configured_status !== undefined && !['ACTIVE', 'PAUSED', 'ARCHIVED', 'DELETED'].includes(d.configured_status))
-    fail('Use a documented configured_status.');
+  if (d.configured_status !== undefined)
+    set.rule('data.configured_status', () => {
+      if (!['ACTIVE', 'PAUSED', 'ARCHIVED', 'DELETED'].includes(d.configured_status))
+        fail('Use a documented configured_status.');
+    });
   for (const k of ['bid_value', 'goal_value', 'spend_cap'])
-    if (d[k] !== undefined && d[k] !== null && (!Number.isSafeInteger(d[k]) || d[k] < 0))
-      fail(k + ' must use a nonnegative safe integer in native provider units.');
+    if (d[k] !== undefined && d[k] !== null && !refused.has(k))
+      set.rule('data.' + k, () => {
+        if (!Number.isSafeInteger(d[k]) || d[k] < 0)
+          fail(k + ' must use a nonnegative safe integer in native provider units.');
+      });
   for (const k of [
     'campaign_id',
     'ad_group_id',
@@ -122,7 +174,11 @@ export function assertRedditWrite(plan: CompiledRequest) {
     'funding_instrument_id',
     'conversion_pixel_id',
   ])
-    if (d[k] !== undefined && d[k] !== null && !identifier(d[k])) fail(k + ' must be an existing native identifier.');
+    if (d[k] !== undefined && d[k] !== null && !refused.has(k))
+      set.rule('data.' + k, () => {
+        if (!identifier(d[k])) fail(k + ' must be an existing native identifier.');
+      });
+  set.done();
 }
 /**
  * Owner-policy amounts of a Reddit campaign or ad group goal. The pinned Reddit Ads API v3 OpenAPI describes a campaign

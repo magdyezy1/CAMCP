@@ -2,6 +2,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Snapchat offer disclaimers, Marketing API v1 ("Offer Disclaimers", checked 2026-09-27). Ads in regulated verticals
@@ -44,53 +45,90 @@ export function assertSnapDisclaimers(p: CompiledRequest): void {
   if (!kind) return;
   if (accountOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected ad account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Offer disclaimer reviews take no query or header overrides.');
+  // r25-violations-waves-3b: every broken rule at once; the scope check above stays first and alone.
+  const set = violationSet('INVALID_SNAPCHAT_OFFER_DISCLAIMER', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Offer disclaimer reviews take no query or header overrides.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)) invalid('Deletion takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)) invalid('Deletion takes no body.');
+    });
+    return set.done();
   }
   const b = p.body;
+  // The body shape and the size limit are guards: nothing below reads a body that was refused.
   if (
-    !object(b) ||
-    Object.keys(b).some(k => k !== 'offer_disclaimers') ||
-    !Array.isArray(b.offer_disclaimers) ||
-    !b.offer_disclaimers.length ||
-    b.offer_disclaimers.length > maxItems
+    !set.rule('offer_disclaimers', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => k !== 'offer_disclaimers') ||
+        !Array.isArray(b.offer_disclaimers) ||
+        !b.offer_disclaimers.length ||
+        b.offer_disclaimers.length > maxItems
+      )
+        invalid('Send {offer_disclaimers: [...]} with 1–' + maxItems + ' disclaimers.');
+    })
   )
-    invalid('Send {offer_disclaimers: [...]} with 1–' + maxItems + ' disclaimers.');
+    return set.done();
   const names = new Set<string>();
-  b.offer_disclaimers.forEach((d: unknown, i: number) => {
+  ((b as JsonObject).offer_disclaimers as unknown[]).forEach((d: unknown, i: number) => {
     const at = 'offer_disclaimers[' + i + ']';
     if (
-      !object(d) ||
-      Object.keys(d).some(k => !['name', 'ad_account_id', 'disclaimer_text', 'disclaimer_render_type'].includes(k))
+      !set.rule(at, () => {
+        if (
+          !object(d) ||
+          Object.keys(d).some(k => !['name', 'ad_account_id', 'disclaimer_text', 'disclaimer_render_type'].includes(k))
+        )
+          invalid(at + ' takes name, ad_account_id, disclaimer_text and disclaimer_render_type.');
+      })
     )
-      invalid(at + ' takes name, ad_account_id, disclaimer_text and disclaimer_render_type.');
-    if (d.ad_account_id !== p.accountId) invalid(at + '.ad_account_id is the selected ad account.');
+      return;
+    const e = d as JsonObject;
+    set.rule(at + '.ad_account_id', () => {
+      if (e.ad_account_id !== p.accountId) invalid(at + '.ad_account_id is the selected ad account.');
+    });
+    const named = set.rule(at + '.name', () => {
+      if (
+        typeof e.name !== 'string' ||
+        !e.name.trim() ||
+        e.name !== e.name.trim() ||
+        [...e.name].length > 255 ||
+        /[\u0000-\u001f]/.test(e.name)
+      )
+        invalid(at + '.name has 1–255 characters without surrounding spaces or control characters.');
+    });
+    if (named) {
+      const name = e.name as string;
+      // The duplicate rule needs a held name, and a name is recorded only once judged.
+      set.rule(at + '.name', () => {
+        if (names.has(name)) invalid('Each disclaimer name appears once per request.');
+      });
+      names.add(name);
+    }
+    // The text rules read the render type, so they wait for it.
     if (
-      typeof d.name !== 'string' ||
-      !d.name.trim() ||
-      d.name !== d.name.trim() ||
-      [...d.name].length > 255 ||
-      /[\u0000-\u001f]/.test(d.name)
+      !set.rule(at + '.disclaimer_render_type', () => {
+        if (!['STATIC', 'DYNAMIC'].includes(e.disclaimer_render_type))
+          invalid(at + '.disclaimer_render_type is STATIC or DYNAMIC.');
+      })
     )
-      invalid(at + '.name has 1–255 characters without surrounding spaces or control characters.');
-    if (names.has(d.name)) invalid('Each disclaimer name appears once per request.');
-    names.add(d.name);
-    if (!['STATIC', 'DYNAMIC'].includes(d.disclaimer_render_type))
-      invalid(at + '.disclaimer_render_type is STATIC or DYNAMIC.');
-    if (
-      d.disclaimer_render_type === 'STATIC' &&
-      (typeof d.disclaimer_text !== 'string' ||
-        !d.disclaimer_text.trim() ||
-        [...d.disclaimer_text].length > 5000 ||
-        /[\u0000-\u0008\u000b-\u001f]/.test(d.disclaimer_text))
-    )
-      invalid(at + '.disclaimer_text is the disclaimer, up to 5000 characters, for a STATIC disclaimer.');
-    if (d.disclaimer_render_type === 'DYNAMIC' && d.disclaimer_text !== undefined && d.disclaimer_text !== null)
-      invalid(at + ': a DYNAMIC disclaimer takes its text from the catalog; send no disclaimer_text.');
+      return;
+    set.rule(at + '.disclaimer_text', () => {
+      if (
+        e.disclaimer_render_type === 'STATIC' &&
+        (typeof e.disclaimer_text !== 'string' ||
+          !e.disclaimer_text.trim() ||
+          [...e.disclaimer_text].length > 5000 ||
+          /[\u0000-\u0008\u000b-\u001f]/.test(e.disclaimer_text))
+      )
+        invalid(at + '.disclaimer_text is the disclaimer, up to 5000 characters, for a STATIC disclaimer.');
+      if (e.disclaimer_render_type === 'DYNAMIC' && e.disclaimer_text !== undefined && e.disclaimer_text !== null)
+        invalid(at + ': a DYNAMIC disclaimer takes its text from the catalog; send no disclaimer_text.');
+    });
   });
+  set.done();
 }
 const read = (p: CompiledRequest, ids: string[]): Read =>
   stateReadOf<Read>(

@@ -5,6 +5,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {createsOnPost, defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Criteo Retail Media catalog requests and exports on API 2026-07 (unchanged from 2026-01), per the pinned OpenAPI
@@ -66,56 +67,94 @@ export function assertCriteoCatalog(p: CompiledRequest): void {
   if (!kind) return;
   if (!id(p.accountId) || account(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected Criteo account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Catalog requests take no query or header overrides.');
+  const set = violationSet('INVALID_CRITEO_CATALOG_REQUEST', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Catalog requests take no query or header overrides.');
+  });
   const b = p.body;
+  // The body shape is a guard: the type and the attributes are read only from a body that held.
   if (
-    !obj(b) ||
-    Object.keys(b).some(k => k !== 'data') ||
-    !obj(b.data) ||
-    Object.keys(b.data).some(k => !['type', 'attributes'].includes(k))
+    !set.rule('body', () => {
+      if (
+        !obj(b) ||
+        Object.keys(b).some(k => k !== 'data') ||
+        !obj(b.data) ||
+        Object.keys(b.data).some(k => !['type', 'attributes'].includes(k))
+      )
+        invalid('Provide the native body {data: {type, attributes}}.');
+    }) ||
+    !obj(b)
   )
-    invalid('Provide the native body {data: {type, attributes}}.');
+    return set.done();
   const d = b.data as JsonObject,
     a = d.attributes === undefined ? {} : d.attributes;
-  if (kind === 'catalog' || kind === 'seller_catalog') {
-    if (typeof d.type !== 'string' || !/^[A-Za-z]{1,64}$/.test(d.type))
-      invalid(
-        'data.type names the resource type, for example ' +
-          (kind === 'catalog' ? 'CatalogRequest' : 'SellerCatalogRequest') +
-          '.',
-      );
-  } else if (
-    d.type !== undefined &&
-    d.type !== null &&
-    (typeof d.type !== 'string' || !/^[A-Za-z]{1,64}$/.test(d.type))
+  set.rule('data.type', () => {
+    if (kind === 'catalog' || kind === 'seller_catalog') {
+      if (typeof d.type !== 'string' || !/^[A-Za-z]{1,64}$/.test(d.type))
+        invalid(
+          'data.type names the resource type, for example ' +
+            (kind === 'catalog' ? 'CatalogRequest' : 'SellerCatalogRequest') +
+            '.',
+        );
+    } else if (
+      d.type !== undefined &&
+      d.type !== null &&
+      (typeof d.type !== 'string' || !/^[A-Za-z]{1,64}$/.test(d.type))
+    )
+      invalid('data.type is a resource type name when given.');
+  });
+  if (
+    !set.rule('data.attributes', () => {
+      if (!obj(a)) invalid('data.attributes is an object.');
+    }) ||
+    !obj(a)
   )
-    invalid('data.type is a resource type name when given.');
-  if (!obj(a)) invalid('data.attributes is an object.');
+    return set.done();
   const allowed = {
     catalog: ['format', 'brandIdFilter'],
     seller_catalog: ['sellers'],
     brand_export: ['brandIdFilter', 'includeFields', 'modifiedAfter', 'retailerIdFilter'],
     seller_export: ['includeFields', 'modifiedAfter', 'sellers'],
   }[kind];
-  const extra = Object.keys(a).filter(k => !allowed.includes(k));
-  if (extra.length) invalid('Unqualified catalog request fields: ' + extra.join(', ') + '.');
-  if (a.format !== undefined && a.format !== 'json-newline') invalid('format is json-newline.');
-  list(a.brandIdFilter, 'brandIdFilter', id);
-  list(a.retailerIdFilter, 'retailerIdFilter', int32);
-  list(a.includeFields, 'includeFields', x => typeof x === 'string' && fields.includes(x) && x !== 'Unknown', 6);
-  if (kind === 'seller_catalog' && (!Array.isArray(a.sellers) || !a.sellers.length))
-    invalid('sellers lists the sellers (retailerId and sellerId) to restrict the catalog to.');
-  list(a.sellers, 'sellers', seller);
-  if (
-    a.modifiedAfter !== undefined &&
-    a.modifiedAfter !== null &&
-    (typeof a.modifiedAfter !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})$/.test(a.modifiedAfter) ||
-      !Number.isFinite(Date.parse(a.modifiedAfter)) ||
-      Date.parse(a.modifiedAfter) > Date.now())
-  )
-    invalid('modifiedAfter is an ISO 8601 date-time in the past.');
+  set.rule('data.attributes', () => {
+    const extra = Object.keys(a).filter(k => !allowed.includes(k));
+    if (extra.length) invalid('Unqualified catalog request fields: ' + extra.join(', ') + '.');
+  });
+  // A value rule judges a field the route takes: a field the route refuses has no value to judge.
+  const takes = (k: string) => allowed.includes(k);
+  if (takes('format'))
+    set.rule('format', () => {
+      if (a.format !== undefined && a.format !== 'json-newline') invalid('format is json-newline.');
+    });
+  if (takes('brandIdFilter')) set.rule('brandIdFilter', () => list(a.brandIdFilter, 'brandIdFilter', id));
+  if (takes('retailerIdFilter'))
+    set.rule('retailerIdFilter', () => list(a.retailerIdFilter, 'retailerIdFilter', int32));
+  if (takes('includeFields'))
+    set.rule('includeFields', () =>
+      list(a.includeFields, 'includeFields', x => typeof x === 'string' && fields.includes(x) && x !== 'Unknown', 6),
+    );
+  // The seller list rule reads the list the required rule judged: it runs only after it held.
+  const listed =
+    kind !== 'seller_catalog' ||
+    set.rule('sellers', () => {
+      if (!Array.isArray(a.sellers) || !a.sellers.length)
+        invalid('sellers lists the sellers (retailerId and sellerId) to restrict the catalog to.');
+    });
+  if (listed && takes('sellers')) set.rule('sellers', () => list(a.sellers, 'sellers', seller));
+  if (takes('modifiedAfter'))
+    set.rule('modifiedAfter', () => {
+      if (
+        a.modifiedAfter !== undefined &&
+        a.modifiedAfter !== null &&
+        (typeof a.modifiedAfter !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})$/.test(a.modifiedAfter) ||
+          !Number.isFinite(Date.parse(a.modifiedAfter)) ||
+          Date.parse(a.modifiedAfter) > Date.now())
+      )
+        invalid('modifiedAfter is an ISO 8601 date-time in the past.');
+    });
+  set.done();
 }
 export function assertCriteoCatalogScopes(c: Connection, kind?: Kind): void {
   const required = [

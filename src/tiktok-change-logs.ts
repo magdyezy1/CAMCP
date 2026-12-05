@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok change log download tasks, per API for Business v1.3 "Create a change log download task" and "Check the status of
@@ -71,68 +72,108 @@ export function assertTiktokChangeLog(p: CompiledRequest): void {
   if (!obj(b)) invalid('Send the request as a JSON object.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
-  if (Object.hasOwn(b, 'order_fields') || Object.hasOwn(b, 'order_type'))
-    invalid('Ordering stays out: the reference does not document the values of order_fields.');
-  const extra = Object.keys(b).filter(
-    k =>
-      ![
-        'advertiser_id',
-        'start_time',
-        'end_time',
-        'timezone',
-        'module',
-        'object_ids',
-        'object_type',
-        'operation_types',
-      ].includes(k),
-  );
-  if (extra.length)
-    invalid(
-      'A change log task takes start_time, end_time, timezone, module, object_type, object_ids and operation_types, not ' +
-        extra.join(', ') +
-        '.',
+  // r25-violations-waves-3b (#66): every independent rule is judged and the task is refused once with all; the window rules read both
+  // times, the ID rules read the IDs (the query, body and advertiser checks above stay first and alone).
+  const set = violationSet('INVALID_TIKTOK_CHANGE_LOG_TASK', [], true);
+  set.rule('order_fields', () => {
+    if (Object.hasOwn(b, 'order_fields') || Object.hasOwn(b, 'order_type'))
+      invalid('Ordering stays out: the reference does not document the values of order_fields.');
+  });
+  set.rule('request', () => {
+    // The ordering keys have their own sentence above.
+    const extra = Object.keys(b).filter(
+      k =>
+        k !== 'order_fields' &&
+        k !== 'order_type' &&
+        ![
+          'advertiser_id',
+          'start_time',
+          'end_time',
+          'timezone',
+          'module',
+          'object_ids',
+          'object_type',
+          'operation_types',
+        ].includes(k),
     );
+    if (extra.length)
+      invalid(
+        'A change log task takes start_time, end_time, timezone, module, object_type, object_ids and operation_types, not ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
   const start = time(b.start_time),
     end = time(b.end_time);
-  if (start === undefined || end === undefined)
-    invalid('start_time and end_time are required as "YYYY-MM-DD HH:MM:SS"; the reference gives no default window.');
-  if (end <= start) invalid('end_time comes after start_time.');
-  if (end - start > maxWindow) invalid('The window is at most 30 days; split longer periods into several tasks.');
   if (
-    b.timezone !== undefined &&
-    (typeof b.timezone !== 'string' || !/^(?:UTC|GMT|[A-Z][A-Za-z_-]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(b.timezone))
-  )
-    invalid('timezone is a time zone name of the TikTok appendix, such as America/Los_Angeles or Etc/GMT+8.');
-  if (b.module !== undefined && !modules.includes(String(b.module)))
-    invalid('module is one of ' + modules.join(', ') + '.');
-  if (b.object_type !== undefined && !objectTypes.includes(String(b.object_type)))
-    invalid('object_type is one of ' + objectTypes.join(', ') + '.');
-  const ops = b.operation_types;
-  if (
-    ops !== undefined &&
-    (!Array.isArray(ops) ||
-      !ops.length ||
-      ops.some(o => !operations.includes(String(o))) ||
-      new Set(ops).size !== ops.length)
-  )
-    invalid('operation_types lists distinct values of ' + operations.join(', ') + '.');
+    set.rule('start_time', () => {
+      if (start === undefined || end === undefined)
+        invalid(
+          'start_time and end_time are required as "YYYY-MM-DD HH:MM:SS"; the reference gives no default window.',
+        );
+    })
+  ) {
+    set.rule('end_time', () => {
+      if (end! <= start!) invalid('end_time comes after start_time.');
+      if (end! - start! > maxWindow) invalid('The window is at most 30 days; split longer periods into several tasks.');
+    });
+  }
+  set.rule('timezone', () => {
+    if (
+      b.timezone !== undefined &&
+      (typeof b.timezone !== 'string' || !/^(?:UTC|GMT|[A-Z][A-Za-z_-]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(b.timezone))
+    )
+      invalid('timezone is a time zone name of the TikTok appendix, such as America/Los_Angeles or Etc/GMT+8.');
+  });
+  set.rule('module', () => {
+    if (b.module !== undefined && !modules.includes(String(b.module)))
+      invalid('module is one of ' + modules.join(', ') + '.');
+  });
+  set.rule('object_type', () => {
+    if (b.object_type !== undefined && !objectTypes.includes(String(b.object_type)))
+      invalid('object_type is one of ' + objectTypes.join(', ') + '.');
+  });
+  set.rule('operation_types', () => {
+    const ops = b.operation_types;
+    if (
+      ops !== undefined &&
+      (!Array.isArray(ops) ||
+        !ops.length ||
+        ops.some(o => !operations.includes(String(o))) ||
+        new Set(ops).size !== ops.length)
+    )
+      invalid('operation_types lists distinct values of ' + operations.join(', ') + '.');
+  });
   const ids = b.object_ids;
-  if (ids === undefined) return;
-  if (b.object_type === undefined) invalid('object_ids needs the object_type they are.');
-  if (
-    !Array.isArray(ids) ||
-    !ids.length ||
-    ids.length > maxIds ||
-    ids.some(i => typeof i !== 'string' || !/^[1-9][0-9]{0,24}$/.test(i)) ||
-    new Set(ids).size !== ids.length
-  )
-    invalid('object_ids lists 1–' + maxIds + ' distinct IDs as strings.');
-  if (b.object_type === 'ADVERTISER' && (ids.length !== 1 || ids[0] !== p.accountId))
-    invalid('For ADVERTISER, object_ids names only the selected advertiser.');
-  if (b.object_type === 'INSTANT_FORM')
-    invalid(
-      'Instant forms cannot be filtered by ID here: AMCP cannot read that they belong to the advertiser. Filter by object_type or operation_types instead.',
-    );
+  if (ids !== undefined) {
+    set.rule('object_ids', () => {
+      if (b.object_type === undefined) invalid('object_ids needs the object_type they are.');
+    });
+    const listed = set.rule('object_ids', () => {
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > maxIds ||
+        ids.some(i => typeof i !== 'string' || !/^[1-9][0-9]{0,24}$/.test(i)) ||
+        new Set(ids).size !== ids.length
+      )
+        invalid('object_ids lists 1–' + maxIds + ' distinct IDs as strings.');
+    });
+    // The advertiser rule reads the list, so it waits for the list rule.
+    if (listed)
+      set.rule('object_ids', () => {
+        const list = ids as unknown[];
+        if (b.object_type === 'ADVERTISER' && (list.length !== 1 || list[0] !== p.accountId))
+          invalid('For ADVERTISER, object_ids names only the selected advertiser.');
+      });
+    set.rule('object_type', () => {
+      if (b.object_type === 'INSTANT_FORM')
+        invalid(
+          'Instant forms cannot be filtered by ID here: AMCP cannot read that they belong to the advertiser. Filter by object_type or operation_types instead.',
+        );
+    });
+  }
+  set.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state?: State): Read =>
   stateReadOf<Read>(p, action, path, query, {tiktokChangeLogState: state});

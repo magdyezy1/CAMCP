@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, familyStateErrors, readOf, type StateFlaggedRefusal} from './family-kit.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {checkHashes} from './verification-core.js';
 import {changedComparableFields} from './review-state-core.js';
 import {googleBusinessReviewVolatile} from './google-review-volatile.js';
@@ -94,29 +95,45 @@ function types(v: unknown, state = false): string[] {
 export function assertBusinessNotification(p: CompiledRequest) {
   if (!businessNotificationKind(p)) return;
   const name = account(p) + '/notificationSetting';
-  if (!object(p.body)) fail('Provide the native notification setting and exact update mask.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the account grant above is the scope and stands first, the
+  // body object is the guard, and the disable rule reads a topic and a type list that held.
+  const set = violationSet('INVALID_BUSINESS_NOTIFICATION', [], true);
+  if (
+    !set.rule('body', () => !object(p.body) && fail('Provide the native notification setting and exact update mask.'))
+  )
+    return set.done();
   const b = p.body as JsonObject;
-  only(b, ['name', 'pubsubTopic', 'notificationTypes']);
-  only(p.query, ['updateMask']);
-  if (Object.keys(p.headers).length || b.name !== name)
-    fail('The required native setting name must match the selected account; headers cannot be overridden.');
+  set.rule('body', () => only(b, ['name', 'pubsubTopic', 'notificationTypes']));
+  set.rule('query', () => only(p.query, ['updateMask']));
+  set.rule('name', () => {
+    if (Object.keys(p.headers).length || b.name !== name)
+      fail('The required native setting name must match the selected account; headers cannot be overridden.');
+  });
   const mask = typeof p.query.updateMask === 'string' ? p.query.updateMask.split(',') : [];
-  if (
-    !mask.length ||
-    new Set(mask).size !== mask.length ||
-    mask.some(k => !['pubsubTopic', 'notificationTypes'].includes(k) || b[k] === undefined) ||
-    Object.keys(b).some(k => k !== 'name' && !mask.includes(k))
-  )
-    fail('updateMask must cover exactly the supplied pubsubTopic and/or notificationTypes fields.');
-  if (Object.hasOwn(b, 'pubsubTopic')) topic(b.pubsubTopic);
-  if (Object.hasOwn(b, 'notificationTypes')) types(b.notificationTypes);
-  if (
-    businessNotificationDisables(p) &&
-    (b.pubsubTopic !== '' || !Array.isArray(b.notificationTypes) || b.notificationTypes.length !== 0)
-  )
-    fail(
-      'To disable, explicitly clear both pubsubTopic and notificationTypes in one review. This avoids ambiguous retained settings.',
-    );
+  set.rule('updateMask', () => {
+    if (
+      !mask.length ||
+      new Set(mask).size !== mask.length ||
+      mask.some(k => !['pubsubTopic', 'notificationTypes'].includes(k) || b[k] === undefined) ||
+      Object.keys(b).some(k => k !== 'name' && !mask.includes(k))
+    )
+      fail('updateMask must cover exactly the supplied pubsubTopic and/or notificationTypes fields.');
+  });
+  const topicHeld = Object.hasOwn(b, 'pubsubTopic') ? set.rule('pubsubTopic', () => void topic(b.pubsubTopic)) : true;
+  const typesHeld = Object.hasOwn(b, 'notificationTypes')
+    ? set.rule('notificationTypes', () => void types(b.notificationTypes))
+    : true;
+  if (topicHeld && typesHeld)
+    set.rule('notificationTypes', () => {
+      if (
+        businessNotificationDisables(p) &&
+        (b.pubsubTopic !== '' || !Array.isArray(b.notificationTypes) || b.notificationTypes.length !== 0)
+      )
+        fail(
+          'To disable, explicitly clear both pubsubTopic and notificationTypes in one review. This avoids ambiguous retained settings.',
+        );
+    });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, host: string): CompiledRequest {
   return readOf(p, {

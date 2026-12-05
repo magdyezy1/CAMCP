@@ -10,6 +10,7 @@ import {
   tiktokPurchaseEvents,
   tiktokRead,
   tiktokRecipePrerequisites,
+  tiktokRecipeRules,
   utc,
 } from './tiktok-launch-recipes.js';
 import {recipeChoices, recipeEnum, recipeTimestampInput} from './recipe-values.js';
@@ -62,8 +63,8 @@ import {assertTiktokSmartPlusSearchKeywords} from './tiktok-smart-plus-adgroups.
  * the key). The lead's decision L3 (2026-11-20): the key is derived from the PLAN's ID and the step's ID, and frozen in the step when
  * create_from_recipe saves the plan, not from the brief, because two identical briefs of two days must not send one key (TikTok could
  * answer the second plan with the first plan's object, which the guard against creating twice does not see once the first create has
- * settled). This does not reopen Q16 (owner, 2026-11-15; R2.5 M2): AMCP adds no key to a create a caller sends; the pack is the caller
- * here, and TikTok demands a key. The compile leaves a placeholder that no request can carry (the contract of each create refuses it);
+ * settled). This does not reopen Q16 (owner, 2026-11-15; R2.5 M2): AMCP adds no key to a classic create a caller sends; the pack is the caller
+ * here, and TikTok demands a key (a single Smart+ write with none gets one from its review, src/tiktok-attached.ts, r25-request-id-fill). The compile leaves a placeholder that no request can carry (the contract of each create refuses it);
  * the plan engine gives it its value through `bindToPlan` where the plan is saved, and the read-only preflight checks a compiled recipe
  * with a probe plan ID.
  *
@@ -303,46 +304,76 @@ export function buildTiktokSmartPlusInstantFormRecipe(
   search = false,
 ): JsonObject {
   const definition = search ? tiktokSmartPlusInstantFormSearchRecipe : tiktokSmartPlusInstantFormRecipe;
-  if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
-    invalid('Use a campaign name without emoji.', 'name');
-  if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
-  if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
-  if (!numeric(b.page_id)) invalid('Use the numeric ID of a published Instant Form of this advertiser.', 'page_id');
-  const identityType = recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string;
-  if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
-    invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  // r25-violations-waves-3b (row 237): every independent input rule answers at once; a rule that reads the identity type waits for it.
+  const {set, take} = tiktokRecipeRules();
+  set.rule('name', () => {
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
+  });
+  set.rule('account_id', () => {
+    if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
+  });
+  set.rule('tiktok_item_id', () => {
+    if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  });
+  set.rule('page_id', () => {
+    if (!numeric(b.page_id)) invalid('Use the numeric ID of a published Instant Form of this advertiser.', 'page_id');
+  });
+  const identityType0 = take(
+    'identity_type',
+    () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string,
+  );
+  set.rule('identity_id', () => {
+    if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+      invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  });
   const bc = b.identity_authorized_bc_id === '' ? undefined : b.identity_authorized_bc_id;
-  if ((identityType === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
-    invalid(
-      'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
-      'identity_authorized_bc_id',
-    );
+  if (identityType0 !== undefined)
+    set.rule('identity_authorized_bc_id', () => {
+      if ((identityType0 === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
+        invalid(
+          'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
+          'identity_authorized_bc_id',
+        );
+    });
   const locations = b.location_ids;
-  if (
-    !Array.isArray(locations) ||
-    locations.length < 1 ||
-    locations.length > 20 ||
-    locations.some(l => !numeric(l, 16)) ||
-    new Set(locations).size !== locations.length
-  )
-    invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
-  if (given(b.call_to_action))
-    invalid(
-      'This workflow takes call_to_action_id, the ID of a dynamic CTA portfolio, in place of call_to_action.',
-      'call_to_action',
-    );
-  if (!numeric(b.call_to_action_id))
-    invalid('Use the numeric ID of a dynamic CTA portfolio of this advertiser.', 'call_to_action_id');
+  set.rule('location_ids', () => {
+    if (
+      !Array.isArray(locations) ||
+      locations.length < 1 ||
+      locations.length > 20 ||
+      locations.some(l => !numeric(l, 16)) ||
+      new Set(locations).size !== locations.length
+    )
+      invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
+  });
+  set.rule('call_to_action', () => {
+    if (given(b.call_to_action))
+      invalid(
+        'This workflow takes call_to_action_id, the ID of a dynamic CTA portfolio, in place of call_to_action.',
+        'call_to_action',
+      );
+  });
+  set.rule('call_to_action_id', () => {
+    if (!numeric(b.call_to_action_id))
+      invalid('Use the numeric ID of a dynamic CTA portfolio of this advertiser.', 'call_to_action_id');
+  });
   // A pack runs from its start under one daily budget (the rule of the other packs). A brief's other keys that the pack does not use (a landing page,
   // a pixel, an event, keywords on the plain pack) are not read, as in every other pack: its form is the destination and it optimizes form submissions.
-  if (given(b.end_time))
-    invalid(
-      'A Smart+ pack runs from its start under one daily budget; end it with a reviewed status change.',
-      'end_time',
-    );
-  const keywords = search ? searchKeywords(b.keywords) : undefined;
-  const budget = tiktokBudget(b.daily_budget, b.currency),
-    start = utc(b.start_time, 'start_time');
+  set.rule('end_time', () => {
+    if (given(b.end_time))
+      invalid(
+        'A Smart+ pack runs from its start under one daily budget; end it with a reviewed status change.',
+        'end_time',
+      );
+  });
+  const keywords = search ? take('keywords', () => searchKeywords(b.keywords)) : undefined;
+  const budget0 = take('daily_budget', () => tiktokBudget(b.daily_budget, b.currency)),
+    start0 = take('start_time', () => utc(b.start_time, 'start_time'));
+  set.done();
+  const identityType = identityType0!,
+    budget = budget0!,
+    start = start0!;
   const step = (
     id: string,
     action: string,
@@ -516,84 +547,139 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
         ? tiktokSmartPlusSearchRecipe
         : tiktokSmartPlusTrafficRecipe;
   const search = kind === 'search';
-  if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
-    invalid('Use a campaign name without emoji.', 'name');
-  if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
-  if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  // r25-violations-waves-3b (row 236): every independent input rule answers at once; a rule that reads the identity type or the goal waits for it.
+  const {set, take} = tiktokRecipeRules();
+  set.rule('name', () => {
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
+  });
+  set.rule('account_id', () => {
+    if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
+  });
+  set.rule('tiktok_item_id', () => {
+    if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  });
   // The identity type, the goal and the purchase event are read by their declared values, and the value used is the listed one (AMCP-08).
-  const identityType = recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string;
-  if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
-    invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  const identityType0 = take(
+    'identity_type',
+    () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string,
+  );
+  set.rule('identity_id', () => {
+    if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+      invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  });
   const bc = b.identity_authorized_bc_id === '' ? undefined : b.identity_authorized_bc_id;
-  if ((identityType === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
-    invalid(
-      'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
-      'identity_authorized_bc_id',
-    );
+  if (identityType0 !== undefined)
+    set.rule('identity_authorized_bc_id', () => {
+      if ((identityType0 === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
+        invalid(
+          'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
+          'identity_authorized_bc_id',
+        );
+    });
   const locations = b.location_ids;
-  if (
-    !Array.isArray(locations) ||
-    locations.length < 1 ||
-    locations.length > 20 ||
-    locations.some(l => !numeric(l, 16)) ||
-    new Set(locations).size !== locations.length
-  )
-    invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
+  set.rule('location_ids', () => {
+    if (
+      !Array.isArray(locations) ||
+      locations.length < 1 ||
+      locations.length > 20 ||
+      locations.some(l => !numeric(l, 16)) ||
+      new Set(locations).size !== locations.length
+    )
+      invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
+  });
   // A Smart+ Spark Ad takes a dynamic CTA portfolio, never one of the classic call-to-action names.
-  if (given(b.call_to_action))
-    invalid(
-      'This workflow takes call_to_action_id, the ID of a dynamic CTA portfolio, in place of call_to_action.',
-      'call_to_action',
-    );
-  if (!numeric(b.call_to_action_id))
-    invalid('Use the numeric ID of a dynamic CTA portfolio of this advertiser.', 'call_to_action_id');
+  set.rule('call_to_action', () => {
+    if (given(b.call_to_action))
+      invalid(
+        'This workflow takes call_to_action_id, the ID of a dynamic CTA portfolio, in place of call_to_action.',
+        'call_to_action',
+      );
+  });
+  set.rule('call_to_action_id', () => {
+    if (!numeric(b.call_to_action_id))
+      invalid('Use the numeric ID of a dynamic CTA portfolio of this advertiser.', 'call_to_action_id');
+  });
   // A pack takes no end time (S2-1, the lead's review of eb0c133f). With one the ad group would be SCHEDULE_START_END under the campaign's daily
   // budget, which TikTok's update page allows only under a total budget (the create page's text is unread: LV-19), so TikTok would refuse the ad
   // group after the paused campaign exists, and AMCP cannot delete a Smart+ campaign yet. The pack fails closed, before anything is compiled;
   // lift this only if the create page allows the combination. A blank value is no input, as everywhere in a brief.
-  if (given(b.end_time))
-    invalid(
-      'A Smart+ pack runs from its start under one daily budget; end it with a reviewed status change.',
-      'end_time',
-    );
-  let url: URL;
-  try {
-    url = new URL(b.destination_url);
-  } catch {
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
-  }
-  if (url.protocol !== 'https:' || url.username || url.password || url.href.length > 2048)
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+  set.rule('end_time', () => {
+    if (given(b.end_time))
+      invalid(
+        'A Smart+ pack runs from its start under one daily budget; end it with a reviewed status change.',
+        'end_time',
+      );
+  });
+  const url0 = take('destination_url', () => {
+    let parsed: URL;
+    try {
+      parsed = new URL(b.destination_url);
+    } catch {
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.href.length > 2048)
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+    return parsed;
+  });
   // The goal of a Search brief is its own choice, CLICK or CONVERT (the page names no other); the keywords are checked first, so that a brief that
   // breaks both hears of the list (R2.5 M4, package r25-m4-search2).
-  const keywords = search ? searchKeywords(b.keywords) : undefined,
-    goalName = search ? (given(b.optimization_goal) ? goalChoice(b, definition) : 'CLICK') : undefined;
+  const keywords = search ? take('keywords', () => searchKeywords(b.keywords)) : undefined,
+    goalName = search
+      ? given(b.optimization_goal)
+        ? take('optimization_goal', () => goalChoice(b, definition))
+        : 'CLICK'
+      : undefined;
+  // A Search goal that was refused is no goal: the pixel rules below read it, so they wait for it.
+  const goalHeld = !search || goalName !== undefined;
   // Whether the ad group optimizes a pixel event: the purchases pack always, and a Search brief that names CONVERT.
   const pixel = kind === 'conversions' || (search && goalName === 'CONVERT');
   let optimizationEvent: string | undefined, trafficGoal: string | undefined;
   if (pixel) {
-    if (!numeric(b.pixel_id)) invalid('Use the numeric ID of a pixel of this advertiser.', 'pixel_id');
-    optimizationEvent = recipeEnum(
-      b,
+    set.rule('pixel_id', () => {
+      if (!numeric(b.pixel_id)) invalid('Use the numeric ID of a pixel of this advertiser.', 'pixel_id');
+    });
+    optimizationEvent = take(
       'optimization_event',
-      (definition.inputs as Readonly<Record<string, RecipeInputSpec>>).optimization_event!,
-    ) as string;
-    if (!search && given(b.optimization_goal))
-      invalid('The purchases workflow optimizes a purchase event; it takes no optimization_goal.', 'optimization_goal');
+      () =>
+        recipeEnum(
+          b,
+          'optimization_event',
+          (definition.inputs as Readonly<Record<string, RecipeInputSpec>>).optimization_event!,
+        ) as string,
+    );
+    if (!search)
+      set.rule('optimization_goal', () => {
+        if (given(b.optimization_goal))
+          invalid(
+            'The purchases workflow optimizes a purchase event; it takes no optimization_goal.',
+            'optimization_goal',
+          );
+      });
   } else if (search) {
-    for (const key of ['pixel_id', 'optimization_event'])
-      if (given(b[key])) invalid('A click goal takes no pixel; choose CONVERT to optimize a purchase event.', key);
+    if (goalHeld)
+      for (const key of ['pixel_id', 'optimization_event'])
+        set.rule(key, () => {
+          if (given(b[key])) invalid('A click goal takes no pixel; choose CONVERT to optimize a purchase event.', key);
+        });
   } else {
     for (const key of ['pixel_id', 'optimization_event'])
-      if (given(b[key]))
-        invalid(
-          'The traffic workflow optimizes clicks or landing page views; choose the purchases workflow to optimize a pixel event.',
-          key,
-        );
-    if (given(b.optimization_goal)) trafficGoal = goalChoice(b, definition);
+      set.rule(key, () => {
+        if (given(b[key]))
+          invalid(
+            'The traffic workflow optimizes clicks or landing page views; choose the purchases workflow to optimize a pixel event.',
+            key,
+          );
+      });
+    if (given(b.optimization_goal)) trafficGoal = take('optimization_goal', () => goalChoice(b, definition));
   }
-  const budget = tiktokBudget(b.daily_budget, b.currency),
-    start = utc(b.start_time, 'start_time');
+  const budget0 = take('daily_budget', () => tiktokBudget(b.daily_budget, b.currency)),
+    start0 = take('start_time', () => utc(b.start_time, 'start_time'));
+  set.done();
+  const identityType = identityType0!,
+    url = url0!,
+    budget = budget0!,
+    start = start0!;
   const goal = pixel ? 'CONVERT' : search ? goalName : (trafficGoal ?? 'CLICK');
   const step = (
     id: string,

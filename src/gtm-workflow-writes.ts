@@ -6,6 +6,7 @@ import {validateDiscoveryBody} from './discovery-body.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {pinnedJson} from './pinned-json.js';
+import {violationSet} from './violation-set.js';
 
 const prefix = '/tagmanager/v2/',
   account = 'accounts/[A-Za-z0-9_-]+',
@@ -127,84 +128,128 @@ export function assertGtmWorkflow(p: CompiledRequest): void {
     resource = target(p);
   if (resource.split('/')[1] !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'Selected account and Tag Manager path must agree.');
-  if (Object.keys(p.query).some(k => !c.queries.includes(k)))
-    invalid("Only this workflow's documented query fields are accepted.");
-  if (p.query.fingerprint !== undefined && (typeof p.query.fingerprint !== 'string' || !p.query.fingerprint))
-    invalid('fingerprint must be a nonempty native value.');
-  if (a === 'UPDATE_ACCOUNT') {
-    if (!obj(p.body)) invalid('Provide the native Account body.');
-    keys(b, ['name', 'shareData', 'accountId', 'path']);
-    bound(b, resource);
-    if (typeof b.name !== 'string' || !b.name.trim() || typeof b.shareData !== 'boolean')
-      invalid('Provide explicit account name and shareData; do not implicitly change data sharing.');
-    validateDiscoveryBody('Account', document().schemas, b);
-    return;
+  const updateAccount = a === 'UPDATE_ACCOUNT',
+    permission = a === 'CREATE_USER_PERMISSION' || a === 'UPDATE_USER_PERMISSION';
+  // The resource bindings of the body are the account scope too: they run before every collected rule and are never collected
+  // (r25-violations-waves-3c).
+  if ((updateAccount || permission) && obj(p.body)) bound(b, resource);
+  // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
+  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY'], true);
+  const queried = set.rule('query', () => {
+    if (Object.keys(p.query).some(k => !c.queries.includes(k)))
+      invalid("Only this workflow's documented query fields are accepted.");
+  });
+  // The fingerprint is judged only on a route that takes one.
+  if (c.queries.includes('fingerprint'))
+    set.rule('fingerprint', () => {
+      if (p.query.fingerprint !== undefined && (typeof p.query.fingerprint !== 'string' || !p.query.fingerprint))
+        invalid('fingerprint must be a nonempty native value.');
+    });
+  if (updateAccount) {
+    // The body shape is a guard: the fields are read only from a body that held.
+    if (
+      !set.rule('body', () => {
+        if (!obj(p.body)) invalid('Provide the native Account body.');
+      })
+    )
+      return set.done();
+    set.rule('body', () => keys(b, ['name', 'shareData', 'accountId', 'path']));
+    const named = set.rule('name', () => {
+      if (typeof b.name !== 'string' || !b.name.trim() || typeof b.shareData !== 'boolean')
+        invalid('Provide explicit account name and shareData; do not implicitly change data sharing.');
+    });
+    // The pinned model judges the fields the rule above has accepted.
+    if (named) set.rule('body', () => validateDiscoveryBody('Account', document().schemas, b));
+    return set.done();
   }
-  if (a === 'CREATE_USER_PERMISSION' || a === 'UPDATE_USER_PERMISSION') {
-    if (!obj(p.body)) invalid('Provide the complete UserPermission body.');
-    keys(b, ['emailAddress', 'accountAccess', 'containerAccess', 'accountId', 'path']);
-    bound(b, resource);
-    validateDiscoveryBody('UserPermission', document().schemas, b);
+  if (permission) {
     if (
-      typeof b.emailAddress !== 'string' ||
-      !/^\S+@[^\s@]+\.[^\s@]+$/.test(b.emailAddress) ||
-      b.emailAddress.length > 254 ||
-      !obj(b.accountAccess) ||
-      !['noAccess', 'user', 'admin'].includes(b.accountAccess.permission) ||
-      !Array.isArray(b.containerAccess) ||
-      b.containerAccess.length > 100
+      !set.rule('body', () => {
+        if (!obj(p.body)) invalid('Provide the complete UserPermission body.');
+      })
     )
-      invalid('Provide an explicit emailAddress, accountAccess and complete containerAccess array.');
-    if (
-      b.containerAccess.some(
-        (v: JsonObject) =>
-          !simple(v.containerId) || !['noAccess', 'read', 'edit', 'approve', 'publish'].includes(v.permission),
-      ) ||
-      new Set(b.containerAccess.map((v: JsonObject) => v.containerId)).size !== b.containerAccess.length
-    )
-      invalid('Container grants must be distinct IDs with explicit permissions.');
-    return;
+      return set.done();
+    set.rule('body', () => keys(b, ['emailAddress', 'accountAccess', 'containerAccess', 'accountId', 'path']));
+    const modeled = set.rule('body', () => validateDiscoveryBody('UserPermission', document().schemas, b));
+    // The explicit-fields rule reads what the model judged, and the grants rule reads the array it accepted.
+    const explicit =
+      modeled &&
+      set.rule('emailAddress', () => {
+        if (
+          typeof b.emailAddress !== 'string' ||
+          !/^\S+@[^\s@]+\.[^\s@]+$/.test(b.emailAddress) ||
+          b.emailAddress.length > 254 ||
+          !obj(b.accountAccess) ||
+          !['noAccess', 'user', 'admin'].includes(b.accountAccess.permission) ||
+          !Array.isArray(b.containerAccess) ||
+          b.containerAccess.length > 100
+        )
+          invalid('Provide an explicit emailAddress, accountAccess and complete containerAccess array.');
+      });
+    if (explicit)
+      set.rule('containerAccess', () => {
+        if (
+          b.containerAccess.some(
+            (v: unknown) =>
+              !obj(v) ||
+              !simple(v.containerId) ||
+              !['noAccess', 'read', 'edit', 'approve', 'publish'].includes(v.permission),
+          ) ||
+          new Set(b.containerAccess.map((v: JsonObject) => v?.containerId)).size !== b.containerAccess.length
+        )
+          invalid('Container grants must be distinct IDs with explicit permissions.');
+      });
+    return set.done();
   }
-  if (!empty(p.body))
-    invalid(
-      'This workflow accepts an empty native body only. Configuration edits need their separate reviewed operation.',
-    );
-  if (a.includes('BUILT_IN_VARIABLE')) {
-    const types = a === 'REVERT_BUILT_IN_VARIABLE' ? [p.query.type] : p.query.type,
-      allowed = document().schemas.BuiltInVariable.properties.type.enum;
-    if (
-      !Array.isArray(types) ||
-      !types.length ||
-      types.length > 150 ||
-      types.some(t => typeof t !== 'string' || t === 'builtInVariableTypeUnspecified' || !allowed.includes(t)) ||
-      new Set(types).size !== types.length
-    )
-      invalid('Specify distinct documented built-in variable types; revert accepts one type.');
-  }
-  if (a === 'MOVE_ENTITIES_TO_FOLDER') {
-    const lists = Object.values(p.query);
-    if (
-      !lists.length ||
-      lists.some(v => !Array.isArray(v) || !v.length || v.some(x => !simple(x)) || new Set(v).size !== v.length) ||
-      lists.reduce((n, v) => n + v.length, 0) > 100
-    )
-      invalid('Choose 1–100 distinct tagId, triggerId or variableId entries in this workspace.');
-  }
-  if (a === 'IMPORT_TEMPLATE_FROM_GALLERY') {
-    if (
-      !simple(p.query.galleryOwner) ||
-      typeof p.query.galleryRepository !== 'string' ||
-      !p.query.galleryRepository ||
-      !/^[A-Za-z0-9_.-]+$/.test(p.query.galleryRepository) ||
-      !/^\w{40}$/.test(p.query.gallerySha ?? '') ||
-      !/^[a-fA-F0-9]+$/.test(p.query.gallerySha)
-    )
+  set.rule('body', () => {
+    if (!empty(p.body))
       invalid(
-        'Gallery imports require an owner, repository and exact 40-character commit SHA. Latest is not a frozen version.',
+        'This workflow accepts an empty native body only. Configuration edits need their separate reviewed operation.',
       );
-    if (p.query.acknowledgePermissions !== true)
-      invalid("Review the pinned template's permissions and explicitly supply acknowledgePermissions=true.");
+  });
+  if (a.includes('BUILT_IN_VARIABLE'))
+    set.rule('type', () => {
+      const types = a === 'REVERT_BUILT_IN_VARIABLE' ? [p.query.type] : p.query.type,
+        allowed = document().schemas.BuiltInVariable.properties.type.enum;
+      if (
+        !Array.isArray(types) ||
+        !types.length ||
+        types.length > 150 ||
+        types.some(t => typeof t !== 'string' || t === 'builtInVariableTypeUnspecified' || !allowed.includes(t)) ||
+        new Set(types).size !== types.length
+      )
+        invalid('Specify distinct documented built-in variable types; revert accepts one type.');
+    });
+  if (a === 'MOVE_ENTITIES_TO_FOLDER' && queried)
+    set.rule('query', () => {
+      const lists = Object.values(p.query);
+      if (
+        !lists.length ||
+        lists.some(v => !Array.isArray(v) || !v.length || v.some(x => !simple(x)) || new Set(v).size !== v.length) ||
+        lists.reduce((n, v) => n + v.length, 0) > 100
+      )
+        invalid('Choose 1–100 distinct tagId, triggerId or variableId entries in this workspace.');
+    });
+  if (a === 'IMPORT_TEMPLATE_FROM_GALLERY') {
+    set.rule('gallerySha', () => {
+      if (
+        !simple(p.query.galleryOwner) ||
+        typeof p.query.galleryRepository !== 'string' ||
+        !p.query.galleryRepository ||
+        !/^[A-Za-z0-9_.-]+$/.test(p.query.galleryRepository) ||
+        !/^\w{40}$/.test(p.query.gallerySha ?? '') ||
+        !/^[a-fA-F0-9]+$/.test(p.query.gallerySha)
+      )
+        invalid(
+          'Gallery imports require an owner, repository and exact 40-character commit SHA. Latest is not a frozen version.',
+        );
+    });
+    set.rule('acknowledgePermissions', () => {
+      if (p.query.acknowledgePermissions !== true)
+        invalid("Review the pinned template's permissions and explicitly supply acknowledgePermissions=true.");
+    });
   }
+  set.done();
 }
 function read(
   p: CompiledRequest,

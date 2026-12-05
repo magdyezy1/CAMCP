@@ -5,6 +5,7 @@ import {ReportCollectionBudget} from './report-collection-budget.js';
 import {storedLogin} from './connection-authority.js';
 import {normalizeAccount} from './account-id.js';
 import {pinnedJson} from './pinned-json.js';
+import {violationSet} from './violation-set.js';
 import {googleAdsContract, googleAdsVersion} from './google-version.js';
 
 /**
@@ -45,41 +46,64 @@ function day(value: unknown): number | null {
 }
 
 export async function googleChangeHistory(store: Store, call: ToolCall, actor: Actor, input: JsonObject) {
-  if (input.gateway !== gateway)
-    bad('Change history reads a selected Google Ads customer (gateway google_ads_native_action).');
-  const account = normalizeAccount(gateway, input.account_id);
-  if (typeof input.account_id !== 'string' || !/^\d{1,32}$/.test(account))
-    bad('Choose the exact numeric Google Ads customer ID.');
+  // r25-violations-waves-3a: every broken input at once, in the old order; the connection (the account scope) is resolved after the
+  // inputs, as before. A code the set does not collect (the input guard) stands after what was recorded.
+  const set = violationSet('INVALID_ARGUMENT', [], true);
+  const step = (field: string, check: () => void): boolean => {
+    try {
+      return set.rule(field, check);
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+  };
+  step('gateway', () => {
+    if (input.gateway !== gateway)
+      bad('Change history reads a selected Google Ads customer (gateway google_ads_native_action).');
+  });
+  let account = '';
+  step('account_id', () => {
+    account = normalizeAccount(gateway, input.account_id);
+    if (typeof input.account_id !== 'string' || !/^\d{1,32}$/.test(account))
+      bad('Choose the exact numeric Google Ads customer ID.');
+  });
   const config = input.requirements ?? {};
-  validate(config, ['date_from', 'date_to', 'limit', 'resource_types']);
+  step('requirements', () => validate(config, ['date_from', 'date_to', 'limit', 'resource_types']));
   const from = day(config.date_from),
     to = day(config.date_to),
     limit = config.limit ?? 1000,
     today = day(new Date().toISOString().slice(0, 10))!;
   // The last 30 days are today and the 29 days before it (UTC). A start day 30 days back begins more than 30 days ago,
   // which Google refuses (START_DATE_TOO_OLD). Account time zones run up to a day ahead of UTC, hence tomorrow's end.
-  if (
-    from === null ||
-    to === null ||
-    to < from ||
-    to - from > 29 * dayMs ||
-    from < today - 29 * dayMs ||
-    to > today + dayMs
-  )
-    bad(
-      'Choose explicit dates covering at most 30 days within the last 30 days. Google Ads keeps change history for 30 days.',
-    );
-  if (!Number.isInteger(limit) || limit < 1 || limit > 10000) bad('Choose a limit of 1–10,000 change events.');
+  step('requirements.date_from', () => {
+    if (
+      from === null ||
+      to === null ||
+      to < from ||
+      to - from > 29 * dayMs ||
+      from < today - 29 * dayMs ||
+      to > today + dayMs
+    )
+      bad(
+        'Choose explicit dates covering at most 30 days within the last 30 days. Google Ads keeps change history for 30 days.',
+      );
+  });
+  step('requirements.limit', () => {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10000) bad('Choose a limit of 1–10,000 change events.');
+  });
   const types = config.resource_types;
-  if (
-    types !== undefined &&
-    (!Array.isArray(types) ||
-      !types.length ||
-      types.length > 20 ||
-      new Set(types).size !== types.length ||
-      types.some(t => typeof t !== 'string' || !nativeEnum('changeResourceType').includes(t)))
-  )
-    bad('Use 1–20 distinct native Google Ads change resource types, such as CAMPAIGN or AD_GROUP_AD.');
+  step('requirements.resource_types', () => {
+    if (
+      types !== undefined &&
+      (!Array.isArray(types) ||
+        !types.length ||
+        types.length > 20 ||
+        new Set(types).size !== types.length ||
+        types.some(t => typeof t !== 'string' || !nativeEnum('changeResourceType').includes(t)))
+    )
+      bad('Use 1–20 distinct native Google Ads change resource types, such as CAMPAIGN or AD_GROUP_AD.');
+  });
+  set.done();
   const connection = store.resolveConnection(actor, gateway, account, input.connection_id),
     login = fingerprint(storedLogin(store, connection));
   const current = () => {

@@ -5,6 +5,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Budget overrides of Criteo Retail Media campaigns and line items, API 2026-07 (unchanged from 2026-01; pinned OpenAPI
@@ -145,32 +146,53 @@ const attributesOf = (p: CompiledRequest): JsonObject => (p.body as JsonObject).
 export function assertCriteoOverride(p: CompiledRequest): void {
   const kind = criteoOverrideKind(p);
   if (!kind) return;
-  if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Use one numeric Criteo account without query or header overrides.');
+  const set = violationSet('INVALID_CRITEO_BUDGET_OVERRIDE', [], true);
+  set.rule('request', () => {
+    if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Use one numeric Criteo account without query or header overrides.');
+  });
   const b = p.body;
+  // The body shape is a guard: the type and the lists are read only from a body that held.
   if (
+    !set.rule('body', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => k !== 'data') ||
+        !object(b.data) ||
+        Object.keys(b.data).some(k => !['type', 'attributes'].includes(k)) ||
+        !object(b.data.attributes)
+      )
+        invalid('Provide the native body {data: {type, attributes}}.');
+    }) ||
     !object(b) ||
-    Object.keys(b).some(k => k !== 'data') ||
     !object(b.data) ||
-    Object.keys(b.data).some(k => !['type', 'attributes'].includes(k)) ||
     !object(b.data.attributes)
   )
-    invalid('Provide the native body {data: {type, attributes}}.');
-  if (b.data.type !== undefined && typeof b.data.type !== 'string') invalid('data.type is a string when given.');
+    return set.done();
+  const data = b.data;
+  set.rule('data.type', () => {
+    if (data.type !== undefined && typeof data.type !== 'string') invalid('data.type is a string when given.');
+  });
   const a = b.data.attributes,
     l = lists[kind];
-  const extra = Object.keys(a).filter(k => ![l.daily, l.monthly].includes(k));
-  if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-  if (!Array.isArray(a[l.daily]) || !Array.isArray(a[l.monthly]))
-    invalid(
-      'Send both ' +
-        l.daily +
-        ' and ' +
-        l.monthly +
-        ' (an empty list removes every override of that kind): the PUT replaces them all.',
-    );
-  ranges(a[l.daily], true, l.daily, true);
-  ranges(a[l.monthly], false, l.monthly, true);
+  set.rule('data.attributes', () => {
+    const extra = Object.keys(a).filter(k => ![l.daily, l.monthly].includes(k));
+    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+  });
+  set.rule('data.attributes', () => {
+    if (!Array.isArray(a[l.daily]) || !Array.isArray(a[l.monthly]))
+      invalid(
+        'Send both ' +
+          l.daily +
+          ' and ' +
+          l.monthly +
+          ' (an empty list removes every override of that kind): the PUT replaces them all.',
+      );
+  });
+  // Each list is judged on its own, once it is a list.
+  if (Array.isArray(a[l.daily])) set.rule(l.daily, () => ranges(a[l.daily], true, l.daily, true));
+  if (Array.isArray(a[l.monthly])) set.rule(l.monthly, () => ranges(a[l.monthly], false, l.monthly, true));
+  set.done();
 }
 export function assertCriteoOverrideScopes(c: Connection, write = false): void {
   const required = [

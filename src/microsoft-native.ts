@@ -291,6 +291,7 @@ export const microsoftTool: ToolDefinition = {
     guidance_uri: 'amcp://guides/microsoft-ads',
   },
 };
+import {violationSet} from './violation-set.js';
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail: OneCodeRefusal = familyCodeError('INVALID_MICROSOFT_REQUEST');
 function id(v: unknown, key: string) {
@@ -306,28 +307,37 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
   guardInput(input);
   const c = microsoftContracts.get(input.action);
   if (!c) throw new MirrorError('UNKNOWN_ACTION', 'Unknown Microsoft action. Use LIST_ACTIONS.');
+  // The account selection is the access boundary: it stays first and alone (r25-violations-waves-3b).
   id(input.account_id, 'account_id');
-  if (
-    input.download_report !== undefined &&
-    (typeof input.download_report !== 'boolean' || c.name !== 'PollGenerateReport')
-  )
-    fail('download_report is supported only on PollGenerateReport.');
-  if (
-    input.download_report === true &&
-    (!Number.isInteger(input.offset ?? 0) ||
-      (input.offset ?? 0) < 0 ||
-      !Number.isInteger(input.limit ?? 100) ||
-      (input.limit ?? 100) < 1 ||
-      (input.limit ?? 100) > 100)
-  )
-    fail('Report pages require a nonnegative offset and limit 1–100.');
+  // `extensionTypes` throws the association code inside the type rules, so the set collects it too (S1-1).
+  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['INVALID_MICROSOFT_ASSOCIATION'], true);
+  set.rule('download_report', () => {
+    if (
+      input.download_report !== undefined &&
+      (typeof input.download_report !== 'boolean' || c.name !== 'PollGenerateReport')
+    )
+      fail('download_report is supported only on PollGenerateReport.');
+  });
+  set.rule('offset', () => {
+    if (
+      input.download_report === true &&
+      (!Number.isInteger(input.offset ?? 0) ||
+        (input.offset ?? 0) < 0 ||
+        !Number.isInteger(input.limit ?? 100) ||
+        (input.limit ?? 100) < 1 ||
+        (input.limit ?? 100) > 100)
+    )
+      fail('Report pages require a nonnegative offset and limit 1–100.');
+  });
   const body = structuredClone(input.payload ?? {});
-  if (!object(body)) fail('payload must be a native JSON object.');
+  // The payload shape guards every rule below, which read its keys.
+  if (!object(body)) {
+    set.rule('payload', () => fail('payload must be a native JSON object.'));
+    return set.done() as never;
+  }
   if (c.fields.includes('AccountId')) body.AccountId ??= input.account_id;
-  for (const k of Object.keys(body))
-    if (!c.fields.includes(k)) fail('Unsupported top-level payload field: ' + k, {allowed: c.fields});
-  for (const k of c.required) if (body[k] === undefined || body[k] === null) fail('Missing ' + k);
-  if (body.AccountId !== undefined) {
+  // Only a contract that lists AccountId reaches the scope check; elsewhere the unsupported-field rule refuses the key (S1-2).
+  if (c.fields.includes('AccountId') && body.AccountId !== undefined) {
     // R25 M0 (owner 2026-11-15, error 11 of the live checks): the number of account_id's digits is the same account. It is
     // sent as the decimal string AMCP's contract documents for every ID (docs/MICROSOFT-ADS.md). Another ID, or no ID, is
     // refused as a fault of the request, with both roles named: it is not a grant (the account is the one selected).
@@ -340,67 +350,114 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
       );
     body.AccountId = input.account_id;
   }
-  for (const [k, v] of Object.entries(body)) {
-    if (['AccountId', 'CampaignId', 'AdGroupId'].includes(k)) id(v, k);
-    if (/Ids$/.test(k) && k !== 'ReportRequestId' && v !== null) ids(v, k);
-  }
-  if (input.campaign_id !== undefined) id(input.campaign_id, 'campaign_id');
-  if (input.ad_extension_types !== undefined) {
+  for (const k of Object.keys(body))
+    set.rule(k, () => {
+      if (!c.fields.includes(k)) fail('Unsupported top-level payload field: ' + k, {allowed: c.fields});
+    });
+  // An ID rule reads a field that its own "Missing" rule did not refuse.
+  const missing = new Set<string>();
+  for (const k of c.required)
     if (
-      !Array.isArray(input.ad_extension_types) ||
-      !input.ad_extension_types.length ||
-      input.ad_extension_types.some((x: unknown) => typeof x !== 'string')
+      !set.rule(k, () => {
+        if (body[k] === undefined || body[k] === null) fail('Missing ' + k);
+      })
     )
-      fail('ad_extension_types must be discovered native type names.');
-    extensionTypes(input.ad_extension_types.join(' '));
-    if (!['SetAdExtensionsAssociations', 'DeleteAdExtensionsAssociations'].includes(c.name))
-      fail('ad_extension_types is review context for association writes only.');
+      missing.add(k);
+  for (const [k, v] of Object.entries(body))
+    if (c.fields.includes(k) && !missing.has(k))
+      set.rule(k, () => {
+        if (['AccountId', 'CampaignId', 'AdGroupId'].includes(k)) id(v, k);
+        if (/Ids$/.test(k) && k !== 'ReportRequestId' && v !== null) ids(v, k);
+      });
+  if (input.campaign_id !== undefined) set.rule('campaign_id', () => id(input.campaign_id, 'campaign_id'));
+  if (input.ad_extension_types !== undefined) {
+    // The type names are read only from a list of strings.
+    if (
+      set.rule('ad_extension_types', () => {
+        if (
+          !Array.isArray(input.ad_extension_types) ||
+          !input.ad_extension_types.length ||
+          input.ad_extension_types.some((x: unknown) => typeof x !== 'string')
+        )
+          fail('ad_extension_types must be discovered native type names.');
+      })
+    )
+      set.rule('ad_extension_types', () => void extensionTypes(input.ad_extension_types.join(' ')));
+    set.rule('ad_extension_types', () => {
+      if (!['SetAdExtensionsAssociations', 'DeleteAdExtensionsAssociations'].includes(c.name))
+        fail('ad_extension_types is review context for association writes only.');
+    });
   }
-  if (body.AdExtensionType !== undefined) extensionTypes(body.AdExtensionType);
-  if (body.AssociationType !== undefined && !['Account', 'Campaign', 'AdGroup'].includes(body.AssociationType))
-    fail('Use one native AssociationType.');
-  if (body.CampaignId && input.campaign_id && body.CampaignId !== input.campaign_id)
-    fail('campaign_id conflicts with payload.CampaignId.');
-  if (
-    body.AdTypes !== undefined &&
-    (!Array.isArray(body.AdTypes) ||
-      !body.AdTypes.length ||
-      body.AdTypes.some((x: unknown) => typeof x !== 'string' || !x))
-  )
-    fail('AdTypes must contain native ad type strings.');
+  // A key's value rules judge only a key the contract lists and its own "Missing" rule did not refuse (S1-1, S2-1).
+  const judged = (k: string) => c.fields.includes(k) && !missing.has(k) && body[k] !== undefined;
+  if (judged('AdExtensionType')) set.rule('AdExtensionType', () => void extensionTypes(body.AdExtensionType));
+  if (judged('AssociationType'))
+    set.rule('AssociationType', () => {
+      if (!['Account', 'Campaign', 'AdGroup'].includes(body.AssociationType)) fail('Use one native AssociationType.');
+    });
+  if (c.fields.includes('CampaignId'))
+    set.rule('campaign_id', () => {
+      if (body.CampaignId && input.campaign_id && body.CampaignId !== input.campaign_id)
+        fail('campaign_id conflicts with payload.CampaignId.');
+    });
+  if (judged('AdTypes'))
+    set.rule('AdTypes', () => {
+      if (
+        !Array.isArray(body.AdTypes) ||
+        !body.AdTypes.length ||
+        body.AdTypes.some((x: unknown) => typeof x !== 'string' || !x)
+      )
+        fail('AdTypes must contain native ad type strings.');
+    });
   if (c.name === 'SubmitGenerateReport') {
     const r = body.ReportRequest;
-    if (
-      !object(r) ||
-      !['Account', 'Campaign', 'AdGroup', 'Ad', 'Keyword', 'SearchQuery'].some(
-        t => r.Type === t + 'PerformanceReportRequest',
+    // The scope, columns, aggregation and format rules read the report request, so they wait for an object.
+    set.rule('ReportRequest.Type', () => {
+      if (
+        !object(r) ||
+        !['Account', 'Campaign', 'AdGroup', 'Ad', 'Keyword', 'SearchQuery'].some(
+          t => r.Type === t + 'PerformanceReportRequest',
+        )
       )
-    )
-      fail('Choose an account, campaign, ad group, ad, keyword or search query performance report.');
-    if (!object(r.Scope) || stable(r.Scope) !== stable({AccountIds: [input.account_id]}))
-      fail('Report Scope must be exactly {AccountIds:[account_id]}; cross-account reports are not allowed.');
-    if (
-      !Array.isArray(r.Columns) ||
-      !r.Columns.length ||
-      r.Columns.length > 100 ||
-      new Set(r.Columns).size !== r.Columns.length ||
-      r.Columns.some((x: unknown) => typeof x !== 'string' || !x) ||
-      !object(r.Time) ||
-      (!r.Time.PredefinedTime && (!r.Time.CustomDateRangeStart || !r.Time.CustomDateRangeEnd))
-    )
-      fail('Reports require Columns and an explicit Time range.');
-    if (
-      !['Summary', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'Hourly', 'HourOfDay', 'DayOfWeek'].includes(r.Aggregation)
-    )
-      fail('Select a native report Aggregation.');
-    if (r.Format !== undefined && !['Csv', 'Tsv', 'Xml'].includes(r.Format))
-      fail('Report Format must be Csv, Tsv or Xml.');
+        fail('Choose an account, campaign, ad group, ad, keyword or search query performance report.');
+    });
+    if (object(r)) {
+      set.rule('ReportRequest.Scope', () => {
+        if (!object(r.Scope) || stable(r.Scope) !== stable({AccountIds: [input.account_id]}))
+          fail('Report Scope must be exactly {AccountIds:[account_id]}; cross-account reports are not allowed.');
+      });
+      set.rule('ReportRequest.Columns', () => {
+        if (
+          !Array.isArray(r.Columns) ||
+          !r.Columns.length ||
+          r.Columns.length > 100 ||
+          new Set(r.Columns).size !== r.Columns.length ||
+          r.Columns.some((x: unknown) => typeof x !== 'string' || !x) ||
+          !object(r.Time) ||
+          (!r.Time.PredefinedTime && (!r.Time.CustomDateRangeStart || !r.Time.CustomDateRangeEnd))
+        )
+          fail('Reports require Columns and an explicit Time range.');
+      });
+      set.rule('ReportRequest.Aggregation', () => {
+        if (
+          !['Summary', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'Hourly', 'HourOfDay', 'DayOfWeek'].includes(
+            r.Aggregation,
+          )
+        )
+          fail('Select a native report Aggregation.');
+      });
+      if (r.Format !== undefined)
+        set.rule('ReportRequest.Format', () => {
+          if (!['Csv', 'Tsv', 'Xml'].includes(r.Format)) fail('Report Format must be Csv, Tsv or Xml.');
+        });
+    }
   }
-  if (
-    c.name === 'PollGenerateReport' &&
-    (typeof body.ReportRequestId !== 'string' || !body.ReportRequestId || body.ReportRequestId.length > 40)
-  )
-    fail('ReportRequestId must be the provider-issued ID.');
+  if (c.name === 'PollGenerateReport')
+    set.rule('ReportRequestId', () => {
+      if (typeof body.ReportRequestId !== 'string' || !body.ReportRequestId || body.ReportRequestId.length > 40)
+        fail('ReportRequestId must be the provider-issued ID.');
+    });
+  set.done();
   return {
     gateway: microsoftGateway,
     action: c.name,
@@ -472,59 +529,88 @@ export function assertMicrosoftWrite(plan: CompiledRequest) {
     throw new MirrorError('WRITE_CONTRACT_UNAVAILABLE', 'This Microsoft operation has no reviewed write contract.');
   const b = plan.body as JsonObject,
     rows = b[c.kind!];
+  // r25-violations-waves-3b: every record rule is judged at once (PAUSED_CREATION_REQUIRED is the one other documented code of these rules).
+  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['PAUSED_CREATION_REQUIRED'], true);
   if (plan.method !== 'DELETE') {
-    if (!Array.isArray(rows) || !rows.length || rows.length > 25 || rows.some(r => !object(r)))
-      fail('Reviewed Microsoft writes require 1–25 native records.');
-    for (const r of rows) {
-      if (plan.method === 'POST') {
-        if (r.Id !== undefined) fail('New resources must not supply Id.');
-        // r25-active-campaigns (owner 2026-12-02): Status Active may be sent; it asks for spend_change_confirmed and allow_activation.
-        if (!['Paused', 'Active'].includes(r.Status))
-          throw new MirrorError(
-            'PAUSED_CREATION_REQUIRED',
-            'New Microsoft entities require Status: Paused, or Active with spend_change_confirmed.',
-          );
-      } else id(r.Id, 'Id');
-      if (
-        plan.method === 'POST' &&
-        ['Campaigns', 'AdGroups'].includes(c.kind!) &&
-        (typeof r.Name !== 'string' || !r.Name.trim())
-      )
-        fail('New campaigns and ad groups require Name.');
-      if (c.kind === 'Campaigns') {
-        if (r.CampaignType !== undefined && r.CampaignType !== 'Search')
-          fail(
-            'Reviewed campaign writes currently support Search campaigns. Other campaign types need a qualified state-read contract.',
-          );
-        if (r.BudgetId !== undefined) id(r.BudgetId, 'BudgetId');
-        if (
-          r.DailyBudget !== undefined &&
-          (typeof r.DailyBudget !== 'number' || !Number.isFinite(r.DailyBudget) || r.DailyBudget <= 0)
-        )
-          fail('DailyBudget must be positive and use decimal account currency.');
-        if (plan.method === 'POST' && !r.BudgetId && r.DailyBudget === undefined)
-          fail('A new campaign needs positive DailyBudget in account currency or an existing BudgetId.');
+    // The record list is a size limit and a shape: it stops the walk of the records.
+    const shaped = set.rule(c.kind!, () => {
+      if (!Array.isArray(rows) || !rows.length || rows.length > 25 || rows.some(r => !object(r)))
+        fail('Reviewed Microsoft writes require 1–25 native records.');
+    });
+    if (shaped) {
+      for (const [i, r] of (rows as JsonObject[]).entries()) {
+        const at = c.kind + '[' + i + ']';
+        if (plan.method === 'POST') {
+          set.rule(at + '.Id', () => {
+            if (r.Id !== undefined) fail('New resources must not supply Id.');
+          });
+          // r25-active-campaigns (owner 2026-12-02): Status Active may be sent; it asks for spend_change_confirmed and allow_activation.
+          set.rule(at + '.Status', () => {
+            if (!['Paused', 'Active'].includes(r.Status))
+              throw new MirrorError(
+                'PAUSED_CREATION_REQUIRED',
+                'New Microsoft entities require Status: Paused, or Active with spend_change_confirmed.',
+              );
+          });
+        } else set.rule(at + '.Id', () => id(r.Id, 'Id'));
+        if (plan.method === 'POST' && ['Campaigns', 'AdGroups'].includes(c.kind!))
+          set.rule(at + '.Name', () => {
+            if (typeof r.Name !== 'string' || !r.Name.trim()) fail('New campaigns and ad groups require Name.');
+          });
+        if (c.kind === 'Campaigns') {
+          set.rule(at + '.CampaignType', () => {
+            if (r.CampaignType !== undefined && r.CampaignType !== 'Search')
+              fail(
+                'Reviewed campaign writes currently support Search campaigns. Other campaign types need a qualified state-read contract.',
+              );
+          });
+          if (r.BudgetId !== undefined) set.rule(at + '.BudgetId', () => id(r.BudgetId, 'BudgetId'));
+          set.rule(at + '.DailyBudget', () => {
+            if (
+              r.DailyBudget !== undefined &&
+              (typeof r.DailyBudget !== 'number' || !Number.isFinite(r.DailyBudget) || r.DailyBudget <= 0)
+            )
+              fail('DailyBudget must be positive and use decimal account currency.');
+          });
+          if (plan.method === 'POST')
+            set.rule(at + '.DailyBudget', () => {
+              if (!r.BudgetId && r.DailyBudget === undefined)
+                fail('A new campaign needs positive DailyBudget in account currency or an existing BudgetId.');
+            });
+        }
+        if (c.kind === 'Ads')
+          set.rule(at + '.Type', () => {
+            if ((plan.method === 'POST' || r.Type !== undefined) && r.Type !== 'ResponsiveSearch')
+              fail(
+                'Reviewed ad writes currently support ResponsiveSearch ads. Other ad formats need a qualified contract.',
+              );
+          });
+        if (c.kind === 'Keywords' && plan.method === 'POST')
+          set.rule(at + '.Text', () => {
+            if (typeof r.Text !== 'string' || !r.Text.trim() || !['Exact', 'Phrase', 'Broad'].includes(r.MatchType))
+              fail('New keywords require Text and MatchType Exact, Phrase or Broad.');
+          });
+        set.rule(at + '.BiddingScheme', () => {
+          if (r.BiddingScheme && ['TargetCpaBiddingScheme', 'TargetRoasBiddingScheme'].includes(r.BiddingScheme.Type))
+            fail(
+              'Use MaxConversionsBiddingScheme or MaxConversionValueBiddingScheme with its target; standalone Target CPA/ROAS schemes are deprecated.',
+            );
+        });
       }
-      if (c.kind === 'Ads' && (plan.method === 'POST' || r.Type !== undefined) && r.Type !== 'ResponsiveSearch')
-        fail('Reviewed ad writes currently support ResponsiveSearch ads. Other ad formats need a qualified contract.');
-      if (
-        c.kind === 'Keywords' &&
-        plan.method === 'POST' &&
-        (typeof r.Text !== 'string' || !r.Text.trim() || !['Exact', 'Phrase', 'Broad'].includes(r.MatchType))
-      )
-        fail('New keywords require Text and MatchType Exact, Phrase or Broad.');
-      if (r.BiddingScheme && ['TargetCpaBiddingScheme', 'TargetRoasBiddingScheme'].includes(r.BiddingScheme.Type))
-        fail(
-          'Use MaxConversionsBiddingScheme or MaxConversionValueBiddingScheme with its target; standalone Target CPA/ROAS schemes are deprecated.',
-        );
+      if (plan.method === 'PUT')
+        set.rule(c.kind!, () => {
+          if (new Set((rows as JsonObject[]).map(r => r.Id)).size !== rows.length)
+            fail('Each updated resource ID must be unique.');
+        });
     }
-    if (plan.method === 'PUT' && new Set(rows.map(r => r.Id)).size !== rows.length)
-      fail('Each updated resource ID must be unique.');
     // Owner decision P7 (CMP-03): a campaign activation is refused without a positive location criterion. The review
     // reads each activated campaign's location criteria (microsoftSnapshots) and microsoftLocationGuard decides.
   }
-  if (b.AdGroupId && !plan.scopeContext?.campaignId)
-    fail('Ad and keyword write reviews need campaign_id to read the exact parent ad group.');
+  set.rule('AdGroupId', () => {
+    if (b.AdGroupId && !plan.scopeContext?.campaignId)
+      fail('Ad and keyword write reviews need campaign_id to read the exact parent ad group.');
+  });
+  set.done();
 }
 /**
  * What Microsoft returns only when ReturnAdditionalFields names it (CampaignAdditionalField, AdGroupAdditionalField,

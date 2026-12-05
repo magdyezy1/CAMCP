@@ -25,6 +25,7 @@ import {extendXReportTool, xReportRoute} from './x-report-jobs.js';
 import {scopeKey, sha256} from './security.js';
 import {oauth1} from './oauth1.js';
 import {errorInteger, errorObject, errorToken} from './provider-error-core.js';
+import {xBilling} from './provider-billing.js';
 // Writes and campaigns (wave 4c).
 import type {MutationResponse} from './provider-adapter.js';
 import {
@@ -202,6 +203,7 @@ export const xHooks: ProviderHooks = Object.freeze({
     },
     failedResult: (data: JsonObject) => Array.isArray(data.errors) && data.errors.length > 0,
     errors: Object.freeze({
+      billing: xBilling,
       code(body: unknown) {
         const errors = errorObject(body).errors,
           first = Array.isArray(errors) ? errorObject(errors[0]) : {};

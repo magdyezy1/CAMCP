@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Duplication of DV360 line items, per the pinned Display & Video 360 API v4 Discovery document
@@ -41,25 +42,38 @@ export function assertDV360LineItemDuplicate(p: CompiledRequest): void {
   if (!dv360LineItemDuplicateKind(p)) return;
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Line item duplication takes no query parameters or header overrides.');
+  const set = violationSet('INVALID_DV360_LINE_ITEM_DUPLICATE', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Line item duplication takes no query parameters or header overrides.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Provide the native DuplicateLineItemRequest.');
-  const extra = Object.keys(b).filter(k => !['targetDisplayName', 'containsEuPoliticalAds'].includes(k));
-  if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-  const name = b.targetDisplayName;
-  if (
-    typeof name !== 'string' ||
-    !name.trim() ||
-    name !== name.trim() ||
-    Buffer.byteLength(name, 'utf8') > 240 ||
-    /[\u0000-\u001f\u007f]/.test(name)
-  )
-    invalid('targetDisplayName names the copy: 1–240 UTF-8 bytes without surrounding spaces or control characters.');
-  if (!euValues.includes(b.containsEuPoliticalAds))
-    invalid(
-      'containsEuPoliticalAds is CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING; a new line item needs the declaration.',
-    );
+  if (!object(b)) {
+    set.rule('body', () => invalid('Provide the native DuplicateLineItemRequest.'));
+    return set.done();
+  }
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !['targetDisplayName', 'containsEuPoliticalAds'].includes(k));
+    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+  });
+  set.rule('targetDisplayName', () => {
+    const name = b.targetDisplayName;
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      name !== name.trim() ||
+      Buffer.byteLength(name, 'utf8') > 240 ||
+      /[\u0000-\u001f\u007f]/.test(name)
+    )
+      invalid('targetDisplayName names the copy: 1–240 UTF-8 bytes without surrounding spaces or control characters.');
+  });
+  set.rule('containsEuPoliticalAds', () => {
+    if (!euValues.includes(b.containsEuPoliticalAds))
+      invalid(
+        'containsEuPoliticalAds is CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING; a new line item needs the declaration.',
+      );
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string): Read {
   return stateReadOf<Read>(

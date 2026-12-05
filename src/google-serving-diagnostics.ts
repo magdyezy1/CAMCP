@@ -1,6 +1,7 @@
 import {bad, fingerprint, obj, validate, type ToolCall} from './workspace-core.js';
 import {normalizeAccount} from './account-id.js';
 import {googleAdsVersion} from './google-version.js';
+import {violationSet} from './violation-set.js';
 import {ReportCollectionBudget} from './report-collection-budget.js';
 import {storedLogin} from './connection-authority.js';
 import type {Store} from './store.js';
@@ -424,25 +425,50 @@ export function servingSummary(rows: JsonObject[]): JsonObject {
  * (has_more) rather than being continued silently.
  */
 export async function googleServingDiagnostics(store: Store, call: ToolCall, actor: Actor, input: JsonObject) {
+  // r25-violations-waves-3a: every broken input at once, in the old order; the connection (the account scope) is resolved after the
+  // inputs, as before. A code the set does not collect (the input guard) stands after what was recorded. The account rule reads the
+  // account text, so it waits for it to be one.
+  const set = violationSet('INVALID_ARGUMENT', ['DIAGNOSTICS_UNSUPPORTED_GATEWAY'], true);
+  const step = (field: string, check: () => void): boolean => {
+    try {
+      return set.rule(field, check);
+    } catch (e) {
+      set.done();
+      throw e;
+    }
+  };
   const options = input.options ?? {};
-  validate(options, ['levels', 'limit'], undefined, 'option');
+  step('options', () => validate(options, ['levels', 'limit'], undefined, 'option'));
   const levels: ServingLevel[] = options.levels ?? servingLevels,
     limit = options.limit ?? 50;
-  if (
-    !Array.isArray(levels) ||
-    !levels.length ||
-    levels.some(l => !servingLevels.includes(l)) ||
-    new Set(levels).size !== levels.length
-  )
-    bad('Choose one or more distinct levels: campaign, ad_group, ad, asset_group or asset_group_asset.');
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) bad('Diagnostics pages contain 1–100 entities per level.');
-  if (input.gateway !== undefined && input.gateway !== gateway)
-    bad('Serving diagnostics read Google Ads accounts.', 'DIAGNOSTICS_UNSUPPORTED_GATEWAY');
-  if (typeof input.account_id !== 'string') bad('Choose an exact Google account ID.');
-  const account = normalizeAccount(gateway, input.account_id);
-  if (!nativeId(account)) bad('Choose an exact Google account ID.');
+  step('options.levels', () => {
+    if (
+      !Array.isArray(levels) ||
+      !levels.length ||
+      levels.some(l => !servingLevels.includes(l)) ||
+      new Set(levels).size !== levels.length
+    )
+      bad('Choose one or more distinct levels: campaign, ad_group, ad, asset_group or asset_group_asset.');
+  });
+  step('options.limit', () => {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      bad('Diagnostics pages contain 1–100 entities per level.');
+  });
+  step('gateway', () => {
+    if (input.gateway !== undefined && input.gateway !== gateway)
+      bad('Serving diagnostics read Google Ads accounts.', 'DIAGNOSTICS_UNSUPPORTED_GATEWAY');
+  });
+  let account = '';
+  step('account_id', () => {
+    if (typeof input.account_id !== 'string') bad('Choose an exact Google account ID.');
+    account = normalizeAccount(gateway, input.account_id);
+    if (!nativeId(account)) bad('Choose an exact Google account ID.');
+  });
   const campaignId = input.campaign_id;
-  if (campaignId !== undefined && !nativeId(campaignId)) bad('campaign_id is the numeric Google campaign ID.');
+  step('campaign_id', () => {
+    if (campaignId !== undefined && !nativeId(campaignId)) bad('campaign_id is the numeric Google campaign ID.');
+  });
+  set.done();
   const connection = store.resolveConnection(actor, gateway, account, input.connection_id);
   const authorization = fingerprint({login: storedLogin(store, connection), scopes: [...connection.scopes].sort()});
   const current = () => {

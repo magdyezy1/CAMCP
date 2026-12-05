@@ -7,6 +7,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {pinnedJson} from './pinned-json.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Demand Gen ad groups on Display & Video 360 API v4, per the pinned Discovery document (AdGroup, adGroups.create, patch
@@ -101,120 +102,191 @@ function inventory(v: unknown): void {
   )
     invalid('selectedInventories sets ' + inventories.join(', ') + ' as booleans, at least one true.');
 }
+// r25-violations-waves-3c: the product feed's rules together. The match-type and distinctness rules read the dimensions, so they run only
+// when the dimensions held.
 function product(v: unknown): void {
+  const set = violationSet('INVALID_DV360_AD_GROUP', [], true);
   if (
-    !obj(v) ||
-    Object.keys(v).some(k => !['isFeedDisabled', 'productMatchType', 'productMatchDimensions'].includes(k))
+    !set.rule('productFeedData', () => {
+      if (
+        !obj(v) ||
+        Object.keys(v).some(k => !['isFeedDisabled', 'productMatchType', 'productMatchDimensions'].includes(k))
+      )
+        invalid('productFeedData takes isFeedDisabled, productMatchType and productMatchDimensions.');
+    }) ||
+    !obj(v)
   )
-    invalid('productFeedData takes isFeedDisabled, productMatchType and productMatchDimensions.');
-  if (v.isFeedDisabled !== undefined && typeof v.isFeedDisabled !== 'boolean') invalid('isFeedDisabled is a boolean.');
-  if (v.productMatchType !== undefined && !matchTypes.includes(v.productMatchType))
-    invalid('productMatchType is ' + matchTypes.join(', ') + '.');
-  const dims = v.productMatchDimensions ?? [];
-  if (!Array.isArray(dims) || dims.length > 1000) invalid('productMatchDimensions lists up to 1000 dimensions.');
+    return set.done();
+  const f = v;
+  set.rule('productFeedData.isFeedDisabled', () => {
+    if (f.isFeedDisabled !== undefined && typeof f.isFeedDisabled !== 'boolean')
+      invalid('isFeedDisabled is a boolean.');
+  });
+  const typed = set.rule('productFeedData.productMatchType', () => {
+    if (f.productMatchType !== undefined && !matchTypes.includes(f.productMatchType))
+      invalid('productMatchType is ' + matchTypes.join(', ') + '.');
+  });
+  const dims = f.productMatchDimensions ?? [];
+  // The list is a guard: no dimension is read when the list itself is refused.
+  if (
+    !set.rule('productFeedData.productMatchDimensions', () => {
+      if (!Array.isArray(dims) || dims.length > 1000) invalid('productMatchDimensions lists up to 1000 dimensions.');
+    }) ||
+    !Array.isArray(dims)
+  )
+    return set.done();
   const offers = dims.filter((d: JsonObject) => obj(d) && d.productOfferId !== undefined),
     labels = dims.filter((d: JsonObject) => obj(d) && d.customLabel !== undefined);
-  if (offers.length + labels.length !== dims.length || dims.some((d: JsonObject) => Object.keys(d).length !== 1))
-    invalid('Each product match dimension is a productOfferId or a customLabel.');
-  if (
-    (v.productMatchType === 'PRODUCT_MATCH_TYPE_SPECIFIC_PRODUCTS' && (!offers.length || labels.length)) ||
-    (v.productMatchType === 'PRODUCT_MATCH_TYPE_CUSTOM_LABEL' && (!labels.length || offers.length)) ||
-    (v.productMatchType === 'PRODUCT_MATCH_TYPE_ALL_PRODUCTS' && dims.length)
-  )
-    invalid(
-      'Specific products take product offer IDs, custom labels take custom labels, and all products take no dimensions.',
-    );
-  if (new Set(dims.map((d: JsonObject) => stable(d))).size !== dims.length)
-    invalid('Product match dimensions must be distinct.');
+  const shaped = set.rule('productFeedData.productMatchDimensions', () => {
+    if (
+      offers.length + labels.length !== dims.length ||
+      dims.some((d: unknown) => !obj(d) || Object.keys(d).length !== 1)
+    )
+      invalid('Each product match dimension is a productOfferId or a customLabel.');
+  });
+  if (shaped && typed)
+    set.rule('productFeedData.productMatchType', () => {
+      if (
+        (f.productMatchType === 'PRODUCT_MATCH_TYPE_SPECIFIC_PRODUCTS' && (!offers.length || labels.length)) ||
+        (f.productMatchType === 'PRODUCT_MATCH_TYPE_CUSTOM_LABEL' && (!labels.length || offers.length)) ||
+        (f.productMatchType === 'PRODUCT_MATCH_TYPE_ALL_PRODUCTS' && dims.length)
+      )
+        invalid(
+          'Specific products take product offer IDs, custom labels take custom labels, and all products take no dimensions.',
+        );
+    });
+  if (shaped)
+    set.rule('productFeedData.productMatchDimensions', () => {
+      if (new Set(dims.map((d: JsonObject) => stable(d))).size !== dims.length)
+        invalid('Product match dimensions must be distinct.');
+    });
+  set.done();
 }
 function fields(a: JsonObject, present: string[]): void {
-  if (
-    present.includes('displayName') &&
-    (typeof a.displayName !== 'string' ||
-      !a.displayName.trim() ||
-      a.displayName !== a.displayName.trim() ||
-      Buffer.byteLength(a.displayName, 'utf8') > 255 ||
-      /[\u0000-\u001f]/.test(a.displayName))
-  )
-    invalid('displayName is 1–255 UTF-8 bytes without surrounding spaces or control characters.');
-  if (present.includes('entityStatus') && !statuses.includes(a.entityStatus))
-    invalid('entityStatus is ENTITY_STATUS_PAUSED or ENTITY_STATUS_ACTIVE.');
-  if (present.includes('adGroupInventoryControl')) inventory(a.adGroupInventoryControl);
-  if (present.includes('bidStrategy')) {
-    const b = a.bidStrategy;
-    if (
-      !obj(b) ||
-      Object.keys(b).length !== 1 ||
-      !obj(b.demandGenBid) ||
-      Object.keys(b.demandGenBid).some(k => k !== 'value') ||
-      !micros(b.demandGenBid.value)
-    )
-      invalid(
-        'An ad group bidStrategy is {demandGenBid: {value}} with a positive value in micros as a string; the type comes from the line item.',
-      );
-  }
-  if (present.includes('targetingExpansion')) {
-    const t = a.targetingExpansion;
-    if (
-      !obj(t) ||
-      Object.keys(t).some(k => !['enableOptimizedTargeting', 'excludeDemographicExpansion'].includes(k)) ||
-      typeof t.enableOptimizedTargeting !== 'boolean' ||
-      (t.excludeDemographicExpansion !== undefined && typeof t.excludeDemographicExpansion !== 'boolean')
-    )
-      invalid('targetingExpansion is {enableOptimizedTargeting, excludeDemographicExpansion} with booleans.');
-  }
-  if (present.includes('productFeedData')) product(a.productFeedData);
+  const set = violationSet('INVALID_DV360_AD_GROUP', [], true);
+  if (present.includes('displayName'))
+    set.rule('displayName', () => {
+      if (
+        typeof a.displayName !== 'string' ||
+        !a.displayName.trim() ||
+        a.displayName !== a.displayName.trim() ||
+        Buffer.byteLength(a.displayName, 'utf8') > 255 ||
+        /[\u0000-\u001f]/.test(a.displayName)
+      )
+        invalid('displayName is 1–255 UTF-8 bytes without surrounding spaces or control characters.');
+    });
+  if (present.includes('entityStatus'))
+    set.rule('entityStatus', () => {
+      if (!statuses.includes(a.entityStatus)) invalid('entityStatus is ENTITY_STATUS_PAUSED or ENTITY_STATUS_ACTIVE.');
+    });
+  if (present.includes('adGroupInventoryControl'))
+    set.rule('adGroupInventoryControl', () => inventory(a.adGroupInventoryControl));
+  if (present.includes('bidStrategy'))
+    set.rule('bidStrategy', () => {
+      const b = a.bidStrategy;
+      if (
+        !obj(b) ||
+        Object.keys(b).length !== 1 ||
+        !obj(b.demandGenBid) ||
+        Object.keys(b.demandGenBid).some(k => k !== 'value') ||
+        !micros(b.demandGenBid.value)
+      )
+        invalid(
+          'An ad group bidStrategy is {demandGenBid: {value}} with a positive value in micros as a string; the type comes from the line item.',
+        );
+    });
+  if (present.includes('targetingExpansion'))
+    set.rule('targetingExpansion', () => {
+      const t = a.targetingExpansion;
+      if (
+        !obj(t) ||
+        Object.keys(t).some(k => !['enableOptimizedTargeting', 'excludeDemographicExpansion'].includes(k)) ||
+        typeof t.enableOptimizedTargeting !== 'boolean' ||
+        (t.excludeDemographicExpansion !== undefined && typeof t.excludeDemographicExpansion !== 'boolean')
+      )
+        invalid('targetingExpansion is {enableOptimizedTargeting, excludeDemographicExpansion} with booleans.');
+    });
+  if (present.includes('productFeedData')) set.rule('productFeedData', () => product(a.productFeedData));
+  set.done();
 }
 export function assertDV360AdGroup(p: CompiledRequest): void {
   const kind = dv360AdGroupKind(p);
   if (!kind) return;
+  // The account scope runs first and is never collected.
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
-    invalid(
-      'Ad group requests take no query or header overrides' + (kind === 'patch' ? ' besides updateMask' : '') + '.',
-    );
+  // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
+  const set = violationSet('INVALID_DV360_AD_GROUP', ['INVALID_VENDOR_BODY'], true);
+  set.rule('query', () => {
+    if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
+      invalid(
+        'Ad group requests take no query or header overrides' + (kind === 'patch' ? ' besides updateMask' : '') + '.',
+      );
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && !(obj(p.body) && !Object.keys(p.body).length))
-      invalid('Deleting an ad group takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && !(obj(p.body) && !Object.keys(p.body).length))
+        invalid('Deleting an ad group takes no body.');
+    });
+    return set.done();
   }
   const a = p.body;
-  if (!obj(a)) invalid('Provide the native AdGroup object.');
+  if (!obj(a)) {
+    set.rule('body', () => invalid('Provide the native AdGroup object.'));
+    return set.done();
+  }
   const allowed = kind === 'create' ? [...dv360AdGroupFields, 'lineItemId', 'adGroupFormat'] : dv360AdGroupFields;
-  const unknown = Object.keys(a).filter(k => !allowed.includes(k));
-  if (unknown.length)
-    invalid(
-      'Unqualified ad group fields: ' +
-        unknown.join(', ') +
-        '. IDs and names are assigned by DV360' +
-        (kind === 'patch' ? ', and the line item and format cannot change' : '') +
-        '.',
-    );
-  validateDiscoveryBody('AdGroup', models(), a, kind === 'create');
+  set.rule('body', () => {
+    const unknown = Object.keys(a).filter(k => !allowed.includes(k));
+    if (unknown.length)
+      invalid(
+        'Unqualified ad group fields: ' +
+          unknown.join(', ') +
+          '. IDs and names are assigned by DV360' +
+          (kind === 'patch' ? ', and the line item and format cannot change' : '') +
+          '.',
+      );
+  });
+  // The field rules read values the pinned model has judged: they run only after it held.
+  const modeled = set.rule('body', () => validateDiscoveryBody('AdGroup', models(), a, kind === 'create'));
   if (kind === 'create') {
-    if (a.adGroupFormat !== 'AD_GROUP_FORMAT_DEMAND_GEN')
-      invalid('Only Demand Gen ad groups can be written: adGroupFormat is AD_GROUP_FORMAT_DEMAND_GEN.');
-    if (typeof a.lineItemId !== 'string' || !/^[1-9]\d*$/.test(a.lineItemId))
-      invalid('lineItemId is the numeric ID of the Demand Gen line item, as a string.');
-    const missing = ['displayName', 'entityStatus', 'adGroupInventoryControl'].filter(k => a[k] === undefined);
-    if (missing.length) invalid('Creation needs ' + missing.join(', ') + '.');
-    fields(a, Object.keys(a));
-    return;
+    set.rule('adGroupFormat', () => {
+      if (a.adGroupFormat !== 'AD_GROUP_FORMAT_DEMAND_GEN')
+        invalid('Only Demand Gen ad groups can be written: adGroupFormat is AD_GROUP_FORMAT_DEMAND_GEN.');
+    });
+    set.rule('lineItemId', () => {
+      if (typeof a.lineItemId !== 'string' || !/^[1-9]\d*$/.test(a.lineItemId))
+        invalid('lineItemId is the numeric ID of the Demand Gen line item, as a string.');
+    });
+    const complete = set.rule('body', () => {
+      const missing = ['displayName', 'entityStatus', 'adGroupInventoryControl'].filter(k => a[k] === undefined);
+      if (missing.length) invalid('Creation needs ' + missing.join(', ') + '.');
+    });
+    if (modeled && complete) set.rule('body', () => fields(a, Object.keys(a)));
+    return set.done();
   }
   const m = mask(p);
-  if (!m.length || m.some(f => !dv360AdGroupFields.includes(f)) || new Set(m).size !== m.length)
-    invalid('updateMask lists distinct top-level fields among ' + dv360AdGroupFields.join(', ') + '.');
-  const extra = Object.keys(a).filter(k => !m.includes(k)),
-    absent = m.filter(k => a[k] === undefined);
-  if (extra.length || absent.length)
-    invalid(
-      'The body carries exactly the fields in updateMask' +
-        (extra.length ? '; not masked: ' + extra.join(', ') : '') +
-        (absent.length ? '; missing: ' + absent.join(', ') : '') +
-        '.',
-    );
-  fields(a, m);
+  // The mask is a guard for the rules that read it.
+  if (
+    !set.rule('updateMask', () => {
+      if (!m.length || m.some(f => !dv360AdGroupFields.includes(f)) || new Set(m).size !== m.length)
+        invalid('updateMask lists distinct top-level fields among ' + dv360AdGroupFields.join(', ') + '.');
+    })
+  )
+    return set.done();
+  const exact = set.rule('body', () => {
+    const extra = Object.keys(a).filter(k => !m.includes(k)),
+      absent = m.filter(k => a[k] === undefined);
+    if (extra.length || absent.length)
+      invalid(
+        'The body carries exactly the fields in updateMask' +
+          (extra.length ? '; not masked: ' + extra.join(', ') : '') +
+          (absent.length ? '; missing: ' + absent.join(', ') : '') +
+          '.',
+      );
+  });
+  if (modeled && exact) set.rule('body', () => fields(a, m));
+  set.done();
 }
 
 type Scope = {adGroupId?: string; lineItemId?: string; optional?: boolean};

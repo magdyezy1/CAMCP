@@ -5,6 +5,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {createsOnPost, defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Criteo Retail Media preferred (onsite display) line items on API 2026-07 (unchanged from 2026-01), per the pinned
@@ -85,57 +86,86 @@ export function criteoPreferredKind(p: CompiledRequest): Kind | undefined {
 /** The campaign ID of a creation path, or the line item ID of an update path. */
 const target = (p: CompiledRequest) => p.path.split('/')[4]!;
 const attributes = (p: CompiledRequest): JsonObject => (p.body as JsonObject).data.attributes;
+// r25-violations-waves-3c: the page's rules together. The list rules read the page type and the lists they judge, so the type is a guard
+// and the duplicate rules run only after their list held.
 function page(v: unknown): void {
+  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM', [], true);
   if (
-    !obj(v) ||
-    Object.keys(v).some(k => !['pageType', 'categories', 'searchKeywords'].includes(k)) ||
-    !pageTypes.includes(v.pageType)
-  )
-    invalid('page is {pageType, categories, searchKeywords} with pageType ' + pageTypes.join(', ') + '.');
-  if (v.categories !== undefined && v.categories !== null) {
-    if (v.pageType !== 'category') invalid('categories apply only to the category page type.');
-    if (
-      !Array.isArray(v.categories) ||
-      !v.categories.length ||
-      v.categories.length > 100 ||
-      v.categories.some(
-        c =>
-          !obj(c) ||
-          Object.keys(c).some(k => !['categoryId', 'includeChildren'].includes(k)) ||
-          typeof c.categoryId !== 'string' ||
-          !/^[\w.:-]{1,128}$/.test(c.categoryId) ||
-          (c.includeChildren !== undefined && typeof c.includeChildren !== 'boolean'),
+    !set.rule('page', () => {
+      if (
+        !obj(v) ||
+        Object.keys(v).some(k => !['pageType', 'categories', 'searchKeywords'].includes(k)) ||
+        !pageTypes.includes(v.pageType)
       )
-    )
-      invalid('page.categories lists 1–100 {categoryId, includeChildren} of the retailer.');
-    if (new Set(v.categories.map((c: JsonObject) => c.categoryId)).size !== v.categories.length)
-      invalid('Each category appears once.');
+        invalid('page is {pageType, categories, searchKeywords} with pageType ' + pageTypes.join(', ') + '.');
+    }) ||
+    !obj(v)
+  )
+    return set.done();
+  if (v.categories !== undefined && v.categories !== null) {
+    set.rule('page.categories', () => {
+      if (v.pageType !== 'category') invalid('categories apply only to the category page type.');
+    });
+    const listed = set.rule('page.categories', () => {
+      if (
+        !Array.isArray(v.categories) ||
+        !v.categories.length ||
+        v.categories.length > 100 ||
+        v.categories.some(
+          c =>
+            !obj(c) ||
+            Object.keys(c).some(k => !['categoryId', 'includeChildren'].includes(k)) ||
+            typeof c.categoryId !== 'string' ||
+            !/^[\w.:-]{1,128}$/.test(c.categoryId) ||
+            (c.includeChildren !== undefined && typeof c.includeChildren !== 'boolean'),
+        )
+      )
+        invalid('page.categories lists 1–100 {categoryId, includeChildren} of the retailer.');
+    });
+    if (listed)
+      set.rule('page.categories', () => {
+        const categories = v.categories as JsonObject[];
+        if (new Set(categories.map(c => c.categoryId)).size !== categories.length)
+          invalid('Each category appears once.');
+      });
   }
   if (v.searchKeywords !== undefined && v.searchKeywords !== null) {
-    if (v.pageType !== 'search') invalid('searchKeywords apply only to the search page type.');
-    if (
-      !Array.isArray(v.searchKeywords) ||
-      !v.searchKeywords.length ||
-      v.searchKeywords.length > 100 ||
-      v.searchKeywords.some(k => typeof k !== 'string' || !k.trim() || k !== k.trim() || [...k].length > 100)
-    )
-      invalid('page.searchKeywords lists 1–100 keywords of at most 100 characters.');
-    if (new Set(v.searchKeywords.map((k: string) => k.toLowerCase())).size !== v.searchKeywords.length)
-      invalid('Each search keyword appears once.');
+    set.rule('page.searchKeywords', () => {
+      if (v.pageType !== 'search') invalid('searchKeywords apply only to the search page type.');
+    });
+    const listed = set.rule('page.searchKeywords', () => {
+      if (
+        !Array.isArray(v.searchKeywords) ||
+        !v.searchKeywords.length ||
+        v.searchKeywords.length > 100 ||
+        v.searchKeywords.some(k => typeof k !== 'string' || !k.trim() || k !== k.trim() || [...k].length > 100)
+      )
+        invalid('page.searchKeywords lists 1–100 keywords of at most 100 characters.');
+    });
+    if (listed)
+      set.rule('page.searchKeywords', () => {
+        const keywords = v.searchKeywords as string[];
+        if (new Set(keywords.map(k => k.toLowerCase())).size !== keywords.length)
+          invalid('Each search keyword appears once.');
+      });
   }
+  set.done();
 }
 function validate(kind: Kind, a: JsonObject, complete = false): void {
-  const allowed = kind === 'create' ? createFields : criteoPreferredFields,
-    unknown = Object.keys(a).filter(k => !allowed.includes(k));
-  if (unknown.length)
-    invalid(
-      (kind === 'update' && unknown.includes('targetRetailerId')
-        ? 'The retailer is fixed at creation; leave it out of the update. '
-        : '') +
-        'Unqualified preferred line item fields: ' +
-        unknown.join(', ') +
-        '.',
-    );
+  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM', [], true);
+  const allowed = kind === 'create' ? createFields : criteoPreferredFields;
+  set.rule('data.attributes', () => {
+    const unknown = Object.keys(a).filter(k => !allowed.includes(k));
+    if (unknown.length)
+      invalid(
+        (kind === 'update' && unknown.includes('targetRetailerId')
+          ? 'The retailer is fixed at creation; leave it out of the update. '
+          : '') +
+          'Unqualified preferred line item fields: ' +
+          unknown.join(', ') +
+          '.',
+      );
+  });
   const required =
     kind === 'create'
       ? ['name', 'startDate', 'endDate', 'pacing', 'page', 'targetRetailerId', 'budget']
@@ -143,61 +173,110 @@ function validate(kind: Kind, a: JsonObject, complete = false): void {
   const missing = required.filter(k => !Object.hasOwn(a, k));
   // r25-restate-verbatim (theme A): an update's missing fields are restated from the line item's live read in the prerequisites, which then run this
   // whole validation on the complete record; only a create has to name its fields.
-  if (missing.length && kind === 'update' && !complete) return;
-  if (missing.length) invalid('Missing: ' + missing.join(', ') + '.');
-  if (
-    typeof a.name !== 'string' ||
-    !a.name.trim() ||
-    a.name !== a.name.trim() ||
-    [...a.name].length > 255 ||
-    /[\u0000-\u001f]/.test(a.name)
-  )
-    invalid('name has 1–255 characters without surrounding spaces or control characters.');
-  if (!date(a.startDate) || !date(a.endDate) || a.endDate < a.startDate)
-    invalid('startDate and endDate are dates (YYYY-MM-DD), the end not before the start.');
-  if (!positive(a.budget)) invalid('budget is a positive amount in the account currency.');
-  if (!['standard', 'accelerated'].includes(a.pacing)) invalid('pacing is standard or accelerated.');
-  page(a.page);
-  if (
-    a.capping !== undefined &&
-    a.capping !== null &&
-    (!obj(a.capping) ||
-      Object.keys(a.capping).some(k => !['type', 'count'].includes(k)) ||
-      !['day', 'session'].includes(a.capping.type) ||
-      !Number.isSafeInteger(a.capping.count) ||
-      a.capping.count < 1 ||
-      a.capping.count > 1000)
-  )
-    invalid('capping is null or {type: day or session, count: 1–1000}.');
-  if (a.creativeId !== undefined && a.creativeId !== null && !id(a.creativeId))
-    invalid('creativeId is the numeric ID of a creative of the account, or null.');
+  if (missing.length && kind === 'update' && !complete) return set.done();
+  set.rule('data.attributes', () => {
+    if (missing.length) invalid('Missing: ' + missing.join(', ') + '.');
+  });
+  // A field that is missing is already refused: its own rule runs only when it is there.
+  const has = (k: string) => Object.hasOwn(a, k);
+  if (has('name'))
+    set.rule('name', () => {
+      if (
+        typeof a.name !== 'string' ||
+        !a.name.trim() ||
+        a.name !== a.name.trim() ||
+        [...a.name].length > 255 ||
+        /[\u0000-\u001f]/.test(a.name)
+      )
+        invalid('name has 1–255 characters without surrounding spaces or control characters.');
+    });
+  if (has('startDate') && has('endDate'))
+    set.rule('startDate', () => {
+      if (!date(a.startDate) || !date(a.endDate) || a.endDate < a.startDate)
+        invalid('startDate and endDate are dates (YYYY-MM-DD), the end not before the start.');
+    });
+  if (has('budget'))
+    set.rule('budget', () => {
+      if (!positive(a.budget)) invalid('budget is a positive amount in the account currency.');
+    });
+  if (has('pacing'))
+    set.rule('pacing', () => {
+      if (!['standard', 'accelerated'].includes(a.pacing)) invalid('pacing is standard or accelerated.');
+    });
+  if (has('page')) set.rule('page', () => page(a.page));
+  set.rule('capping', () => {
+    if (
+      a.capping !== undefined &&
+      a.capping !== null &&
+      (!obj(a.capping) ||
+        Object.keys(a.capping).some(k => !['type', 'count'].includes(k)) ||
+        !['day', 'session'].includes(a.capping.type) ||
+        !Number.isSafeInteger(a.capping.count) ||
+        a.capping.count < 1 ||
+        a.capping.count > 1000)
+    )
+      invalid('capping is null or {type: day or session, count: 1–1000}.');
+  });
+  set.rule('creativeId', () => {
+    if (a.creativeId !== undefined && a.creativeId !== null && !id(a.creativeId))
+      invalid('creativeId is the numeric ID of a creative of the account, or null.');
+  });
   if (kind === 'create') {
-    if (!id(a.targetRetailerId)) invalid('targetRetailerId is the numeric ID of the retailer the line item serves on.');
-    if (a.status !== undefined && !['draft', 'paused'].includes(a.status))
-      invalid('A new preferred line item starts draft or paused; activate it with a reviewed update.');
-  } else if (!['active', 'paused'].includes(a.status))
-    invalid('status is active or paused; Criteo sets scheduled, ended and the budget statuses itself.');
+    if (has('targetRetailerId'))
+      set.rule('targetRetailerId', () => {
+        if (!id(a.targetRetailerId))
+          invalid('targetRetailerId is the numeric ID of the retailer the line item serves on.');
+      });
+    set.rule('status', () => {
+      if (a.status !== undefined && !['draft', 'paused'].includes(a.status))
+        invalid('A new preferred line item starts draft or paused; activate it with a reviewed update.');
+    });
+  } else if (has('status'))
+    set.rule('status', () => {
+      if (!['active', 'paused'].includes(a.status))
+        invalid('status is active or paused; Criteo sets scheduled, ended and the budget statuses itself.');
+    });
+  set.done();
 }
 export function assertCriteoPreferred(p: CompiledRequest): void {
   const kind = criteoPreferredKind(p);
   if (!kind) return;
-  if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Use one numeric Criteo account without query or header overrides.');
+  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM', [], true);
+  set.rule('request', () => {
+    if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Use one numeric Criteo account without query or header overrides.');
+  });
   const b = p.body,
     dataKeys = kind === 'create' ? ['type', 'attributes'] : ['type', 'attributes', 'id'];
+  // The body shape is a guard: the type, the id and the attributes are read only from a body that held.
   if (
+    !set.rule('body', () => {
+      if (
+        !obj(b) ||
+        Object.keys(b).some(k => k !== 'data') ||
+        !obj(b.data) ||
+        Object.keys(b.data).some(k => !dataKeys.includes(k)) ||
+        !obj(b.data.attributes)
+      )
+        invalid('Provide the native body {data: {type, attributes}}.');
+    }) ||
     !obj(b) ||
-    Object.keys(b).some(k => k !== 'data') ||
     !obj(b.data) ||
-    Object.keys(b.data).some(k => !dataKeys.includes(k)) ||
     !obj(b.data.attributes)
   )
-    invalid('Provide the native body {data: {type, attributes}}.');
-  if (b.data.type !== undefined && b.data.type !== 'PreferredLineItem')
-    invalid('data.type is PreferredLineItem when given.');
-  if (kind === 'update' && b.data.id !== undefined && b.data.id !== target(p))
-    invalid('data.id must be the line item of the path.');
-  validate(kind, b.data.attributes);
+    return set.done();
+  const data = b.data;
+  set.rule('data.type', () => {
+    if (data.type !== undefined && data.type !== 'PreferredLineItem')
+      invalid('data.type is PreferredLineItem when given.');
+  });
+  if (kind === 'update')
+    set.rule('data.id', () => {
+      if (data.id !== undefined && data.id !== target(p)) invalid('data.id must be the line item of the path.');
+    });
+  const attrs = data.attributes;
+  set.rule('data.attributes', () => validate(kind, attrs));
+  set.done();
 }
 export function assertCriteoPreferredScopes(c: Connection, write = false): void {
   const required = [

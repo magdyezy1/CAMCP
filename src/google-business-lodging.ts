@@ -3,6 +3,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Business Profile lodging facts, per the pinned Lodging API v1 Discovery document (business-lodging-v1, revision
@@ -216,8 +217,14 @@ function resolve(path: string): Field {
   });
   return field!;
 }
-/** Checks a value against its field type; null clears the field. */
-function check(type: string, v: unknown, at: string, message = ''): void {
+type VSet = ReturnType<typeof violationSet>;
+/** The throw-first set: a rule runs at once and its refusal stands (the reads of the edit judge a value that way). */
+const throwing: VSet = {found: [], rule: (_f, fn) => (fn(), true), done: () => undefined};
+/**
+ * Checks a value against its field type; null clears the field. With a violation set (r25-violations-waves-3a) every key of an object and
+ * every item of a list is its own rule, so one broken value does not hide the next.
+ */
+function check(type: string, v: unknown, at: string, message = '', set: VSet = throwing): void {
   if (v === null) return;
   if (type === 'b') {
     if (typeof v !== 'boolean') invalid(at + ' is true or false.');
@@ -259,40 +266,52 @@ function check(type: string, v: unknown, at: string, message = ''): void {
     const item = type.slice(1);
     if (!Array.isArray(v) || v.length > maxItems)
       invalid(at + ' lists at most ' + maxItems + ' items; a repeated field is replaced whole.');
+    const before = set.found.length;
     (v as unknown[]).forEach((x, i) => {
-      if (x === null) invalid(at + '[' + i + '] is not null.');
-      check(item, x, at + '[' + i + ']', message);
+      set.rule(at + '[' + i + ']', () => {
+        if (x === null) invalid(at + '[' + i + '] is not null.');
+        check(item, x, at + '[' + i + ']', message, set);
+      });
     });
+    // The repeat rule judges items that held.
+    if (set.found.length !== before) return;
     const keys = (v as unknown[]).map(x => JSON.stringify(normal(item, x)));
     if (new Set(keys).size !== keys.length) invalid(at + ' repeats an item.');
     return;
   }
   const fields = schema.get(type);
   if (!fields || !obj(v)) invalid(at + ' is a ' + type + ' object.');
+  const keysBefore = set.found.length;
   for (const [k, x] of Object.entries(v as JsonObject)) {
-    const f = fields!.get(k);
-    if (!f) invalid(at + '.' + k + ' is not a ' + type + ' field.');
-    if (f!.output) invalid(at + '.' + k + ' is output only.');
-    check(f!.type, x, at + '.' + k, type);
-    if (
-      k.endsWith('Exception') &&
-      x !== null &&
-      x !== undefined &&
-      fields!.has(k.slice(0, -9)) &&
-      (v as JsonObject)[k.slice(0, -9)] !== undefined &&
-      (v as JsonObject)[k.slice(0, -9)] !== null
-    )
-      invalid(at + ' sets both ' + k.slice(0, -9) + ' and ' + k + '; they are one union.');
+    set.rule(at + '.' + k, () => {
+      const f = fields!.get(k);
+      if (!f) invalid(at + '.' + k + ' is not a ' + type + ' field.');
+      if (f!.output) invalid(at + '.' + k + ' is output only.');
+      check(f!.type, x, at + '.' + k, type, set);
+      if (
+        k.endsWith('Exception') &&
+        x !== null &&
+        x !== undefined &&
+        fields!.has(k.slice(0, -9)) &&
+        (v as JsonObject)[k.slice(0, -9)] !== undefined &&
+        (v as JsonObject)[k.slice(0, -9)] !== null
+      )
+        invalid(at + ' sets both ' + k.slice(0, -9) + ' and ' + k + '; they are one union.');
+    });
   }
-  if (
-    type === 'GuestUnitType' &&
-    (!Array.isArray((v as JsonObject).codes) ||
-      !((v as JsonObject).codes as unknown[]).length ||
-      typeof (v as JsonObject).label !== 'string')
-  )
-    invalid(at + ' needs codes and a label.');
-  if (type === 'LanguageSpoken' && typeof (v as JsonObject).languageCode !== 'string')
-    invalid(at + ' needs a languageCode.');
+  // The object rule reads codes, label and languageCode, so it waits for every key of this object to hold.
+  if (set.found.length !== keysBefore) return;
+  set.rule(at, () => {
+    if (
+      type === 'GuestUnitType' &&
+      (!Array.isArray((v as JsonObject).codes) ||
+        !((v as JsonObject).codes as unknown[]).length ||
+        typeof (v as JsonObject).label !== 'string')
+    )
+      invalid(at + ' needs codes and a label.');
+    if (type === 'LanguageSpoken' && typeof (v as JsonObject).languageCode !== 'string')
+      invalid(at + ' needs a languageCode.');
+  });
 }
 /** A value in one comparable form: proto3 JSON omits zero times and empty fields, and lists compare as sets. */
 function normal(type: string, v: unknown): unknown {
@@ -337,61 +356,114 @@ export function assertBusinessLodging(p: CompiledRequest): void {
       {},
       403,
     );
-  if (Object.keys(p.headers ?? {}).length) invalid('Lodging edits take no header overrides.');
-  if (Object.keys(p.query).some(k => k !== 'updateMask') || typeof p.query.updateMask !== 'string')
-    invalid('A lodging edit takes only updateMask in the query.');
-  const mask = maskOf(p);
-  if (p.query.updateMask === '*')
-    invalid('updateMask "*" would also unset every field left empty; list the fields to change.');
-  if (!mask.length || mask.length > maxPaths || new Set(mask).size !== mask.length)
-    invalid('updateMask lists 1–' + maxPaths + ' distinct field paths.');
-  for (const m of mask)
-    if (mask.some(o => o !== m && m.startsWith(o + '.')))
-      invalid('updateMask names ' + m + ' and its parent; name one of them.');
-  const fields = new Map(mask.map(m => [m, resolve(m)]));
-  const b = p.body;
-  if (!obj(b)) invalid('Provide the Lodging body.');
-  if (b.name !== undefined && b.name !== lodgingOf(p)) invalid('name, when sent, is ' + lodgingOf(p) + '.');
-  if (!obj(b.metadata) || Object.keys(b.metadata).join() !== 'updateTime')
-    invalid('metadata is {updateTime}: the time the facts are asserted true, which Business Profile requires.');
-  check('t', (b.metadata as JsonObject).updateTime, 'metadata.updateTime');
-  if (Date.parse(String((b.metadata as JsonObject).updateTime)) > Date.now() + 300000)
-    invalid('metadata.updateTime is not in the future.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The mask is judged only when the query gave a string; a mask
+  // beyond its size stops the rules that walk it; the body is the guard of the value rules; a value rule reads only masks that resolved.
+  const set = violationSet('INVALID_BUSINESS_LODGING_EDIT', [], true);
+  set.rule('headers', () => {
+    if (Object.keys(p.headers ?? {}).length) invalid('Lodging edits take no header overrides.');
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).some(k => k !== 'updateMask') || typeof p.query.updateMask !== 'string')
+      invalid('A lodging edit takes only updateMask in the query.');
+  });
+  const mask = typeof p.query.updateMask === 'string' ? maskOf(p) : [];
+  const fields = new Map<string, Field>();
+  let resolved = typeof p.query.updateMask === 'string';
+  if (resolved) {
+    // The "*" mask is refused whole: the size and the paths are not judged after it.
+    const star = set.rule('updateMask', () => {
+      if (p.query.updateMask === '*')
+        invalid('updateMask "*" would also unset every field left empty; list the fields to change.');
+    });
+    const sized =
+      star &&
+      set.rule('updateMask', () => {
+        if (!mask.length || mask.length > maxPaths || new Set(mask).size !== mask.length)
+          invalid('updateMask lists 1–' + maxPaths + ' distinct field paths.');
+      });
+    if (!sized) resolved = false;
+    else {
+      // A path refused for naming its parent is not resolved again.
+      const skipped = new Set<string>();
+      for (const m of mask)
+        if (
+          !set.rule('updateMask', () => {
+            if (mask.some(o => o !== m && m.startsWith(o + '.')))
+              invalid('updateMask names ' + m + ' and its parent; name one of them.');
+          })
+        )
+          skipped.add(m);
+      for (const m of mask) if (!skipped.has(m)) set.rule('updateMask', () => void fields.set(m, resolve(m)));
+      resolved = skipped.size === 0 && fields.size === mask.length;
+    }
+  }
+  const shaped = set.rule('body', () => {
+    if (!obj(p.body)) invalid('Provide the Lodging body.');
+  });
+  if (!shaped) return set.done();
+  const b = p.body as JsonObject;
+  set.rule('name', () => {
+    if (b.name !== undefined && b.name !== lodgingOf(p)) invalid('name, when sent, is ' + lodgingOf(p) + '.');
+  });
+  const stamped = set.rule('metadata', () => {
+    if (!obj(b.metadata) || Object.keys(b.metadata).join() !== 'updateTime')
+      invalid('metadata is {updateTime}: the time the facts are asserted true, which Business Profile requires.');
+  });
+  // The time check and the future rule read the time of a metadata that held.
+  if (stamped) {
+    const time = (b.metadata as JsonObject).updateTime;
+    if (set.rule('metadata.updateTime', () => check('t', time, 'metadata.updateTime')))
+      set.rule('metadata.updateTime', () => {
+        if (Date.parse(String(time)) > Date.now() + 300000) invalid('metadata.updateTime is not in the future.');
+      });
+  }
   // Every value lies under a masked path (fields outside the mask would be ignored), and every masked path is given a value or null.
+  // The walk reads the whole mask, so it waits for every path to resolve.
   const walk = (v: unknown, path: string): void => {
     if (path && (fields.has(path) || path === 'metadata.updateTime')) return;
-    if (!obj(v) || (path && !mask.some(m => m.startsWith(path + '.'))))
-      invalid((path || 'The body') + ' is not in updateMask; Business Profile would ignore it.');
+    if (
+      !set.rule(path || 'body', () => {
+        if (!obj(v) || (path && !mask.some(m => m.startsWith(path + '.'))))
+          invalid((path || 'The body') + ' is not in updateMask; Business Profile would ignore it.');
+      })
+    )
+      return;
     for (const [k, x] of Object.entries(v as JsonObject))
       if (path || (k !== 'name' && k !== 'metadata')) walk(x, path ? path + '.' + k : k);
   };
-  walk(b, '');
+  if (resolved) walk(b, '');
   for (const [m, f] of fields) {
     if (m === 'metadata.updateTime') continue;
-    const v = at(b, m);
-    if (v === undefined) invalid(m + ' is in updateMask without a value; give null to clear it.');
-    check(
-      f.type,
-      v,
-      m,
-      m.split('.').length > 1
-        ? m
-            .split('.')
-            .slice(0, -1)
-            .reduce((t, k) => schema.get(t)?.get(k)?.type ?? t, 'Lodging')
-        : 'Lodging',
-    );
-    const leaf = m.split('.').at(-1)!,
-      parent = m.split('.').slice(0, -1).join('.'),
-      partner = leaf.endsWith('Exception') ? leaf.slice(0, -9) : leaf + 'Exception',
-      other = parent ? parent + '.' + partner : partner;
-    if (v !== null && fields.has(other) && at(b, other) !== null && at(b, other) !== undefined)
-      invalid(m + ' and ' + other + ' are one union; set one of them.');
+    set.rule(m, () => {
+      const v = at(b, m);
+      if (v === undefined) invalid(m + ' is in updateMask without a value; give null to clear it.');
+      check(
+        f.type,
+        v,
+        m,
+        m.split('.').length > 1
+          ? m
+              .split('.')
+              .slice(0, -1)
+              .reduce((t, k) => schema.get(t)?.get(k)?.type ?? t, 'Lodging')
+          : 'Lodging',
+        set,
+      );
+      const leaf = m.split('.').at(-1)!,
+        parent = m.split('.').slice(0, -1).join('.'),
+        partner = leaf.endsWith('Exception') ? leaf.slice(0, -9) : leaf + 'Exception',
+        other = parent ? parent + '.' + partner : partner;
+      if (v !== null && fields.has(other) && at(b, other) !== null && at(b, other) !== undefined)
+        invalid(m + ' and ' + other + ' are one union; set one of them.');
+    });
   }
-  const codes = (Array.isArray(b.guestUnits) ? b.guestUnits : []).flatMap(u =>
-    obj(u) && Array.isArray(u.codes) ? u.codes : [],
-  );
-  if (new Set(codes).size !== codes.length) invalid('Each guest unit code is unique within the lodging.');
+  set.rule('guestUnits', () => {
+    const codes = (Array.isArray(b.guestUnits) ? b.guestUnits : []).flatMap(u =>
+      obj(u) && Array.isArray(u.codes) ? u.codes : [],
+    );
+    if (new Set(codes).size !== codes.length) invalid('Each guest unit code is unique within the lodging.');
+  });
+  set.done();
 }
 export function assertBusinessLodgingScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))
