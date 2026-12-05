@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta pixels of an ad account, Marketing API v25.0 ("Ad Account Adspixels" and "Ad Pixel" references, checked
@@ -56,28 +57,41 @@ export function assertMetaPixel(p: CompiledRequest): void {
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
   if (kind === 'create' && p.path.split('/')[2] !== 'act_' + account(p.accountId))
     fail('ACCOUNT_SCOPE_MISMATCH', 'Create the pixel in the selected ad account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Pixel writes take no query or header overrides.');
+  // r25-violations-waves-2a: every broken rule at once; the body object is a guard.
+  const set = violationSet('INVALID_META_PIXEL');
+  set.rule('headers', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Pixel writes take no query or header overrides.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Send a native object body.');
-  const data = Object.keys(b).filter(k => customerData.includes(k));
-  if (data.length)
-    invalid(
-      'Advanced matching, data use, first-party cookie and server event settings (' +
-        data.join(', ') +
-        ') concern customer data and are not changed here.',
-    );
-  const extra = Object.keys(b).filter(k => k !== 'name');
-  if (extra.length) invalid('A pixel ' + kind + ' takes only name, not ' + extra.join(', ') + '.');
-  const n = b.name;
-  if (
-    typeof n !== 'string' ||
-    !n.trim() ||
-    n !== n.trim() ||
-    [...n].length > nameMax ||
-    /[\u0000-\u001f\u007f]/.test(n)
-  )
-    invalid('name has 1–' + nameMax + ' characters without surrounding spaces or control characters.');
+  if (!set.rule('body', () => !object(b) && invalid('Send a native object body.'))) return set.done();
+  const body = b as JsonObject;
+  set.rule('body', () => {
+    const data = Object.keys(body).filter(k => customerData.includes(k));
+    if (data.length)
+      invalid(
+        'Advanced matching, data use, first-party cookie and server event settings (' +
+          data.join(', ') +
+          ') concern customer data and are not changed here.',
+      );
+  });
+  // The customer-data fields were named by the rule above, so this one names the others.
+  set.rule('body', () => {
+    const extra = Object.keys(body).filter(k => k !== 'name' && !customerData.includes(k));
+    if (extra.length) invalid('A pixel ' + kind + ' takes only name, not ' + extra.join(', ') + '.');
+  });
+  set.rule('name', () => {
+    const n = body.name;
+    if (
+      typeof n !== 'string' ||
+      !n.trim() ||
+      n !== n.trim() ||
+      [...n].length > nameMax ||
+      /[\u0000-\u001f\u007f]/.test(n)
+    )
+      invalid('name has 1–' + nameMax + ' characters without surrounding spaces or control characters.');
+  });
+  set.done();
 }
 /** Connections created before ads_management was granted cannot change pixels. */
 export function assertMetaPixelScope(c: Connection, write = false): void {

@@ -15,6 +15,7 @@ import {
   readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta product catalogs themselves, opened by the owner on 2026-09-29. Meta's references (read 2026-09-29): "Business
@@ -96,42 +97,65 @@ function checkDisplay(v: unknown): void {
 export function assertMetaProductCatalog(p: CompiledRequest): void {
   const kind = metaProductCatalogKind(p);
   if (!kind) return;
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Catalog writes take their parameters in the body, without query or header overrides.');
-  const b = p.body === undefined ? {} : p.body;
-  if (!object(b)) invalid('Send the catalog parameters as an object.');
+  // r25-violations-waves-2a: every broken rule at once; the body object is a guard of the field rules.
+  const set = violationSet('INVALID_META_PRODUCT_CATALOG');
+  set.rule('headers', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Catalog writes take their parameters in the body, without query or header overrides.');
+  });
+  const raw = p.body === undefined ? {} : p.body;
+  if (!set.rule('body', () => !object(raw) && invalid('Send the catalog parameters as an object.'))) return set.done();
+  const b = raw as JsonObject;
   if (kind === 'delete') {
-    if (Object.keys(b).length)
-      invalid(
-        'Deletion takes only the catalog in the path. AMCP never sends allow_delete_catalog_with_live_product_set: Meta blocks deleting a catalog with live product sets, and that block stays.',
-      );
-    return;
+    set.rule('body', () => {
+      if (Object.keys(b).length)
+        invalid(
+          'Deletion takes only the catalog in the path. AMCP never sends allow_delete_catalog_with_live_product_set: Meta blocks deleting a catalog with live product sets, and that block stays.',
+        );
+    });
+    return set.done();
   }
-  if (b.partner_integration !== undefined)
-    invalid('partner_integration carries an external access token; credentials never pass through AMCP.');
+  set.rule('partner_integration', () => {
+    if (b.partner_integration !== undefined)
+      invalid('partner_integration carries an external access token; credentials never pass through AMCP.');
+  });
   const fields =
     kind === 'create'
       ? ['name', 'vertical', 'da_display_settings']
       : ['name', 'da_display_settings', 'default_image_url', 'fallback_image_url'];
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length)
-    invalid(
-      'A catalog ' +
-        (kind === 'create' ? 'creation' : 'update') +
-        ' takes ' +
-        fields.join(', ') +
-        '; store, flight, destination, segment and vertical options stay outside. Unqualified: ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (kind === 'update' && !Object.keys(b).length) invalid('Name what changes: ' + fields.join(', ') + '.');
-  if ((kind === 'create' || b.name !== undefined) && !text(b.name, 255))
-    invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
-  if (b.vertical !== undefined && b.vertical !== 'commerce')
-    invalid("AMCP creates commerce catalogs (Meta's default); other verticals stay outside.");
-  if (b.da_display_settings !== undefined) checkDisplay(b.da_display_settings);
+  set.rule('body', () => {
+    // partner_integration has its own sentence above.
+    const extra = Object.keys(b).filter(k => !fields.includes(k) && k !== 'partner_integration');
+    if (extra.length)
+      invalid(
+        'A catalog ' +
+          (kind === 'create' ? 'creation' : 'update') +
+          ' takes ' +
+          fields.join(', ') +
+          '; store, flight, destination, segment and vertical options stay outside. Unqualified: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  set.rule('body', () => {
+    if (kind === 'update' && !Object.keys(b).length) invalid('Name what changes: ' + fields.join(', ') + '.');
+  });
+  set.rule('name', () => {
+    if ((kind === 'create' || b.name !== undefined) && !text(b.name, 255))
+      invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+  });
+  set.rule('vertical', () => {
+    if (b.vertical !== undefined && b.vertical !== 'commerce')
+      invalid("AMCP creates commerce catalogs (Meta's default); other verticals stay outside.");
+  });
+  set.rule('da_display_settings', () => {
+    if (b.da_display_settings !== undefined) checkDisplay(b.da_display_settings);
+  });
   for (const k of ['default_image_url', 'fallback_image_url'])
-    if (b[k] !== undefined && !httpsUrl(b[k])) invalid(k + ' is an HTTPS address without credentials.');
+    set.rule(k, () => {
+      if (b[k] !== undefined && !httpsUrl(b[k])) invalid(k + ' is an HTTPS address without credentials.');
+    });
+  set.done();
 }
 const graph = (p: CompiledRequest, path: string, query: JsonObject, page: Page = {}): Read =>
   readOf<Read>(p, {
