@@ -4,6 +4,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn A/B tests, per the "A/B Testing Management API" of the Marketing API (li-lms-2025-10 to li-lms-2026-09, checked
@@ -83,112 +84,172 @@ function text(v: unknown, label: string, max: number, optional = false): void {
         ' characters without surrounding spaces or control characters.',
     );
 }
-function cells(v: unknown): void {
-  if (!Array.isArray(v) || v.length !== 2) invalid('cells lists exactly two cells.');
-  let sum = 0;
+// r25-violations-waves-3b: every cell rule is collected; a cell that is no valid shape is judged by that rule alone.
+function cells(v: unknown, set: ReturnType<typeof violationSet>): void {
+  if (!set.rule('cells', () => (!Array.isArray(v) || v.length !== 2 ? invalid('cells lists exactly two cells.') : undefined)))
+    return;
+  let sum = 0,
+    weights = true;
   const seen = new Set<string>();
   (v as unknown[]).forEach((c, i) => {
+    const at = 'cells[' + i + ']';
     if (
-      !object(c) ||
-      Object.keys(c).some(k => !['name', 'description', 'trafficWeight', 'reference'].includes(k)) ||
-      !object(c.reference) ||
-      Object.keys(c.reference).some(k => k !== 'campaign')
+      !set.rule(at, () => {
+        if (
+          !object(c) ||
+          Object.keys(c).some(k => !['name', 'description', 'trafficWeight', 'reference'].includes(k)) ||
+          !object(c.reference) ||
+          Object.keys(c.reference).some(k => k !== 'campaign')
+        )
+          invalid(at + ' takes name, description, trafficWeight and reference.campaign.');
+      })
+    ) {
+      weights = false;
+      return;
+    }
+    const cell = c as JsonObject;
+    set.rule(at + '.name', () => text(cell.name, at + '.name', 99));
+    set.rule(at + '.description', () => text(cell.description, at + '.description', 499, true));
+    const weight = set.rule(at + '.trafficWeight', () => {
+      if (!Number.isInteger(cell.trafficWeight) || cell.trafficWeight < 1 || cell.trafficWeight > 99)
+        invalid(at + '.trafficWeight is a whole percent from 1 to 99.');
+    });
+    if (weight) sum += cell.trafficWeight;
+    else weights = false;
+    let id: string | undefined;
+    if (
+      set.rule(at + '.reference.campaign', () => {
+        id = campaignId((cell.reference as JsonObject).campaign);
+        if (!id) invalid(at + '.reference.campaign is a sponsored campaign URN.');
+      })
     )
-      invalid('cells[' + i + '] takes name, description, trafficWeight and reference.campaign.');
-    text(c.name, 'cells[' + i + '].name', 99);
-    text(c.description, 'cells[' + i + '].description', 499, true);
-    if (!Number.isInteger(c.trafficWeight) || c.trafficWeight < 1 || c.trafficWeight > 99)
-      invalid('cells[' + i + '].trafficWeight is a whole percent from 1 to 99.');
-    const id = campaignId(c.reference.campaign);
-    if (!id) invalid('cells[' + i + '].reference.campaign is a sponsored campaign URN.');
-    if (seen.has(id!)) invalid('The two cells use different campaigns.');
-    seen.add(id!);
-    sum += c.trafficWeight;
+      set.rule('cells', () => {
+        if (seen.has(id!)) invalid('The two cells use different campaigns.');
+        seen.add(id!);
+      });
   });
-  if (sum !== 100) invalid('The traffic weights of the cells add up to 100.');
+  if (weights) set.rule('cells', () => (sum !== 100 ? invalid('The traffic weights of the cells add up to 100.') : undefined));
 }
 export function assertLinkedInAb(p: CompiledRequest): void {
   const kind = linkedinAbKind(p);
   if (!kind) return;
   account(p);
-  const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (
-    (kind === 'create' && method !== undefined && method !== 'CREATE') ||
-    (kind === 'update' && method !== 'PARTIAL_UPDATE') ||
-    (kind === 'delete' && method !== undefined && method !== 'DELETE')
-  )
-    invalid(
-      kind === 'update'
-        ? 'An experiment update is a PARTIAL_UPDATE (X-RestLi-Method).'
-        : 'The REST.li method must match this ' + p.method + '.',
-    );
-  if (Object.keys(p.query).length) invalid('Experiment writes take no query parameters.');
+  // r25-violations-waves-3b: every independent rule is answered at once; the account selection above stays first and alone.
+  const set = violationSet('INVALID_LINKEDIN_AB_TEST'),
+    method = p.headers['X-RestLi-Method']?.toUpperCase();
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  set.rule('headers', () => {
+    if (
+      (kind === 'create' && method !== undefined && method !== 'CREATE') ||
+      (kind === 'update' && method !== 'PARTIAL_UPDATE') ||
+      (kind === 'delete' && method !== undefined && method !== 'DELETE')
+    )
+      invalid(
+        kind === 'update'
+          ? 'An experiment update is a PARTIAL_UPDATE (X-RestLi-Method).'
+          : 'The REST.li method must match this ' + p.method + '.',
+      );
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Experiment writes take no query parameters.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
-      invalid('Deleting an experiment takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
+        invalid('Deleting an experiment takes no body.');
+    });
+    return set.done();
   }
   const b = p.body;
-  if (!object(b)) invalid('Provide the native experiment body.');
-  if (
-    kind === 'update' &&
-    (Object.keys(b).some(k => k !== 'patch') ||
-      !object(b.patch) ||
-      Object.keys(b.patch).some(k => k !== '$set') ||
-      !object(b.patch.$set) ||
-      !Object.keys(b.patch.$set).length)
-  )
-    invalid('The patch sets whole top-level fields with $set.');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Provide the native experiment body.'));
+    return set.done();
+  }
+  if (kind === 'update')
+    set.rule('patch', () => {
+      if (
+        Object.keys(b).some(k => k !== 'patch') ||
+        !object(b.patch) ||
+        Object.keys(b.patch).some(k => k !== '$set') ||
+        !object(b.patch.$set) ||
+        !Object.keys(b.patch.$set).length
+      )
+        invalid('The patch sets whole top-level fields with $set.');
+    });
   const v = values(p),
     allowed = kind === 'create' ? ['account', ...fields] : fields,
     extra = Object.keys(v).filter(k => !allowed.includes(k));
   if (extra.length)
-    invalid(
-      (extra.includes('account') ? 'The account of an experiment never changes. ' : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
+    set.rule('fields', () =>
+      invalid(
+        (extra.includes('account') ? 'The account of an experiment never changes. ' : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      ),
     );
   if (kind === 'create') {
-    if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
-    for (const f of [
-      'name',
-      'keyMetric',
-      'confidence',
-      'scheduledStartAt',
-      'scheduledEndAt',
-      'userIntendedState',
-      'cells',
-    ])
-      if (v[f] === undefined) invalid('A new experiment needs ' + f + '.');
-    if (!['DRAFT', 'ACTIVE'].includes(v.userIntendedState)) invalid('A new experiment starts DRAFT or ACTIVE.');
+    set.rule('account', () => {
+      if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
+    });
+    for (const f of ['name', 'keyMetric', 'confidence', 'scheduledStartAt', 'scheduledEndAt', 'userIntendedState', 'cells'])
+      if (v[f] === undefined) set.rule(f, () => invalid('A new experiment needs ' + f + '.'));
+    // A missing state is already refused by the rule above.
+    if (v.userIntendedState !== undefined)
+      set.rule('userIntendedState', () => {
+        if (!['DRAFT', 'ACTIVE'].includes(v.userIntendedState)) invalid('A new experiment starts DRAFT or ACTIVE.');
+      });
   }
-  if (v.name !== undefined) text(v.name, 'name', 100);
-  text(v.description, 'description', 1000, true);
-  if (v.keyMetric !== undefined && !metrics.includes(v.keyMetric)) invalid('keyMetric is CPC, CPM, CPV or CPMS.');
-  if (v.confidence !== undefined && (!Number.isInteger(v.confidence) || v.confidence < 51 || v.confidence > 99))
-    invalid('confidence is a whole percent from 51 to 99.');
-  if (v.userIntendedState !== undefined && !states.includes(v.userIntendedState))
-    invalid('userIntendedState is ACTIVE, CANCELED, DRAFT or PAUSED.');
-  if (v.autoStop !== undefined && !stops.includes(v.autoStop)) invalid('autoStop is ' + stops.join(', ') + '.');
+  if (v.name !== undefined) set.rule('name', () => text(v.name, 'name', 100));
+  set.rule('description', () => text(v.description, 'description', 1000, true));
+  if (v.keyMetric !== undefined)
+    set.rule('keyMetric', () => {
+      if (!metrics.includes(v.keyMetric)) invalid('keyMetric is CPC, CPM, CPV or CPMS.');
+    });
+  if (v.confidence !== undefined)
+    set.rule('confidence', () => {
+      if (!Number.isInteger(v.confidence) || v.confidence < 51 || v.confidence > 99)
+        invalid('confidence is a whole percent from 51 to 99.');
+    });
+  // A create's refused create-state is judged once, by the create rule; the generic list adds only for another state value.
+  if (v.userIntendedState !== undefined && !(kind === 'create' && !['DRAFT', 'ACTIVE'].includes(v.userIntendedState)))
+    set.rule('userIntendedState', () => {
+      if (!states.includes(v.userIntendedState)) invalid('userIntendedState is ACTIVE, CANCELED, DRAFT or PAUSED.');
+    });
+  if (v.autoStop !== undefined)
+    set.rule('autoStop', () => {
+      if (!stops.includes(v.autoStop)) invalid('autoStop is ' + stops.join(', ') + '.');
+    });
+  const timed: Record<string, boolean> = {};
   for (const f of ['scheduledStartAt', 'scheduledEndAt'])
-    if (v[f] !== undefined && (!Number.isSafeInteger(v[f]) || v[f] <= 0))
-      invalid(f + ' is an epoch time in milliseconds.');
-  if (v.scheduledStartAt !== undefined && v.scheduledEndAt !== undefined) {
-    if (v.scheduledEndAt <= v.scheduledStartAt) invalid('scheduledEndAt comes after scheduledStartAt.');
-    if (v.scheduledEndAt - v.scheduledStartAt > 90 * day) invalid('An experiment runs for at most 90 days.');
+    if (v[f] !== undefined)
+      timed[f] = set.rule(f, () => {
+        if (!Number.isSafeInteger(v[f]) || v[f] <= 0) invalid(f + ' is an epoch time in milliseconds.');
+      });
+  if (timed.scheduledStartAt && timed.scheduledEndAt) {
+    set.rule('scheduledEndAt', () => {
+      if (v.scheduledEndAt <= v.scheduledStartAt) invalid('scheduledEndAt comes after scheduledStartAt.');
+    });
+    set.rule('scheduledEndAt', () => {
+      if (v.scheduledEndAt - v.scheduledStartAt > 90 * day) invalid('An experiment runs for at most 90 days.');
+    });
   }
-  if (v.scheduledEndAt !== undefined && (v.scheduledEndAt <= Date.now() || v.scheduledEndAt > Date.now() + 180 * day))
-    invalid('scheduledEndAt is in the future and at most 180 days ahead.');
-  if (v.cells !== undefined) cells(v.cells);
+  if (timed.scheduledEndAt)
+    set.rule('scheduledEndAt', () => {
+      if (v.scheduledEndAt <= Date.now() || v.scheduledEndAt > Date.now() + 180 * day)
+        invalid('scheduledEndAt is in the future and at most 180 days ahead.');
+    });
+  if (v.cells !== undefined) cells(v.cells, set);
+  set.done();
 }
 export function assertLinkedInAbScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

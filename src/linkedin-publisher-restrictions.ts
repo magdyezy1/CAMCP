@@ -3,6 +3,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn Audience Network publisher lists, per "Manage Audience Restrictions" of the Marketing API (li-lms-2025-10 to
@@ -63,82 +64,126 @@ export function assertLinkedInPublisher(p: CompiledRequest): void {
   const kind = linkedinPublisherKind(p);
   if (!kind) return;
   account(p);
-  const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (method !== undefined && method !== (kind === 'restriction' ? 'CREATE' : 'UPDATE'))
-    invalid(
-      kind === 'restriction'
-        ? 'Registering a list is a CREATE.'
-        : 'Account trust preferences are replaced with an UPDATE (PUT).',
-    );
-  if (Object.keys(p.query).length)
-    invalid(
-      kind === 'restriction'
-        ? 'Registering a list takes no query; upload and download URL actions are outside this contract.'
-        : 'Account trust preferences take no query parameters.',
-    );
-  const b = p.body;
-  if (!object(b)) invalid('Provide the native body.');
-  if (kind === 'restriction') {
-    if (Object.keys(b).some(k => !['dataId', 'entity', 'fileName', 'type', 'surface'].includes(k)))
-      invalid('A publisher list takes dataId, entity, fileName, type and surface.');
-    // r25-provider-deadlines: surface is required from LinkedIn-Version 202611 and unknown before it.
-    if (Number(p.headers['LinkedIn-Version']) >= 202611) {
-      if (!surfaces.includes(b.surface as string))
-        invalid(
-          'surface is required from LinkedIn-Version 202611: LAN (LinkedIn Audience Network) or CTV (Connected TV). It is set once, when the list is created, and BOTH is not accepted. Ask which surface the list is for.',
-        );
-    } else if (b.surface !== undefined)
-      invalid(
-        'LinkedIn-Version ' +
-          p.headers['LinkedIn-Version'] +
-          ' does not accept surface; omit it, or send LinkedIn-Version 202611 or later.',
-      );
-    if (typeof b.dataId !== 'string' || !/^urn:li:media:\/[A-Za-z0-9_-]{8,512}\.csv$/.test(b.dataId))
-      invalid(
-        'dataId is the media URN of the uploaded CSV, such as urn:li:media:/AAUQ...csv, from the location header of the upload.',
-      );
-    if (b.entity !== accountUrn(p)) invalid('entity is the selected sponsored account URN.');
+  // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
+  const rules = violationSet('INVALID_LINKEDIN_PUBLISHER_RESTRICTION'),
+    method = p.headers['X-RestLi-Method']?.toUpperCase();
+  rules.rule('headers', () => {
     if (
-      typeof b.fileName !== 'string' ||
-      !b.fileName.trim() ||
-      b.fileName !== b.fileName.trim() ||
-      [...b.fileName].length > 255 ||
-      /[\u0000-\u001f]/.test(b.fileName)
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
     )
-      invalid('fileName has 1–255 characters without surrounding spaces or control characters.');
-    if (b.type !== undefined && !['BLOCKLIST', 'ALLOWLIST'].includes(b.type as string))
-      invalid('type is BLOCKLIST (the default) or ALLOWLIST.');
-    return;
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  rules.rule('headers', () => {
+    if (method !== undefined && method !== (kind === 'restriction' ? 'CREATE' : 'UPDATE'))
+      invalid(
+        kind === 'restriction'
+          ? 'Registering a list is a CREATE.'
+          : 'Account trust preferences are replaced with an UPDATE (PUT).',
+      );
+  });
+  rules.rule('query', () => {
+    if (Object.keys(p.query).length)
+      invalid(
+        kind === 'restriction'
+          ? 'Registering a list takes no query; upload and download URL actions are outside this contract.'
+          : 'Account trust preferences take no query parameters.',
+      );
+  });
+  const b = p.body,
+    pathRule = () => {
+      if (p.path.split('/').at(-1) !== account(p)) invalid('The path names the selected sponsored account.');
+    };
+  if (!object(b)) {
+    rules.rule('body', () => invalid('Provide the native body.'));
+    // The path rule does not read the body.
+    if (kind === 'preferences') rules.rule('path', pathRule);
+    return rules.done();
   }
-  if (p.path.split('/').at(-1) !== account(p)) invalid('The path names the selected sponsored account.');
+  if (kind === 'restriction') {
+    rules.rule('body', () => {
+      if (Object.keys(b).some(k => !['dataId', 'entity', 'fileName', 'type', 'surface'].includes(k)))
+        invalid('A publisher list takes dataId, entity, fileName, type and surface.');
+    });
+    // r25-provider-deadlines: surface is required from LinkedIn-Version 202611 and unknown before it.
+    rules.rule('surface', () => {
+      if (Number(p.headers['LinkedIn-Version']) >= 202611) {
+        if (!surfaces.includes(b.surface as string))
+          invalid(
+            'surface is required from LinkedIn-Version 202611: LAN (LinkedIn Audience Network) or CTV (Connected TV). It is set once, when the list is created, and BOTH is not accepted. Ask which surface the list is for.',
+          );
+      } else if (b.surface !== undefined)
+        invalid(
+          'LinkedIn-Version ' +
+            p.headers['LinkedIn-Version'] +
+            ' does not accept surface; omit it, or send LinkedIn-Version 202611 or later.',
+        );
+    });
+    rules.rule('dataId', () => {
+      if (typeof b.dataId !== 'string' || !/^urn:li:media:\/[A-Za-z0-9_-]{8,512}\.csv$/.test(b.dataId))
+        invalid(
+          'dataId is the media URN of the uploaded CSV, such as urn:li:media:/AAUQ...csv, from the location header of the upload.',
+        );
+    });
+    rules.rule('entity', () => {
+      if (b.entity !== accountUrn(p)) invalid('entity is the selected sponsored account URN.');
+    });
+    rules.rule('fileName', () => {
+      if (
+        typeof b.fileName !== 'string' ||
+        !b.fileName.trim() ||
+        b.fileName !== b.fileName.trim() ||
+        [...b.fileName].length > 255 ||
+        /[\u0000-\u001f]/.test(b.fileName)
+      )
+        invalid('fileName has 1–255 characters without surrounding spaces or control characters.');
+    });
+    rules.rule('type', () => {
+      if (b.type !== undefined && !['BLOCKLIST', 'ALLOWLIST'].includes(b.type as string))
+        invalid('type is BLOCKLIST (the default) or ALLOWLIST.');
+    });
+    return rules.done();
+  }
+  rules.rule('path', pathRule);
   const o = b.offsiteAccountPreferences,
     f = object(o) ? o.publisherRestrictionFiles : undefined;
+  // The body shape guards the list rules, which read the two lists.
   if (
-    Object.keys(b).some(k => k !== 'offsiteAccountPreferences') ||
-    !object(o) ||
-    Object.keys(o).some(k => k !== 'publisherRestrictionFiles') ||
-    !object(f) ||
-    Object.keys(f).sort().join() !== 'exclude,include'
+    !rules.rule('body', () => {
+      if (
+        Object.keys(b).some(k => k !== 'offsiteAccountPreferences') ||
+        !object(o) ||
+        Object.keys(o).some(k => k !== 'publisherRestrictionFiles') ||
+        !object(f) ||
+        Object.keys(f).sort().join() !== 'exclude,include'
+      )
+        invalid(
+          'Send {offsiteAccountPreferences: {publisherRestrictionFiles: {include: [...], exclude: [...]}}} with both lists, empty when unused; the PUT replaces them.',
+        );
+    })
   )
-    invalid(
-      'Send {offsiteAccountPreferences: {publisherRestrictionFiles: {include: [...], exclude: [...]}}} with both lists, empty when unused; the PUT replaces them.',
-    );
+    return rules.done();
   const all: string[] = [];
+  let held = true;
   for (const k of ['include', 'exclude']) {
-    const v = f[k];
-    if (!Array.isArray(v) || v.length > maxFiles || v.some(x => !fileUrn(x)) || new Set(v).size !== v.length)
-      invalid(k + ' lists at most ' + maxFiles + ' different urn:li:adPublisherFile URNs.');
-    all.push(...(v as string[]));
+    const v = (f as JsonObject)[k];
+    if (
+      rules.rule(k, () => {
+        if (!Array.isArray(v) || v.length > maxFiles || v.some(x => !fileUrn(x)) || new Set(v).size !== v.length)
+          invalid(k + ' lists at most ' + maxFiles + ' different urn:li:adPublisherFile URNs.');
+      })
+    )
+      all.push(...(v as string[]));
+    else held = false;
   }
-  if (new Set(all).size !== all.length) invalid('A publisher file is either allowed or blocked, not both.');
+  if (held)
+    rules.rule('exclude', () => {
+      if (new Set(all).size !== all.length) invalid('A publisher file is either allowed or blocked, not both.');
+    });
+  rules.done();
 }
 export function assertLinkedInPublisherScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

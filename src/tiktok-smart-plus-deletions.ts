@@ -4,6 +4,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {tiktokSmartPlusStatusRoute, tiktokSmartPlusStatusSource} from './tiktok-smart-plus-status.js';
 
 /**
@@ -86,24 +87,33 @@ export function assertTiktokSmartPlusDeletion(p: CompiledRequest): void {
   if (!kind) return;
   const body = object(p.body),
     field = ids[kind];
-  const extra = Object.keys(body).find(k => !['advertiser_id', field, 'operation_status'].includes(k));
-  if (extra === 'postback_window_mode')
-    invalid(
-      extra,
-      '"postback_window_mode" is outside the qualified Smart+ deletion contract; SKAN 4.0 postback windows need their own review.',
-    );
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified Smart+ deletion contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== p.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  const list = body[field];
-  if (
-    !Array.isArray(list) ||
-    !list.length ||
-    list.length > maxIds ||
-    !list.every(numeric) ||
-    new Set(list).size !== list.length
-  )
-    invalid(field, field + ' must list 1 to ' + maxIds + ' unique numeric IDs.');
+  // r25-violations-waves-3b (#73): the three rules are independent, so each is judged and the deletion is refused once with all.
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_DELETION');
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(k => !['advertiser_id', field, 'operation_status'].includes(k));
+    if (extra === 'postback_window_mode')
+      invalid(
+        extra,
+        '"postback_window_mode" is outside the qualified Smart+ deletion contract; SKAN 4.0 postback windows need their own review.',
+      );
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified Smart+ deletion contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== p.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule(field, () => {
+    const list = body[field];
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.length > maxIds ||
+      !list.every(numeric) ||
+      new Set(list).size !== list.length
+    )
+      invalid(field, field + ' must list 1 to ' + maxIds + ' unique numeric IDs.');
+  });
+  set.done();
 }
 
 /**

@@ -2,6 +2,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Account-level TikTok brand safety, per API for Business v1.3 "Update the Pangle block list", "Get the Pangle block
@@ -64,64 +65,107 @@ function edit(p: CompiledRequest): {kind: Kind; pangle?: Pangle; hub?: Hub} {
   if (!obj(p.body)) invalid('Provide the native request object.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.');
+  // r25-violations-waves-3b (row 238): the independent rules of each update answer at once; the account scope above stays first and alone.
+  const set = violationSet('INVALID_TIKTOK_BRAND_SAFETY');
   if (kind === 'pangle') {
-    if (Object.keys(b).some(k => !['advertiser_id', 'add_app_list', 'delete_app_list', 'clear_old_app'].includes(k)))
-      invalid('The Pangle block list update takes add_app_list, delete_app_list and clear_old_app only.');
-    if (b.clear_old_app !== undefined && typeof b.clear_old_app !== 'boolean')
-      invalid('clear_old_app must be a boolean.');
-    const add = apps(b.add_app_list, 'add_app_list'),
-      remove = apps(b.delete_app_list, 'delete_app_list'),
-      clear = b.clear_old_app === true;
-    if (clear && remove.length)
-      invalid(
-        'clear_old_app replaces the whole list; delete_app_list would be ignored. Send only the apps to keep in add_app_list.',
-      );
-    if (!add.length && !remove.length && !clear) invalid('Add or delete at least one app, or clear the list.');
-    if (add.some(a => remove.includes(a))) invalid('An app cannot be added and deleted in the same review.');
+    set.rule('request', () => {
+      if (Object.keys(b).some(k => !['advertiser_id', 'add_app_list', 'delete_app_list', 'clear_old_app'].includes(k)))
+        invalid('The Pangle block list update takes add_app_list, delete_app_list and clear_old_app only.');
+    });
+    const clearHeld = set.rule('clear_old_app', () => {
+      if (b.clear_old_app !== undefined && typeof b.clear_old_app !== 'boolean')
+        invalid('clear_old_app must be a boolean.');
+    });
+    let add: string[] = [],
+      remove: string[] = [];
+    const addHeld = set.rule('add_app_list', () => {
+      add = apps(b.add_app_list, 'add_app_list');
+    });
+    const removeHeld = set.rule('delete_app_list', () => {
+      remove = apps(b.delete_app_list, 'delete_app_list');
+    });
+    const clear = b.clear_old_app === true;
+    // The three rules below read the lists and the flag: each waits for the rules that judged them.
+    if (clearHeld && removeHeld)
+      set.rule('clear_old_app', () => {
+        if (clear && remove.length)
+          invalid(
+            'clear_old_app replaces the whole list; delete_app_list would be ignored. Send only the apps to keep in add_app_list.',
+          );
+      });
+    if (clearHeld && addHeld && removeHeld)
+      set.rule('request', () => {
+        if (!add.length && !remove.length && !clear) invalid('Add or delete at least one app, or clear the list.');
+      });
+    if (addHeld && removeHeld)
+      set.rule('add_app_list', () => {
+        if (add.some(a => remove.includes(a))) invalid('An app cannot be added and deleted in the same review.');
+      });
+    set.done();
     return {kind, pangle: {add, remove, clear}};
   }
-  if (
-    Object.keys(b).some(
-      k =>
-        ![
-          'advertiser_id',
-          'cover_all_ad_objectives',
-          'brand_safety_type',
-          'category_exclusion_ids',
-          'vertical_sensitivity_id',
-        ].includes(k),
+  set.rule('request', () => {
+    if (
+      Object.keys(b).some(
+        k =>
+          ![
+            'advertiser_id',
+            'cover_all_ad_objectives',
+            'brand_safety_type',
+            'category_exclusion_ids',
+            'vertical_sensitivity_id',
+          ].includes(k),
+      )
     )
-  )
-    invalid(
-      'The Brand Safety Hub update takes cover_all_ad_objectives, brand_safety_type, category_exclusion_ids and vertical_sensitivity_id only.',
-    );
-  if (typeof b.cover_all_ad_objectives !== 'boolean')
-    invalid('cover_all_ad_objectives is required and must be a boolean.');
+      invalid(
+        'The Brand Safety Hub update takes cover_all_ad_objectives, brand_safety_type, category_exclusion_ids and vertical_sensitivity_id only.',
+      );
+  });
+  set.rule('cover_all_ad_objectives', () => {
+    if (typeof b.cover_all_ad_objectives !== 'boolean')
+      invalid('cover_all_ad_objectives is required and must be a boolean.');
+  });
   const settings = ['brand_safety_type', 'category_exclusion_ids', 'vertical_sensitivity_id'].filter(
     k => b[k] !== undefined,
   );
-  if (!settings.length) return {kind, hub: {cover: b.cover_all_ad_objectives}};
-  if (!tiers.includes(b.brand_safety_type))
-    invalid(
-      'brand_safety_type must be EXPANDED_INVENTORY, STANDARD_INVENTORY or LIMITED_INVENTORY, sent together with the other settings.',
-    );
-  if (b.brand_safety_type === 'EXPANDED_INVENTORY') {
-    if (b.category_exclusion_ids !== undefined || b.vertical_sensitivity_id !== undefined)
-      invalid('Category exclusions and vertical sensitivity apply only to STANDARD_INVENTORY and LIMITED_INVENTORY.');
+  if (!settings.length) {
+    set.done();
+    return {kind, hub: {cover: b.cover_all_ad_objectives}};
+  }
+  const tierHeld = set.rule('brand_safety_type', () => {
+    if (!tiers.includes(b.brand_safety_type))
+      invalid(
+        'brand_safety_type must be EXPANDED_INVENTORY, STANDARD_INVENTORY or LIMITED_INVENTORY, sent together with the other settings.',
+      );
+  });
+  // The settings that follow depend on the tier: with a tier that was refused there is no telling which of them apply.
+  if (tierHeld && b.brand_safety_type === 'EXPANDED_INVENTORY') {
+    set.rule('category_exclusion_ids', () => {
+      if (b.category_exclusion_ids !== undefined || b.vertical_sensitivity_id !== undefined)
+        invalid('Category exclusions and vertical sensitivity apply only to STANDARD_INVENTORY and LIMITED_INVENTORY.');
+    });
+    set.done();
     return {kind, hub: {cover: b.cover_all_ad_objectives, tier: b.brand_safety_type}};
   }
-  if (
-    !Array.isArray(b.category_exclusion_ids) ||
-    b.category_exclusion_ids.some((id: unknown) => typeof id !== 'string' || !numeric.test(id)) ||
-    new Set(b.category_exclusion_ids).size !== b.category_exclusion_ids.length
-  )
-    invalid(
-      'category_exclusion_ids must list distinct category IDs from /tool/content_exclusion/get/ (an empty list excludes none).',
-    );
-  if (typeof b.vertical_sensitivity_id !== 'string' || !numeric.test(b.vertical_sensitivity_id))
-    invalid(
-      'vertical_sensitivity_id must be a vertical category ID from /tool/content_exclusion/get/; TikTok needs the three settings together.',
-    );
+  if (tierHeld) {
+    set.rule('category_exclusion_ids', () => {
+      if (
+        !Array.isArray(b.category_exclusion_ids) ||
+        b.category_exclusion_ids.some((id: unknown) => typeof id !== 'string' || !numeric.test(id)) ||
+        new Set(b.category_exclusion_ids).size !== b.category_exclusion_ids.length
+      )
+        invalid(
+          'category_exclusion_ids must list distinct category IDs from /tool/content_exclusion/get/ (an empty list excludes none).',
+        );
+    });
+    set.rule('vertical_sensitivity_id', () => {
+      if (typeof b.vertical_sensitivity_id !== 'string' || !numeric.test(b.vertical_sensitivity_id))
+        invalid(
+          'vertical_sensitivity_id must be a vertical category ID from /tool/content_exclusion/get/; TikTok needs the three settings together.',
+        );
+    });
+  }
+  set.done();
   return {
     kind,
     hub: {

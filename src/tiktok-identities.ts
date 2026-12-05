@@ -4,6 +4,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 
 /**
@@ -27,16 +28,28 @@ function invalid(field: string, message: string): never {
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokIdentity(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(k => !['advertiser_id', 'display_name', 'image_uri'].includes(k));
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified identity contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (typeof body.display_name !== 'string' || !body.display_name.trim())
-    invalid('display_name', 'display_name must be nonempty text.');
-  if ([...body.display_name].length > 100)
-    invalid('display_name', 'display_name has a documented maximum of 100 characters.');
-  if (body.image_uri !== undefined && (typeof body.image_uri !== 'string' || !imageId.test(body.image_uri)))
-    invalid('image_uri', 'image_uri must be a TikTok image ID from /file/image/ad/upload/.');
+  // r25-violations-waves-3b (#71): every rule is judged and the create is refused once with all; the 100-character rule stays in the
+  // display_name rule, because it reads the text that rule checks.
+  const set = violationSet('INVALID_TIKTOK_IDENTITY');
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(k => !['advertiser_id', 'display_name', 'image_uri'].includes(k));
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified identity contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('display_name', () => {
+    if (typeof body.display_name !== 'string' || !body.display_name.trim())
+      invalid('display_name', 'display_name must be nonempty text.');
+    if ([...body.display_name].length > 100)
+      invalid('display_name', 'display_name has a documented maximum of 100 characters.');
+  });
+  set.rule('image_uri', () => {
+    if (body.image_uri !== undefined && (typeof body.image_uri !== 'string' || !imageId.test(body.image_uri)))
+      invalid('image_uri', 'image_uri must be a TikTok image ID from /file/image/ad/upload/.');
+  });
+  set.done();
 }
 
 /** The avatar, when given, is read from the advertiser's asset library before review and before execution. */

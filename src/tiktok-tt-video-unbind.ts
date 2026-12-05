@@ -4,6 +4,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {
   authorizedState,
   isAuthorizedRead,
@@ -53,11 +54,20 @@ function unverified(message: string): never {
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokTtVideoUnbind(p: CompiledRequest): void {
   const body = object(p.body);
-  const extra = Object.keys(body).find(k => k !== 'advertiser_id' && k !== 'item_id');
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified Spark Ads unbind contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== p.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (!numeric(body.item_id)) invalid('item_id', 'item_id must be the numeric ID of an authorized Spark Ads post.');
+  // r25-violations-waves-3b (#75): the three rules are independent, so each is judged and the unbind is refused once with all.
+  const set = violationSet('INVALID_TIKTOK_TT_VIDEO_UNBIND');
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(k => k !== 'advertiser_id' && k !== 'item_id');
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified Spark Ads unbind contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== p.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('item_id', () => {
+    if (!numeric(body.item_id)) invalid('item_id', 'item_id must be the numeric ID of an authorized Spark Ads post.');
+  });
+  set.done();
 }
 
 type Users = Marked & {tiktokTtVideoUsers?: {item_id: string}};

@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Deleting TikTok saved audiences and custom identities, per API for Business v1.3 "Delete Saved Audiences", "Get details
@@ -53,21 +54,31 @@ export function assertTiktokDeletion(p: CompiledRequest): void {
     invalid('This request takes ' + allowed.join(', ') + '.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
+  // r25-violations-waves-3b (#70): an identity's type and ID are independent rules; a saved audience request has one list rule.
+  const set = violationSet('INVALID_TIKTOK_DELETION');
   if (kind === 'identity') {
-    if (b.identity_type !== 'CUSTOMIZED_USER')
-      invalid('identity_type is CUSTOMIZED_USER; TikTok deletes only custom identities.');
-    if (!identityId(b.identity_id)) invalid('identity_id names the custom identity to delete.');
+    set.rule('identity_type', () => {
+      if (b.identity_type !== 'CUSTOMIZED_USER')
+        invalid('identity_type is CUSTOMIZED_USER; TikTok deletes only custom identities.');
+    });
+    set.rule('identity_id', () => {
+      if (!identityId(b.identity_id)) invalid('identity_id names the custom identity to delete.');
+    });
+    set.done();
     return;
   }
   const ids = b.saved_audience_ids;
-  if (
-    !Array.isArray(ids) ||
-    !ids.length ||
-    ids.length > maxAudiences ||
-    ids.some(x => !numeric(x)) ||
-    new Set(ids).size !== ids.length
-  )
-    invalid('saved_audience_ids lists 1–' + maxAudiences + ' different numeric saved audience IDs.');
+  set.rule('saved_audience_ids', () => {
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > maxAudiences ||
+      ids.some(x => !numeric(x)) ||
+      new Set(ids).size !== ids.length
+    )
+      invalid('saved_audience_ids lists 1–' + maxAudiences + ' different numeric saved audience IDs.');
+  });
+  set.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state?: State): Read =>
   stateReadOf<Read>(p, action, path, {advertiser_id: p.accountId, ...query}, {tiktokDeletionState: state});

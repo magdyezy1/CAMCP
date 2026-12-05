@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Snapchat's "Fetch Multiple" reads (Snapchat Marketing API reference, Campaigns, Ad Squads, Ads, Creatives and Media,
@@ -33,29 +34,57 @@ const refuse = (message: string, field = 'payload'): never => {
 export function validateSnapchatByIds(p: CompiledRequest): void {
   const kind = snapchatByIdsKind(p);
   if (!kind) return;
+  // r25-violations-waves-3b: the body, its entries and the query answer together, in the old order (body, entries, query). The body shape
+  // and the size limit are guards for the entries; the query rule judges the query alone.
+  const set = violationSet('INVALID_ARGUMENT');
   const body = p.body;
-  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).join() !== 'entity_ids')
-    refuse('Snapchat reads these by the body {"entity_ids": [{"id": "<id>"}, …]} and nothing else.');
-  const ids = (body as JsonObject).entity_ids;
-  if (!Array.isArray(ids) || !ids.length || ids.length > snapchatByIdsLimit)
-    refuse('entity_ids holds 1–' + snapchatByIdsLimit + ' entries of {"id": "<id>"}.', 'payload.entity_ids');
-  const seen = new Set<string>();
-  ids.forEach((e: unknown, i: number) => {
-    const entry = e as Record<string, unknown>;
+  const entries = () => {
     if (
-      !entry ||
-      typeof entry !== 'object' ||
-      Array.isArray(entry) ||
-      Object.keys(entry).join() !== 'id' ||
-      typeof entry.id !== 'string' ||
-      !/^[\w-]{1,64}$/.test(entry.id)
+      !set.rule('payload', () => {
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).join() !== 'entity_ids')
+          refuse('Snapchat reads these by the body {"entity_ids": [{"id": "<id>"}, …]} and nothing else.');
+      })
     )
-      refuse('Each entity_ids entry is {"id": "<id>"} with a Snapchat ID.', 'payload.entity_ids.' + i);
-    const id = entry.id as string;
-    if (seen.has(id)) refuse('entity_ids names ' + id + ' twice.', 'payload.entity_ids.' + i);
-    seen.add(id);
+      return;
+    const ids = (body as JsonObject).entity_ids;
+    if (
+      !set.rule('payload.entity_ids', () => {
+        if (!Array.isArray(ids) || !ids.length || ids.length > snapchatByIdsLimit)
+          refuse('entity_ids holds 1–' + snapchatByIdsLimit + ' entries of {"id": "<id>"}.', 'payload.entity_ids');
+      })
+    )
+      return;
+    const seen = new Set<string>();
+    (ids as unknown[]).forEach((e, i) => {
+      const at = 'payload.entity_ids.' + i,
+        entry = e as Record<string, unknown>;
+      if (
+        !set.rule(at, () => {
+          if (
+            !entry ||
+            typeof entry !== 'object' ||
+            Array.isArray(entry) ||
+            Object.keys(entry).join() !== 'id' ||
+            typeof entry.id !== 'string' ||
+            !/^[\w-]{1,64}$/.test(entry.id)
+          )
+            refuse('Each entity_ids entry is {"id": "<id>"} with a Snapchat ID.', at);
+        })
+      )
+        return;
+      const id = entry.id as string;
+      set.rule(at, () => {
+        if (seen.has(id)) refuse('entity_ids names ' + id + ' twice.', at);
+      });
+      seen.add(id);
+    });
+  };
+  entries();
+  set.rule('query', () => {
+    if (Object.keys(p.query).length)
+      refuse('These reads take no query parameters.', 'query.' + Object.keys(p.query)[0]);
   });
-  if (Object.keys(p.query).length) refuse('These reads take no query parameters.', 'query.' + Object.keys(p.query)[0]);
+  set.done();
 }
 /**
  * After the read: a returned record that names an ad account names the selected one. Snapchat documents these reads

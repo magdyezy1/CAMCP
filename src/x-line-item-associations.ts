@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Promoted accounts, media creatives and scheduled promoted Tweets of X Ads line items, Ads API v12 (Campaign Management
@@ -74,13 +75,26 @@ export function assertXAssociation(p: CompiledRequest): void {
   const kind = xAssociationKind(p);
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Line item associations take their parameters in the body, without query or header overrides.');
+  // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
+  const set = violationSet('INVALID_X_LINE_ITEM_ASSOCIATION');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Line item associations take their parameters in the body, without query or header overrides.');
+  });
   const b = p.body === undefined ? {} : p.body;
-  if (!object(b)) invalid('Provide the native parameters.');
+  // The body shape is a guard: nothing below reads a body that was refused.
+  if (
+    !set.rule('body', () => {
+      if (!object(b)) invalid('Provide the native parameters.');
+    })
+  )
+    return set.done();
+  const v = b as JsonObject;
   if (kind.op === 'delete') {
-    if (Object.keys(b).length) invalid('Deleting a ' + labels[kind.resource] + ' takes no parameters.');
-    return;
+    set.rule('body', () => {
+      if (Object.keys(v).length) invalid('Deleting a ' + labels[kind.resource] + ' takes no parameters.');
+    });
+    return set.done();
   }
   const allowed =
     kind.resource === 'promoted_accounts'
@@ -88,23 +102,35 @@ export function assertXAssociation(p: CompiledRequest): void {
       : kind.resource === 'scheduled_promoted_tweets'
         ? ['line_item_id', 'scheduled_tweet_id']
         : ['line_item_id', 'account_media_id', 'landing_url'];
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-  if (typeof b.line_item_id !== 'string' || !nativeId.test(b.line_item_id))
-    invalid('line_item_id is the native ID of a line item of the selected account.');
-  if (kind.resource === 'promoted_accounts') {
-    if (typeof b.user_id !== 'string' || !snowflake.test(b.user_id))
-      invalid('user_id is the numeric ID of the user to promote, as a string.');
-    return;
+  set.rule('body', () => {
+    const extra = Object.keys(v).filter(k => !allowed.includes(k));
+    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+  });
+  set.rule('line_item_id', () => {
+    if (typeof v.line_item_id !== 'string' || !nativeId.test(v.line_item_id))
+      invalid('line_item_id is the native ID of a line item of the selected account.');
+  });
+  if (kind.resource === 'promoted_accounts')
+    set.rule('user_id', () => {
+      if (typeof v.user_id !== 'string' || !snowflake.test(v.user_id))
+        invalid('user_id is the numeric ID of the user to promote, as a string.');
+    });
+  else if (kind.resource === 'scheduled_promoted_tweets')
+    set.rule('scheduled_tweet_id', () => {
+      if (typeof v.scheduled_tweet_id !== 'string' || !snowflake.test(v.scheduled_tweet_id))
+        invalid('scheduled_tweet_id is the numeric ID of a scheduled Tweet of the account, as a string.');
+    });
+  else {
+    set.rule('account_media_id', () => {
+      if (typeof v.account_media_id !== 'string' || !nativeId.test(v.account_media_id))
+        invalid('account_media_id is the native ID of an account media item of the selected account.');
+    });
+    // `landing` is one chained rule (shape, then parse, then protocol): each step reads what the one before accepted.
+    set.rule('landing_url', () => {
+      if (v.landing_url !== undefined) landing(v.landing_url);
+    });
   }
-  if (kind.resource === 'scheduled_promoted_tweets') {
-    if (typeof b.scheduled_tweet_id !== 'string' || !snowflake.test(b.scheduled_tweet_id))
-      invalid('scheduled_tweet_id is the numeric ID of a scheduled Tweet of the account, as a string.');
-    return;
-  }
-  if (typeof b.account_media_id !== 'string' || !nativeId.test(b.account_media_id))
-    invalid('account_media_id is the native ID of an account media item of the selected account.');
-  if (b.landing_url !== undefined) landing(b.landing_url);
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_ASSOCIATION_READ', '/12/accounts/' + account(p) + path, query, {

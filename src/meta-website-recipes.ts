@@ -25,6 +25,7 @@ import {
   recipeSteps,
   recipeStrings as strings,
 } from './recipe-steps.js';
+import {violationSet} from './violation-set.js';
 const metaRequired = [
   'name',
   'account_id',
@@ -101,93 +102,165 @@ export const metaWebsiteRecipes = [
 /** The plan of a Meta website recipe, from a brief that passed the catalog's shared checks. */
 export function buildMetaWebsiteRecipe(id: string, b: JsonObject): JsonObject {
   const definition = metaWebsiteRecipes.find(r => r.id === id)!;
-  assertRecipeAtomic(definition, b);
-  const url = recipeDestination(b),
+  // r25-violations-waves-3b: every independent input of the brief is judged at once, in the old order; a rule that reads another input waits
+  // for it. The documented codes of these rules are the other codes of the set.
+  const set = violationSet('RECIPE_INPUT_INVALID', [
+    'RECIPE_INPUT_REQUIRED',
+    'INVALID_RECIPE_MONEY',
+    'DESTINATION_REQUIRED',
+    'RECIPE_PREREQUISITES_REQUIRED',
+    'RECIPE_DATE_INVALID',
+  ]);
+  /** Runs one rule that yields a value; the value is read only after `set.done()`, which refuses when any rule failed. */
+  const got = <T>(field: string, read: () => T): T | undefined => {
+    let value: T | undefined;
+    set.rule(field, () => {
+      value = read();
+    });
+    return value;
+  };
+  set.rule('atomic', () => assertRecipeAtomic(definition, b));
+  const url = got('destination_url', () => recipeDestination(b)),
     {steps, ref, add} = recipeSteps(b, 'meta_native_action');
   let metaAudience: JsonObject | undefined;
   const conversion = metaConversionRecipes[id];
-  if (
-    typeof b.message !== 'string' ||
-    !b.message.trim() ||
-    b.message.length > 6000 ||
-    typeof b.headline !== 'string' ||
-    !b.headline.trim() ||
-    b.headline.length > 255
-  )
-    throw new MirrorError(
-      'RECIPE_INPUT_INVALID',
-      'Supply an ad message up to 6,000 characters and headline up to 255.',
-    );
-  if (conversion && (typeof b.pixel_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(b.pixel_id)))
-    throw new MirrorError(
-      'RECIPE_INPUT_INVALID',
-      'Use the exact website pixel ID assigned to this advertising account.',
-    );
+  set.rule('message', () => {
+    if (
+      typeof b.message !== 'string' ||
+      !b.message.trim() ||
+      b.message.length > 6000 ||
+      typeof b.headline !== 'string' ||
+      !b.headline.trim() ||
+      b.headline.length > 255
+    )
+      throw new MirrorError(
+        'RECIPE_INPUT_INVALID',
+        'Supply an ad message up to 6,000 characters and headline up to 255.',
+      );
+  });
+  if (conversion)
+    set.rule('pixel_id', () => {
+      if (typeof b.pixel_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(b.pixel_id))
+        throw new MirrorError(
+          'RECIPE_INPUT_INVALID',
+          'Use the exact website pixel ID assigned to this advertising account.',
+        );
+    });
   const clickDays = conversion
-      ? (recipeEnum(b, 'click_attribution_days', definition.inputs.click_attribution_days!) as number)
+      ? got(
+          'click_attribution_days',
+          () => recipeEnum(b, 'click_attribution_days', definition.inputs.click_attribution_days!) as number,
+        )
       : undefined,
     viewDays = conversion
-      ? (recipeEnum(b, 'view_attribution_days', definition.inputs.view_attribution_days!) as number)
+      ? got(
+          'view_attribution_days',
+          () => recipeEnum(b, 'view_attribution_days', definition.inputs.view_attribution_days!) as number,
+        )
       : undefined;
   // A list of strings, empty for none: another type is invalid, not "missing" (AMCP-08); a regulated category is refused below.
-  if (!Array.isArray(b.special_ad_categories) || b.special_ad_categories.some((v: unknown) => typeof v !== 'string'))
-    throw new MirrorError(
-      'RECIPE_INPUT_INVALID',
-      'Explicitly declare applicable special ad categories (an empty list means none).',
-      {field: 'special_ad_categories', received_type: recipeValueType(b.special_ad_categories), min: 0, max: 0},
-    );
-  if (b.special_ad_categories.length)
-    throw new MirrorError(
-      'RECIPE_PREREQUISITES_REQUIRED',
-      'Regulated categories require a tailored native targeting plan; use explicit steps rather than this website recipe.',
-    );
-  if (!/^\d+$/.test(b.page_id)) throw new MirrorError('RECIPE_INPUT_INVALID', 'Use an explicit Facebook Page ID.');
-  const countries = strings(b.country_codes, 'country_codes', 1, 20);
-  if (countries.some(v => !/^[A-Z]{2}$/.test(v)))
-    throw new MirrorError('RECIPE_INPUT_INVALID', 'Countries must be two-letter ISO codes.');
-  let digits: number;
-  try {
-    digits = new Intl.NumberFormat('en', {style: 'currency', currency: b.currency}).resolvedOptions()
-      .maximumFractionDigits!;
-  } catch {
-    throw new MirrorError('INVALID_RECIPE_MONEY', 'Unknown account currency.');
-  }
-  const budget = money(b.daily_budget, 10 ** digits, 'daily budget');
+  const categories = set.rule('special_ad_categories', () => {
+    if (!Array.isArray(b.special_ad_categories) || b.special_ad_categories.some((v: unknown) => typeof v !== 'string'))
+      throw new MirrorError(
+        'RECIPE_INPUT_INVALID',
+        'Explicitly declare applicable special ad categories (an empty list means none).',
+        {field: 'special_ad_categories', received_type: recipeValueType(b.special_ad_categories), min: 0, max: 0},
+      );
+  });
+  // The regulated-category rule reads the list, so it waits for the list to be one.
+  if (categories)
+    set.rule('special_ad_categories', () => {
+      if (b.special_ad_categories.length)
+        throw new MirrorError(
+          'RECIPE_PREREQUISITES_REQUIRED',
+          'Regulated categories require a tailored native targeting plan; use explicit steps rather than this website recipe.',
+        );
+    });
+  set.rule('page_id', () => {
+    if (!/^\d+$/.test(b.page_id)) throw new MirrorError('RECIPE_INPUT_INVALID', 'Use an explicit Facebook Page ID.');
+  });
+  const countries = got('country_codes', () => strings(b.country_codes, 'country_codes', 1, 20));
+  // The code rule reads the list, so it waits for the list.
+  if (countries)
+    set.rule('country_codes', () => {
+      if (countries.some(v => !/^[A-Z]{2}$/.test(v)))
+        throw new MirrorError('RECIPE_INPUT_INVALID', 'Countries must be two-letter ISO codes.');
+    });
+  const digits = got('currency', () => {
+    try {
+      return new Intl.NumberFormat('en', {style: 'currency', currency: b.currency}).resolvedOptions()
+        .maximumFractionDigits!;
+    } catch {
+      throw new MirrorError('INVALID_RECIPE_MONEY', 'Unknown account currency.');
+    }
+  });
+  // The budget is scaled by the currency's digits, so it waits for a known currency.
+  const budget =
+    digits === undefined ? undefined : got('daily_budget', () => money(b.daily_budget, 10 ** digits, 'daily budget'));
   const sources = metaImageSources.filter(k => b[k] !== undefined && b[k] !== '');
-  if (sources.length !== 1)
-    throw new MirrorError(
-      sources.length ? 'RECIPE_INPUT_INVALID' : 'RECIPE_INPUT_REQUIRED',
-      'Choose exactly one image source: a Google Drive link, an upload (source_id), a public HTTPS link (source_url) or an image already in this ad account (image_hash).',
-      {image_sources: sources, ...(sources.length ? {} : {missing_fields: ['drive_url']})},
-    );
-  const source = sources[0]!,
-    value = b[source];
-  if (
-    typeof value !== 'string' ||
-    (source === 'source_id' && !/^[A-Za-z0-9_-]{1,100}$/.test(value)) ||
-    (source === 'image_hash' && !/^[A-Za-z0-9]{8,64}$/.test(value)) ||
-    (source === 'source_url' && !/^https:\/\/\S{1,2040}$/.test(value)) ||
-    (source !== 'drive_url' && b.drive_connection_id !== undefined && b.drive_connection_id !== '')
-  )
-    throw new MirrorError(
-      'RECIPE_INPUT_INVALID',
-      'Use an upload ID, an HTTPS link, a Google Drive link or an account image hash exactly as given; a Drive login applies to a Drive link only.',
-      {field: source},
-    );
-  const age = (key: 'age_min' | 'age_max', fallback: number) => {
-    const raw = b[key];
-    if (raw === undefined || raw === '') return fallback;
-    const n = typeof raw === 'number' ? raw : /^\d{1,2}$/.test(String(raw)) ? Number(raw) : NaN;
-    if (!Number.isInteger(n) || n < 13 || n > 65)
-      throw new MirrorError('RECIPE_INPUT_INVALID', 'Ages are whole years from 13 to 65.', {field: key});
-    return n;
-  };
+  const oneSource = set.rule('drive_url', () => {
+    if (sources.length !== 1)
+      throw new MirrorError(
+        sources.length ? 'RECIPE_INPUT_INVALID' : 'RECIPE_INPUT_REQUIRED',
+        'Choose exactly one image source: a Google Drive link, an upload (source_id), a public HTTPS link (source_url) or an image already in this ad account (image_hash).',
+        {image_sources: sources, ...(sources.length ? {} : {missing_fields: ['drive_url']})},
+      );
+  });
+  // The value rule reads the one chosen source, so it waits for exactly one.
+  const chosen = oneSource ? sources[0]! : undefined;
+  if (chosen !== undefined)
+    set.rule(chosen, () => {
+      const value = b[chosen];
+      if (
+        typeof value !== 'string' ||
+        (chosen === 'source_id' && !/^[A-Za-z0-9_-]{1,100}$/.test(value)) ||
+        (chosen === 'image_hash' && !/^[A-Za-z0-9]{8,64}$/.test(value)) ||
+        (chosen === 'source_url' && !/^https:\/\/\S{1,2040}$/.test(value)) ||
+        (chosen !== 'drive_url' && b.drive_connection_id !== undefined && b.drive_connection_id !== '')
+      )
+        throw new MirrorError(
+          'RECIPE_INPUT_INVALID',
+          'Use an upload ID, an HTTPS link, a Google Drive link or an account image hash exactly as given; a Drive login applies to a Drive link only.',
+          {field: chosen},
+        );
+    });
+  const age = (key: 'age_min' | 'age_max', fallback: number) =>
+    got(key, () => {
+      const raw = b[key];
+      if (raw === undefined || raw === '') return fallback;
+      const n = typeof raw === 'number' ? raw : /^\d{1,2}$/.test(String(raw)) ? Number(raw) : NaN;
+      if (!Number.isInteger(n) || n < 13 || n > 65)
+        throw new MirrorError('RECIPE_INPUT_INVALID', 'Ages are whole years from 13 to 65.', {field: key});
+      return n;
+    });
   const ageMin = age('age_min', 18),
     ageMax = age('age_max', 65);
-  if (ageMin > ageMax)
-    throw new MirrorError('RECIPE_INPUT_INVALID', 'The minimum age must not exceed the maximum age.', {
-      field: 'age_min',
+  // The order rule reads both ages, so it waits for both.
+  if (ageMin !== undefined && ageMax !== undefined)
+    set.rule('age_min', () => {
+      if (ageMin > ageMax)
+        throw new MirrorError('RECIPE_INPUT_INVALID', 'The minimum age must not exceed the maximum age.', {
+          field: 'age_min',
+        });
     });
+  // Meta requires an explicit offset; the shared reader judges both timestamps (the lead's review S3-4) and says which field it refused.
+  const times: Record<string, {value: string; time: number} | undefined> = {};
+  const timesHeld = ['start_time', 'end_time'].map(k =>
+    set.rule(k, () => {
+      times[k] = recipeTimestamp(b, k, (definition.inputs as Readonly<Record<string, RecipeInputSpec>>)[k]!, true);
+    }),
+  );
+  const start = times.start_time,
+    end = times.end_time;
+  if (timesHeld.every(Boolean) && start && end)
+    set.rule('end_time', () => {
+      if (end.time <= start.time)
+        throw new MirrorError('RECIPE_DATE_INVALID', 'End time must follow start time.', {field: 'end_time'});
+    });
+  set.done();
+  // Every rule held: the values below are all present.
+  const source = chosen!,
+    value = b[source] as string;
   if (source !== 'image_hash')
     steps.push({
       id: 'image',
@@ -257,10 +330,10 @@ export function buildMetaWebsiteRecipe(id: string, b: JsonObject): JsonObject {
         page_id: b.page_id,
         link_data: {
           image_hash: source === 'image_hash' ? value : ref('image', '/image_hash'),
-          link: url.href,
+          link: url!.href,
           message: b.message,
           name: b.headline,
-          call_to_action: {type: conversion?.cta ?? 'LEARN_MORE', value: {link: url.href}},
+          call_to_action: {type: conversion?.cta ?? 'LEARN_MORE', value: {link: url!.href}},
         },
       },
     },
@@ -279,14 +352,8 @@ export function buildMetaWebsiteRecipe(id: string, b: JsonObject): JsonObject {
     },
     ['adset', 'creative'],
   );
-  // Meta requires an explicit offset; the shared reader judges both timestamps (the lead's review S3-4) and says which field it refused.
-  const [start, end] = ['start_time', 'end_time'].map(k => {
-    const read = recipeTimestamp(b, k, (definition.inputs as Readonly<Record<string, RecipeInputSpec>>)[k]!, true);
-    if (read) steps.find(s => s.id === 'adset')!.arguments.payload[k] = b[k];
-    return read;
-  });
-  if (start && end && end.time <= start.time)
-    throw new MirrorError('RECIPE_DATE_INVALID', 'End time must follow start time.', {field: 'end_time'});
+  for (const k of ['start_time', 'end_time'])
+    if (times[k]) steps.find(s => s.id === 'adset')!.arguments.payload[k] = b[k];
   return recipePlan(definition, b, steps, '', {
     id,
     platform: definition.platform,

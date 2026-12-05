@@ -6,6 +6,7 @@ import {snapchatScope} from './provider-grants.js';
 import type {Store} from './store.js';
 import {storedLogin} from './connection-authority.js';
 import {MirrorError, nestedError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {snapchatContinuation} from './snapchat-paging.js';
 import {snapchatUnconfirmedEmptyWarning} from './snapchat-report-finalization.js';
 import type {GuidedCollectionState} from './report-source.js';
@@ -34,39 +35,62 @@ function instant(v: unknown, field: TimestampField): number {
   return Date.parse(v);
 }
 export function snapchatDailyRange(sem: JsonObject, allowUndeclared = false) {
+  // r25-violations-waves-3b: the dates, the timezone, the window and the declaration answer together; the window reads the dates and the
+  // timezone, and the declaration reads the window, so each waits for the rules it reads.
+  const set = violationSet('INVALID_ARGUMENT', ['REPORT_DATE_MISMATCH', 'INVALID_TIMEZONE']);
+  let datesHeld = true;
   for (const key of ['date_from', 'date_to'])
-    if (
-      typeof sem[key] !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(sem[key]) ||
-      !Number.isFinite(Date.parse(sem[key])) ||
-      new Date(sem[key]).toISOString().slice(0, 10) !== sem[key]
-    )
-      bad('Choose valid Snapchat report dates.', 'REPORT_DATE_MISMATCH');
-  if (typeof sem.timezone !== 'string') bad('Declare the native Snapchat IANA timezone.');
-  let today: string;
-  try {
-    const parts = new Intl.DateTimeFormat('en', {
-      timeZone: sem.timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(Date.now());
-    today = ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-');
-  } catch {
-    return bad('Declare the native Snapchat IANA timezone.', 'INVALID_TIMEZONE');
-  }
-  const start = Date.parse(sem.date_from),
-    end = Date.parse(sem.date_to);
-  if (end < start || end - start >= 31 * 86400000 || sem.date_to >= today) {
-    // The Overview allows an undeclared window, so its refusal does not speak of a declaration (F-L7-13).
-    if (allowUndeclared) bad('Snapchat evidence requires 1–31 closed days.');
-    bad('Snapchat guided evidence requires 1–31 closed days and an explicit complete-window declaration.');
-  }
+    datesHeld =
+      set.rule(key, () => {
+        if (
+          typeof sem[key] !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(sem[key]) ||
+          !Number.isFinite(Date.parse(sem[key])) ||
+          new Date(sem[key]).toISOString().slice(0, 10) !== sem[key]
+        )
+          bad('Choose valid Snapchat report dates.', 'REPORT_DATE_MISMATCH');
+      }) && datesHeld;
+  let today = '';
+  const zoned =
+    set.rule('timezone', () => {
+      if (typeof sem.timezone !== 'string') bad('Declare the native Snapchat IANA timezone.');
+    }) &&
+    set.rule('timezone', () => {
+      try {
+        const parts = new Intl.DateTimeFormat('en', {
+          timeZone: sem.timezone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).formatToParts(Date.now());
+        today = ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-');
+      } catch {
+        bad('Declare the native Snapchat IANA timezone.', 'INVALID_TIMEZONE');
+      }
+    });
+  const closed =
+    datesHeld &&
+    zoned &&
+    set.rule('semantics', () => {
+      const from = Date.parse(sem.date_from),
+        to = Date.parse(sem.date_to);
+      if (to < from || to - from >= 31 * 86400000 || sem.date_to >= today) {
+        // The Overview allows an undeclared window, so its refusal does not speak of a declaration (F-L7-13).
+        if (allowUndeclared) bad('Snapchat evidence requires 1–31 closed days.');
+        bad('Snapchat guided evidence requires 1–31 closed days and an explicit complete-window declaration.');
+      }
+    });
   // R25 M0 (owner 2026-11-15, error 4 of the live checks, which TikTok's capture shares): a closed window that is not
   // declared so is refused with the key to set. The window is checked first: declaring complete a window that is not
   // closed would not be accepted.
-  if (!allowUndeclared && sem.complete !== true)
-    bad('Set semantics.complete to true for a closed window of 1–31 days in the account timezone.');
+  if (closed && !allowUndeclared)
+    set.rule('complete', () => {
+      if (sem.complete !== true)
+        bad('Set semantics.complete to true for a closed window of 1–31 days in the account timezone.');
+    });
+  set.done();
+  const start = Date.parse(sem.date_from),
+    end = Date.parse(sem.date_to);
   const days: {date: string; start: number; end: number}[] = [];
   for (let at = start; at <= end; at += 86400000) {
     const date = new Date(at).toISOString().slice(0, 10),

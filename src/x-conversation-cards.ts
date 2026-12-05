@@ -3,6 +3,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {createsOnPost, defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * X poll, image conversation and video conversation cards, per X Ads API v12 Creatives reference ("Poll Cards", "Image
@@ -143,66 +144,123 @@ export function assertXConversationCard(p: CompiledRequest): void {
   if (!kind) return;
   if (accountOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Card creation takes its parameters in the body, without query or header overrides.');
+  // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
+  const set = violationSet('INVALID_X_CONVERSATION_CARD');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Card creation takes its parameters in the body, without query or header overrides.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Provide the native card parameters.');
-  const extra = Object.keys(b).filter(k => !allowed[kind].includes(k));
-  if (extra.length) invalid('Unqualified fields for a ' + kind.replace('_', ' ') + ' card: ' + extra.join(', ') + '.');
-  if (!text(b.name, nameMax)) invalid('name has 1–' + nameMax + ' characters without surrounding spaces.');
-  for (const k of Object.keys(b).filter(k => k.endsWith('media_key')))
-    if (typeof b[k] !== 'string' || !mediaKey.test(b[k]))
-      invalid(k + ' is a media key of the media library, such as 3_957113581522141184.');
-  if (kind === 'poll') {
-    if (!Number.isInteger(b.duration_in_minutes) || b.duration_in_minutes < 5 || b.duration_in_minutes > 10080)
-      invalid('duration_in_minutes is a whole number of minutes from 5 to 10080.');
-    const choices = ordinals.map(o => b[o + '_choice']);
-    choices.forEach((c, i) => {
-      if (c !== undefined && !text(c, 25)) invalid(ordinals[i] + '_choice has 1–25 characters.');
+  // The body shape is a guard: nothing below reads a body that was refused.
+  if (
+    !set.rule('body', () => {
+      if (!object(b)) invalid('Provide the native card parameters.');
+    })
+  )
+    return set.done();
+  const v = b as JsonObject;
+  set.rule('body', () => {
+    const extra = Object.keys(v).filter(k => !allowed[kind].includes(k));
+    if (extra.length)
+      invalid('Unqualified fields for a ' + kind.replace('_', ' ') + ' card: ' + extra.join(', ') + '.');
+  });
+  set.rule('name', () => {
+    if (!text(v.name, nameMax)) invalid('name has 1–' + nameMax + ' characters without surrounding spaces.');
+  });
+  for (const k of Object.keys(v).filter(k => k.endsWith('media_key')))
+    set.rule(k, () => {
+      if (typeof v[k] !== 'string' || !mediaKey.test(v[k]))
+        invalid(k + ' is a media key of the media library, such as 3_957113581522141184.');
     });
-    if (choices[0] === undefined || choices[1] === undefined) invalid('A poll needs first_choice and second_choice.');
-    if (choices[3] !== undefined && choices[2] === undefined) invalid('fourth_choice needs third_choice.');
-    const set = choices.filter(c => c !== undefined);
-    if (new Set(set.map(c => String(c).toLowerCase())).size !== set.length) invalid('Poll choices must differ.');
-    return;
+  if (kind === 'poll') {
+    set.rule('duration_in_minutes', () => {
+      if (!Number.isInteger(v.duration_in_minutes) || v.duration_in_minutes < 5 || v.duration_in_minutes > 10080)
+        invalid('duration_in_minutes is a whole number of minutes from 5 to 10080.');
+    });
+    const choices = ordinals.map(o => v[o + '_choice']);
+    let choicesHeld = true;
+    choices.forEach((c, i) => {
+      choicesHeld =
+        set.rule(ordinals[i] + '_choice', () => {
+          if (c !== undefined && !text(c, 25)) invalid(ordinals[i] + '_choice has 1–25 characters.');
+        }) && choicesHeld;
+    });
+    set.rule('first_choice', () => {
+      if (choices[0] === undefined || choices[1] === undefined) invalid('A poll needs first_choice and second_choice.');
+    });
+    set.rule('fourth_choice', () => {
+      if (choices[3] !== undefined && choices[2] === undefined) invalid('fourth_choice needs third_choice.');
+    });
+    // The comparison reads every choice, so it waits for each to be text.
+    if (choicesHeld)
+      set.rule('first_choice', () => {
+        const given = choices.filter(c => c !== undefined);
+        if (new Set(given.map(c => String(c).toLowerCase())).size !== given.length) invalid('Poll choices must differ.');
+      });
+    return set.done();
   }
+  let ctasHeld = true;
   for (const [i, o] of ordinals.entries()) {
-    const cta = b[o + '_cta'],
-      tweet = b[o + '_cta_tweet'];
+    const cta = v[o + '_cta'],
+      tweet = v[o + '_cta_tweet'];
     if (cta === undefined && tweet === undefined) {
-      if (i === 0) invalid('A conversation card needs first_cta and first_cta_tweet.');
+      if (i === 0)
+        set.rule('first_cta', () => invalid('A conversation card needs first_cta and first_cta_tweet.'));
       continue;
     }
-    if (typeof cta !== 'string' || !ctaTag.test(cta))
-      invalid(o + '_cta is a hashtag: # and 1–20 letters, digits or underscores.');
-    if (!text(tweet, tweetMax))
-      invalid(o + '_cta_tweet is the Tweet text of ' + o + '_cta, 1–' + tweetMax + ' characters.');
-    if (i > 1 && b[ordinals[i - 1] + '_cta'] === undefined) invalid(o + '_cta needs ' + ordinals[i - 1] + '_cta.');
+    const ctaHeld = set.rule(o + '_cta', () => {
+      if (typeof cta !== 'string' || !ctaTag.test(cta))
+        invalid(o + '_cta is a hashtag: # and 1–20 letters, digits or underscores.');
+    });
+    ctasHeld = ctaHeld && ctasHeld;
+    set.rule(o + '_cta_tweet', () => {
+      if (!text(tweet, tweetMax))
+        invalid(o + '_cta_tweet is the Tweet text of ' + o + '_cta, 1–' + tweetMax + ' characters.');
+    });
+    if (i > 1)
+      set.rule(o + '_cta', () => {
+        if (v[ordinals[i - 1] + '_cta'] === undefined) invalid(o + '_cta needs ' + ordinals[i - 1] + '_cta.');
+      });
   }
-  const tags = ordinals
-    .map(o => b[o + '_cta'])
-    .filter(c => c !== undefined)
-    .map(c => String(c).toLowerCase());
-  if (new Set(tags).size !== tags.length) invalid('CTA hashtags must differ.');
-  if (b.media_key === undefined)
-    invalid(
-      'media_key names the ' +
-        (kind === 'image_conversation' ? 'image' : 'video') +
-        ' of the card in the media library.',
-    );
-  if (!text(b.thank_you_text, 23)) invalid('thank_you_text has 1–23 characters.');
-  if (b.title !== undefined && !text(b.title, 23)) invalid('title has 1–23 characters.');
-  if (b.title === undefined && b.second_cta === undefined) invalid('A card with one CTA needs a title.');
-  if (b.thank_you_url !== undefined) {
-    let u: URL | undefined;
-    try {
-      u = new URL(String(b.thank_you_url));
-    } catch {
-      u = undefined;
+  // The hashtag comparison reads every hashtag, so it waits for each to be well formed.
+  if (ctasHeld)
+    set.rule('first_cta', () => {
+      const tags = ordinals
+        .map(o => v[o + '_cta'])
+        .filter(c => c !== undefined)
+        .map(c => String(c).toLowerCase());
+      if (new Set(tags).size !== tags.length) invalid('CTA hashtags must differ.');
+    });
+  set.rule('media_key', () => {
+    if (v.media_key === undefined)
+      invalid(
+        'media_key names the ' +
+          (kind === 'image_conversation' ? 'image' : 'video') +
+          ' of the card in the media library.',
+      );
+  });
+  set.rule('thank_you_text', () => {
+    if (!text(v.thank_you_text, 23)) invalid('thank_you_text has 1–23 characters.');
+  });
+  set.rule('title', () => {
+    if (v.title !== undefined && !text(v.title, 23)) invalid('title has 1–23 characters.');
+  });
+  set.rule('title', () => {
+    if (v.title === undefined && v.second_cta === undefined) invalid('A card with one CTA needs a title.');
+  });
+  set.rule('thank_you_url', () => {
+    if (v.thank_you_url !== undefined) {
+      let u: URL | undefined;
+      try {
+        u = new URL(String(v.thank_you_url));
+      } catch {
+        u = undefined;
+      }
+      if (!u || u.protocol !== 'https:' || String(v.thank_you_url).length > 1024)
+        invalid('thank_you_url is an https URL of up to 1024 characters.');
     }
-    if (!u || u.protocol !== 'https:' || String(b.thank_you_url).length > 1024)
-      invalid('thank_you_url is an https URL of up to 1024 characters.');
-  }
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}, state?: State): Read {
   return stateReadOf<Read>(p, 'AMCP_X_CONVERSATION_CARD_READ', '/12/accounts/' + accountOf(p) + path, query, {

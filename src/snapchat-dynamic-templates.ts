@@ -4,6 +4,7 @@ import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Snapchat dynamic templates, Marketing API v1 (Dynamic Product Ads guide, "Dynamic Templates"; checked 2026-09-27).
@@ -111,116 +112,188 @@ const mediaOf = (t: JsonObject): string[] =>
     ? (t.overlay_specs as JsonObject[]).filter(o => object(o) && o.media_id !== undefined).map(o => String(o.media_id))
     : [];
 const media = (p: CompiledRequest) => [...new Set(rows(p).flatMap(mediaOf))].sort();
-function overlay(o: unknown, at: string): void {
+/** One overlay's rules, recorded in the template's set (r25-violations-waves-3b); the rules that read `type` wait for it. */
+function overlay(o: unknown, at: string, set: ReturnType<typeof violationSet>): void {
   if (
-    !object(o) ||
-    Object.keys(o).some(
-      k => !['type', 'media_id', 'text', 'position', 'opacity', 'text_overlay_properties'].includes(k),
-    )
+    !set.rule(at, () => {
+      if (
+        !object(o) ||
+        Object.keys(o).some(
+          k => !['type', 'media_id', 'text', 'position', 'opacity', 'text_overlay_properties'].includes(k),
+        )
+      )
+        invalid(at + ' takes type, media_id, text, position, opacity and text_overlay_properties.');
+    })
   )
-    invalid(at + ' takes type, media_id, text, position, opacity and text_overlay_properties.');
-  if (!['IMAGE', 'FRAME', 'TEXT'].includes(o.type as string)) invalid(at + '.type is IMAGE, FRAME or TEXT.');
-  if (o.type === 'TEXT') {
-    if (o.media_id !== undefined || !text(o.text, 1, 34))
-      invalid(at + ': a TEXT overlay has text of 1–34 characters and no media_id.');
-  } else if (!snapId(o.media_id) || o.text !== undefined || o.text_overlay_properties !== undefined)
-    invalid(at + ': an ' + String(o.type) + ' overlay names the media_id of an image of the account and no text.');
-  if (!positions.includes(o.position as string) || (o.type === 'FRAME' && o.position !== 'CENTER'))
-    invalid(at + '.position is one of ' + positions.join(', ') + '; a FRAME is CENTER.');
-  if (o.opacity !== undefined) {
-    const n = opacity(o.opacity);
-    if (!Number.isInteger(n) || n < 75 || n > 100) invalid(at + '.opacity is a whole number from 75 to 100.');
-  }
-  const t = o.text_overlay_properties;
-  if (
-    t !== undefined &&
-    (o.type !== 'TEXT' ||
-      !object(t) ||
-      Object.keys(t).some(k => !['shape', 'shape_color', 'text_color'].includes(k)) ||
-      !shapes.includes(t.shape as string) ||
-      !hex(t.text_color) ||
-      (t.shape_color !== undefined && !hex(t.shape_color)))
-  )
-    invalid(
-      at +
-        '.text_overlay_properties has a shape (' +
-        shapes.join(', ') +
-        '), a text_color and an optional shape_color as three or six hexadecimal digits.',
-    );
+    return;
+  const v = o as JsonObject;
+  const typed = set.rule(at + '.type', () => {
+    if (!['IMAGE', 'FRAME', 'TEXT'].includes(v.type as string)) invalid(at + '.type is IMAGE, FRAME or TEXT.');
+  });
+  if (typed)
+    set.rule(at, () => {
+      if (v.type === 'TEXT') {
+        if (v.media_id !== undefined || !text(v.text, 1, 34))
+          invalid(at + ': a TEXT overlay has text of 1–34 characters and no media_id.');
+      } else if (!snapId(v.media_id) || v.text !== undefined || v.text_overlay_properties !== undefined)
+        invalid(at + ': an ' + String(v.type) + ' overlay names the media_id of an image of the account and no text.');
+    });
+  set.rule(at + '.position', () => {
+    if (!positions.includes(v.position as string) || (v.type === 'FRAME' && v.position !== 'CENTER'))
+      invalid(at + '.position is one of ' + positions.join(', ') + '; a FRAME is CENTER.');
+  });
+  set.rule(at + '.opacity', () => {
+    if (v.opacity !== undefined) {
+      const n = opacity(v.opacity);
+      if (!Number.isInteger(n) || n < 75 || n > 100) invalid(at + '.opacity is a whole number from 75 to 100.');
+    }
+  });
+  const t = v.text_overlay_properties;
+  // Properties on a non-TEXT overlay are already refused by the type rule above, so they are judged only on a TEXT one.
+  if (typed && v.type === 'TEXT')
+    set.rule(at + '.text_overlay_properties', () => {
+      if (
+        t !== undefined &&
+        (v.type !== 'TEXT' ||
+          !object(t) ||
+          Object.keys(t).some(k => !['shape', 'shape_color', 'text_color'].includes(k)) ||
+          !shapes.includes(t.shape as string) ||
+          !hex(t.text_color) ||
+          (t.shape_color !== undefined && !hex(t.shape_color)))
+      )
+        invalid(
+          at +
+            '.text_overlay_properties has a shape (' +
+            shapes.join(', ') +
+            '), a text_color and an optional shape_color as three or six hexadecimal digits.',
+        );
+    });
 }
 export function assertSnapTemplate(p: CompiledRequest): void {
   const kind = snapTemplateKind(p);
   if (!kind) return;
   if (!snapId(p.accountId) || p.accountId !== accountOf(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'Select the ad account in the path.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Dynamic template writes take no query or header overrides.');
+  // r25-violations-waves-3b: every broken rule at once; the scope check above stays first and alone.
+  const set = violationSet('INVALID_SNAPCHAT_DYNAMIC_TEMPLATE');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Dynamic template writes take no query or header overrides.');
+  });
   const b = p.body;
+  // The body shape and the size limit are guards: nothing below reads a body that was refused.
   if (
-    !object(b) ||
-    Object.keys(b).some(k => k !== 'dynamic_templates') ||
-    !Array.isArray(b.dynamic_templates) ||
-    !b.dynamic_templates.length ||
-    b.dynamic_templates.length > maxItems
+    !set.rule('dynamic_templates', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => k !== 'dynamic_templates') ||
+        !Array.isArray(b.dynamic_templates) ||
+        !b.dynamic_templates.length ||
+        b.dynamic_templates.length > maxItems
+      )
+        invalid('Send {dynamic_templates: [...]} with 1–' + maxItems + ' templates.');
+    })
   )
-    invalid('Send {dynamic_templates: [...]} with 1–' + maxItems + ' templates.');
+    return set.done();
   const names = new Set<string>(),
     ids = new Set<string>(),
     partial = kind === 'update' && p.readRestated !== true;
-  (b.dynamic_templates as unknown[]).forEach((t, i) => {
+  ((b as JsonObject).dynamic_templates as unknown[]).forEach((row, i) => {
     const at = 'dynamic_templates[' + i + ']',
       allowed = kind === 'update' ? ['id', ...fields] : fields;
-    if (!object(t) || Object.keys(t).some(k => !allowed.includes(k)))
-      invalid(at + ' takes ' + allowed.join(', ') + '.');
+    if (
+      !set.rule(at, () => {
+        if (!object(row) || Object.keys(row).some(k => !allowed.includes(k)))
+          invalid(at + ' takes ' + allowed.join(', ') + '.');
+      })
+    )
+      return;
+    const t = row as JsonObject;
     if (kind === 'update') {
-      if (!snapId(t.id)) invalid(at + '.id names the template to update.');
-      if (ids.has(t.id)) invalid('Each template appears once per request.');
-      ids.add(t.id);
+      const named = set.rule(at + '.id', () => {
+        if (!snapId(t.id)) invalid(at + '.id names the template to update.');
+      });
+      // The duplicate rule needs a held id.
+      if (named) {
+        set.rule(at + '.id', () => {
+          if (ids.has(t.id)) invalid('Each template appears once per request.');
+        });
+        ids.add(t.id);
+      }
     }
     // r25-update-shapes: an update names the whole template, so the review puts each attribute a record leaves out back from the template's live read
     // (`snapTemplatePrerequisites`) and checks the complete request again (`readRestated`). Until then an attribute a record leaves out is not checked, and
     // after the fill every record is checked whole.
     const left = (k: string) => partial && t[k] === undefined;
-    if (t.ad_account_id !== p.accountId && !left('ad_account_id'))
-      invalid(at + '.ad_account_id is the selected ad account.');
+    set.rule(at + '.ad_account_id', () => {
+      if (t.ad_account_id !== p.accountId && !left('ad_account_id'))
+        invalid(at + '.ad_account_id is the selected ad account.');
+    });
     if (!left('name')) {
-      if (!text(t.name, 1, 375))
-        invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
-      if (names.has(t.name.toLowerCase())) invalid('Each template name appears once per request.');
-      names.add(t.name.toLowerCase());
+      const named = set.rule(at + '.name', () => {
+        if (!text(t.name, 1, 375))
+          invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
+      });
+      // The duplicate rule needs a held name.
+      if (named) {
+        const lower = (t.name as string).toLowerCase();
+        set.rule(at + '.name', () => {
+          if (names.has(lower)) invalid('Each template name appears once per request.');
+        });
+        names.add(lower);
+      }
     }
-    if ((t.ios_url !== renderUrl && !left('ios_url')) || (t.android_url !== renderUrl && !left('android_url')))
-      invalid(at + ": ios_url and android_url are the guide's template renderer, " + renderUrl + '.');
-    if (!layouts.includes(t.layout as string) && !left('layout'))
-      invalid(at + '.layout is one of ' + layouts.join(', ') + '.');
-    if (
-      !left('text_fields') &&
-      (!Array.isArray(t.text_fields) ||
-        t.text_fields.length < 1 ||
-        t.text_fields.length > 2 ||
-        t.text_fields.some((f: unknown) => typeof f !== 'string' || !textFields.includes(f)))
-    )
-      invalid(at + '.text_fields lists one or two catalog text fields such as title and price.');
-    if (t.background_color !== undefined && !hex(t.background_color))
-      invalid(at + '.background_color is three or six hexadecimal digits without #.');
-    for (const k of ['preferred_image_tags', 'preferred_video_tags'])
+    set.rule(at + '.ios_url', () => {
+      if ((t.ios_url !== renderUrl && !left('ios_url')) || (t.android_url !== renderUrl && !left('android_url')))
+        invalid(at + ": ios_url and android_url are the guide's template renderer, " + renderUrl + '.');
+    });
+    set.rule(at + '.layout', () => {
+      if (!layouts.includes(t.layout as string) && !left('layout'))
+        invalid(at + '.layout is one of ' + layouts.join(', ') + '.');
+    });
+    set.rule(at + '.text_fields', () => {
       if (
-        t[k] !== undefined &&
-        (!Array.isArray(t[k]) ||
-          !t[k].length ||
-          t[k].length > 10 ||
-          t[k].some((x: unknown) => !text(x, 1, 255)) ||
-          new Set(t[k]).size !== t[k].length)
+        !left('text_fields') &&
+        (!Array.isArray(t.text_fields) ||
+          t.text_fields.length < 1 ||
+          t.text_fields.length > 2 ||
+          t.text_fields.some((f: unknown) => typeof f !== 'string' || !textFields.includes(f)))
       )
-        invalid(at + '.' + k + ' lists 1–10 different tags from the product feed.');
+        invalid(at + '.text_fields lists one or two catalog text fields such as title and price.');
+    });
+    set.rule(at + '.background_color', () => {
+      if (t.background_color !== undefined && !hex(t.background_color))
+        invalid(at + '.background_color is three or six hexadecimal digits without #.');
+    });
+    for (const k of ['preferred_image_tags', 'preferred_video_tags'])
+      set.rule(at + '.' + k, () => {
+        if (
+          t[k] !== undefined &&
+          (!Array.isArray(t[k]) ||
+            !t[k].length ||
+            t[k].length > 10 ||
+            t[k].some((x: unknown) => !text(x, 1, 255)) ||
+            new Set(t[k]).size !== t[k].length)
+        )
+          invalid(at + '.' + k + ' lists 1–10 different tags from the product feed.');
+      });
     if (t.overlay_specs !== undefined) {
-      if (!Array.isArray(t.overlay_specs) || t.overlay_specs.length > 10)
-        invalid(at + '.overlay_specs lists at most 10 overlays.');
-      (t.overlay_specs as unknown[]).forEach((o, j) => overlay(o, at + '.overlay_specs[' + j + ']'));
-      if ((t.overlay_specs as JsonObject[]).filter(o => o.type === 'FRAME').length > 1)
-        invalid(at + ' has at most one FRAME overlay.');
+      // The list shape and its size limit are guards for the overlays.
+      if (
+        !set.rule(at + '.overlay_specs', () => {
+          if (!Array.isArray(t.overlay_specs) || t.overlay_specs.length > 10)
+            invalid(at + '.overlay_specs lists at most 10 overlays.');
+        })
+      )
+        return;
+      (t.overlay_specs as unknown[]).forEach((o, j) => overlay(o, at + '.overlay_specs[' + j + ']', set));
+      set.rule(at + '.overlay_specs', () => {
+        if ((t.overlay_specs as unknown[]).filter(o => object(o) && o.type === 'FRAME').length > 1)
+          invalid(at + ' has at most one FRAME overlay.');
+      });
     }
   });
+  set.done();
 }
 const read = (p: CompiledRequest, path: string, state?: State): Read =>
   stateReadOf<Read>(p, 'AMCP_SNAPCHAT_TEMPLATE_READ', path, {limit: pageSize}, {snapTemplateState: state});

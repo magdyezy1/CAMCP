@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Editing TikTok library images, per API for Business v1.3 "Edit an image" (checked 2026-09-28). POST
@@ -45,23 +46,40 @@ export function assertTiktokImageEdit(p: CompiledRequest): void {
   if (!obj(b)) invalid('Send the request as a JSON object.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
-  const extra = Object.keys(b).filter(
-    k => !['advertiser_id', 'image_id', 'edit_method', 'width', 'height', 'image_name'].includes(k),
-  );
-  if (extra.length)
-    invalid('An image edit takes image_id, width, height, edit_method and image_name, not ' + extra.join(', ') + '.');
-  if (!imageId(b.image_id)) invalid('image_id names one image of the asset library.');
-  if (b.edit_method !== undefined && !Object.hasOwn(methods, String(b.edit_method)))
-    invalid('edit_method is fix_size (the default), only_gauss_pad or gauss_padding_reserve_score.');
-  if (!pixels(b.width) || !pixels(b.height)) invalid('width and height are whole numbers of pixels above zero.');
-  const n = b.image_name;
-  if (
-    n !== undefined &&
-    (typeof n !== 'string' || !n.trim() || n !== n.trim() || [...n].length > nameMax || /[\u0000-\u001f\u007f]/.test(n))
-  )
-    invalid(
-      'image_name has 1–' + nameMax + ' characters without leading or trailing spaces, like other library image names.',
+  // r25-violations-waves-3b (#67): every rule is judged and the edit is refused once with all (none reads what another judges).
+  const set = violationSet('INVALID_TIKTOK_IMAGE_EDIT');
+  set.rule('request', () => {
+    const extra = Object.keys(b).filter(
+      k => !['advertiser_id', 'image_id', 'edit_method', 'width', 'height', 'image_name'].includes(k),
     );
+    if (extra.length)
+      invalid('An image edit takes image_id, width, height, edit_method and image_name, not ' + extra.join(', ') + '.');
+  });
+  set.rule('image_id', () => {
+    if (!imageId(b.image_id)) invalid('image_id names one image of the asset library.');
+  });
+  set.rule('edit_method', () => {
+    if (b.edit_method !== undefined && !Object.hasOwn(methods, String(b.edit_method)))
+      invalid('edit_method is fix_size (the default), only_gauss_pad or gauss_padding_reserve_score.');
+  });
+  set.rule('width', () => {
+    if (!pixels(b.width) || !pixels(b.height)) invalid('width and height are whole numbers of pixels above zero.');
+  });
+  set.rule('image_name', () => {
+    const n = b.image_name;
+    if (
+      n !== undefined &&
+      (typeof n !== 'string' ||
+        !n.trim() ||
+        n !== n.trim() ||
+        [...n].length > nameMax ||
+        /[\u0000-\u001f\u007f]/.test(n))
+    )
+      invalid(
+        'image_name has 1–' + nameMax + ' characters without leading or trailing spaces, like other library image names.',
+      );
+  });
+  set.done();
 }
 const search = (p: CompiledRequest, id: string, state?: State): Read =>
   stateReadOf<Read>(

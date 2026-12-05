@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import type {JsonObject} from './types.js';
 import {
   recipeChoices,
@@ -67,55 +68,96 @@ export function buildSnapchatTrafficRecipe(b: JsonObject): JsonObject {
 }
 export function buildSnapchatLeadRecipe(b: JsonObject): JsonObject {
   // The goal is the person's explicit choice for the lead-form creative, read by its declared values and never defaulted (AMCP-08).
-  return buildSnapchatLaunchRecipe(
-    b,
-    true,
-    recipeEnum(b, 'optimization_goal', snapchatLeadRecipe.inputs.optimization_goal) as string,
-  );
+  return buildSnapchatLaunchRecipe(b, true);
 }
-function buildSnapchatLaunchRecipe(b: JsonObject, leads: boolean, leadGoal?: string): JsonObject {
-  if (
-    !b.name.trim() ||
-    !/^[-A-Za-z0-9_]{1,200}$/.test(b.account_id) ||
-    typeof b.creative_id !== 'string' ||
-    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.creative_id)
-  )
-    throw new MirrorError(
-      'RECIPE_INPUT_INVALID',
-      'Use an exact selected account and an existing Snapchat creative UUID.',
-    );
+function buildSnapchatLaunchRecipe(b: JsonObject, leads: boolean): JsonObject {
+  // r25-violations-waves-3b: every broken independent rule of the brief at once, in the old order (goal, identity, declaration, countries,
+  // budget, start, minimum, end, order). Each of these codes is one the old throws used.
+  const set = violationSet('RECIPE_INPUT_INVALID', [
+    'RECIPE_INPUT_REQUIRED',
+    'RECIPE_PREREQUISITES_REQUIRED',
+    'INVALID_RECIPE_MONEY',
+    'RECIPE_DATE_INVALID',
+  ]);
+  // The goal is the person's explicit choice for the lead-form creative, read by its declared values and never defaulted (AMCP-08).
+  const got: {goal: string; budget: string; start: number; end?: {value: string; time: number}} = {
+    goal: 'SWIPES',
+    budget: '0',
+    start: 0,
+  };
+  if (leads)
+    set.rule('optimization_goal', () => {
+      got.goal = recipeEnum(b, 'optimization_goal', snapchatLeadRecipe.inputs.optimization_goal) as string;
+    });
+  set.rule('name', () => {
+    if (
+      typeof b.name !== 'string' ||
+      !b.name.trim() ||
+      !/^[-A-Za-z0-9_]{1,200}$/.test(b.account_id) ||
+      typeof b.creative_id !== 'string' ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.creative_id)
+    )
+      throw new MirrorError(
+        'RECIPE_INPUT_INVALID',
+        'Use an exact selected account and an existing Snapchat creative UUID.',
+      );
+  });
   // The declaration is the person's own and is never defaulted: another type is invalid and names the type it was (the lead's review S4-5). It lists
   // no value to use instead, because a wrong type may be a "true" in another form, which must not be answered with the one value this recipe takes.
-  if (typeof b.regulated_content !== 'boolean')
-    throw new MirrorError('RECIPE_INPUT_INVALID', 'Declare regulated_content explicitly as a boolean.', {
-      field: 'regulated_content',
-      received_type: recipeValueType(b.regulated_content),
+  const declared = set.rule('regulated_content', () => {
+    if (typeof b.regulated_content !== 'boolean')
+      throw new MirrorError('RECIPE_INPUT_INVALID', 'Declare regulated_content explicitly as a boolean.', {
+        field: 'regulated_content',
+        received_type: recipeValueType(b.regulated_content),
+      });
+  });
+  // The prerequisite reads the declaration, so it waits for it.
+  if (declared)
+    set.rule('regulated_content', () => {
+      if (b.regulated_content)
+        throw new MirrorError(
+          'RECIPE_PREREQUISITES_REQUIRED',
+          'Regulated Snapchat advertising requires a tailored native plan and account eligibility.',
+        );
     });
-  if (b.regulated_content)
-    throw new MirrorError(
-      'RECIPE_PREREQUISITES_REQUIRED',
-      'Regulated Snapchat advertising requires a tailored native plan and account eligibility.',
-    );
   const countries = b.country_codes;
-  if (
-    !Array.isArray(countries) ||
-    countries.length < 1 ||
-    countries.length > 20 ||
-    countries.some(c => typeof c !== 'string' || !/^[A-Z]{2}$/.test(c)) ||
-    new Set(countries).size !== countries.length
-  )
-    throw new MirrorError('RECIPE_INPUT_INVALID', 'Choose 1–20 distinct two-letter uppercase country codes.');
-  const budget = recipeMoney(b.daily_budget, 1000000, 'daily budget'),
-    start = recipeTimestamp(b, 'start_time', snapchatTrafficRecipe.inputs.start_time)!.time;
-  if (BigInt(budget) < 5000000n)
-    throw new MirrorError(
-      'INVALID_RECIPE_MONEY',
-      'Snapchat documents a minimum daily ad-squad budget of five account-currency units; account eligibility is checked separately.',
-    );
-  const end = recipeTimestamp(b, 'end_time', snapchatTrafficRecipe.inputs.end_time, true);
-  if (end && end.time <= start)
-    throw new MirrorError('RECIPE_DATE_INVALID', 'End time must follow start time.', {field: 'end_time'});
-  const goal = leads ? leadGoal : 'SWIPES',
+  set.rule('country_codes', () => {
+    if (
+      !Array.isArray(countries) ||
+      countries.length < 1 ||
+      countries.length > 20 ||
+      countries.some(c => typeof c !== 'string' || !/^[A-Z]{2}$/.test(c)) ||
+      new Set(countries).size !== countries.length
+    )
+      throw new MirrorError('RECIPE_INPUT_INVALID', 'Choose 1–20 distinct two-letter uppercase country codes.');
+  });
+  const budgeted = set.rule('daily_budget', () => {
+    got.budget = recipeMoney(b.daily_budget, 1000000, 'daily budget');
+  });
+  const started = set.rule('start_time', () => {
+    got.start = recipeTimestamp(b, 'start_time', snapchatTrafficRecipe.inputs.start_time)!.time;
+  });
+  // The minimum reads the budget, so it waits for it.
+  if (budgeted)
+    set.rule('daily_budget', () => {
+      if (BigInt(got.budget) < 5000000n)
+        throw new MirrorError(
+          'INVALID_RECIPE_MONEY',
+          'Snapchat documents a minimum daily ad-squad budget of five account-currency units; account eligibility is checked separately.',
+        );
+    });
+  const ended = set.rule('end_time', () => {
+    got.end = recipeTimestamp(b, 'end_time', snapchatTrafficRecipe.inputs.end_time, true);
+  });
+  // The order reads both times, so it waits for both.
+  if (started && ended)
+    set.rule('end_time', () => {
+      if (got.end && got.end.time <= got.start)
+        throw new MirrorError('RECIPE_DATE_INVALID', 'End time must follow start time.', {field: 'end_time'});
+    });
+  set.done();
+  const picked = countries as string[],
+    {goal, budget, end} = got,
     adType = leads ? 'LEAD_GENERATION' : 'REMOTE_WEBPAGE',
     schedule = {start_time: b.start_time, ...(end ? {end_time: b.end_time} : {})},
     campaign = {$ref: 'campaign#/data/campaigns/0/campaign/id'},
@@ -176,7 +218,7 @@ function buildSnapchatLaunchRecipe(b: JsonObject, leads: boolean, leadGoal?: str
               placement_v2: {config: 'AUTOMATIC'},
               targeting: {
                 regulated_content: false,
-                geos: countries.map(country_code => ({country_code: country_code.toLowerCase(), operation: 'INCLUDE'})),
+                geos: picked.map(country_code => ({country_code: country_code.toLowerCase(), operation: 'INCLUDE'})),
               },
               ...schedule,
             },

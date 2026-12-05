@@ -4,6 +4,7 @@ import {MirrorError} from './errors.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Snapchat media copy between ad accounts of one organization, per the Ads API "Media" reference (Copy Media, checked
@@ -47,32 +48,54 @@ export function assertSnapchatMediaCopy(p: CompiledRequest): void {
   if (!snapchatMediaCopyKind(p)) return;
   if (destination(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The destination must be the selected ad account.', {}, 403);
-  if (Object.keys(p.query).length) invalid('Media copies take no query parameters.');
-  const b = p.body;
-  if (
-    !object(b) ||
-    Object.keys(b).some(k => k !== 'media_copy') ||
-    !Array.isArray(b.media_copy) ||
-    !b.media_copy.length ||
-    b.media_copy.length > maxCopies
-  )
-    invalid('Send media_copy with 1–' + maxCopies + ' copies.');
-  const seen = new Set<string>();
-  (b.media_copy as unknown[]).forEach((v, i) => {
-    if (
-      !object(v) ||
-      Object.keys(v).some(k => !['source_media_id', 'source_ad_account_id'].includes(k)) ||
-      typeof v.source_media_id !== 'string' ||
-      !id.test(v.source_media_id) ||
-      typeof v.source_ad_account_id !== 'string' ||
-      !id.test(v.source_ad_account_id)
-    )
-      invalid('media_copy[' + i + '] is {source_media_id, source_ad_account_id} with native IDs.');
-    if (v.source_ad_account_id === destination(p))
-      invalid('media_copy[' + i + ']: the media is already in the destination ad account.');
-    if (seen.has(v.source_media_id)) invalid('Each source media is copied once per review.');
-    seen.add(v.source_media_id);
+  // r25-violations-waves-3b: every broken rule at once; the scope check above stays first and alone.
+  const set = violationSet('INVALID_SNAPCHAT_MEDIA_COPY');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Media copies take no query parameters.');
   });
+  const b = p.body;
+  // The body shape and the size limit are guards: nothing below reads a body that was refused.
+  if (
+    !set.rule('media_copy', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => k !== 'media_copy') ||
+        !Array.isArray(b.media_copy) ||
+        !b.media_copy.length ||
+        b.media_copy.length > maxCopies
+      )
+        invalid('Send media_copy with 1–' + maxCopies + ' copies.');
+    })
+  )
+    return set.done();
+  const seen = new Set<string>();
+  ((b as JsonObject).media_copy as unknown[]).forEach((v, i) => {
+    const at = 'media_copy[' + i + ']';
+    if (
+      !set.rule(at, () => {
+        if (
+          !object(v) ||
+          Object.keys(v).some(k => !['source_media_id', 'source_ad_account_id'].includes(k)) ||
+          typeof v.source_media_id !== 'string' ||
+          !id.test(v.source_media_id) ||
+          typeof v.source_ad_account_id !== 'string' ||
+          !id.test(v.source_ad_account_id)
+        )
+          invalid(at + ' is {source_media_id, source_ad_account_id} with native IDs.');
+      })
+    )
+      return;
+    const e = v as JsonObject;
+    set.rule(at + '.source_ad_account_id', () => {
+      if (e.source_ad_account_id === destination(p))
+        invalid(at + ': the media is already in the destination ad account.');
+    });
+    set.rule(at + '.source_media_id', () => {
+      if (seen.has(e.source_media_id)) invalid('Each source media is copied once per review.');
+    });
+    seen.add(e.source_media_id);
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, account: string): Read {
   return readOf<Read>(

@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Curated categories of X Ads pre-roll line items, Ads API v12 (Campaign Management reference, "Line Item Curated
@@ -39,26 +40,46 @@ export function assertXCurated(p: CompiledRequest): void {
   const kind = xCuratedKind(p);
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Curated category writes take their parameters in the body, without query or header overrides.');
+  // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
+  const set = violationSet('INVALID_X_CURATED_CATEGORY');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Curated category writes take their parameters in the body, without query or header overrides.');
+  });
   const b = p.body === undefined ? {} : p.body;
-  if (!object(b)) invalid('Provide the native parameters.');
+  // The body shape is a guard: nothing below reads a body that was refused.
+  if (
+    !set.rule('body', () => {
+      if (!object(b)) invalid('Provide the native parameters.');
+    })
+  )
+    return set.done();
+  const v = b as JsonObject;
   const allowed =
     kind === 'create' ? ['line_item_id', 'curated_category_id'] : kind === 'update' ? ['curated_category_id'] : [];
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      (kind === 'update' && extra.includes('line_item_id')
-        ? 'The line item of an association does not change; delete it and create one for the other line item. '
-        : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (kind === 'create' && (typeof b.line_item_id !== 'string' || !nativeId.test(b.line_item_id)))
-    invalid('line_item_id is the native ID of a line item of the selected account.');
-  if (kind !== 'delete' && (typeof b.curated_category_id !== 'string' || !nativeId.test(b.curated_category_id)))
-    invalid('curated_category_id is the native ID of a curated category.');
+  set.rule('body', () => {
+    const extra = Object.keys(v).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid(
+        (kind === 'update' && extra.includes('line_item_id')
+          ? 'The line item of an association does not change; delete it and create one for the other line item. '
+          : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  if (kind === 'create')
+    set.rule('line_item_id', () => {
+      if (typeof v.line_item_id !== 'string' || !nativeId.test(v.line_item_id))
+        invalid('line_item_id is the native ID of a line item of the selected account.');
+    });
+  if (kind !== 'delete')
+    set.rule('curated_category_id', () => {
+      if (typeof v.curated_category_id !== 'string' || !nativeId.test(v.curated_category_id))
+        invalid('curated_category_id is the native ID of a curated category.');
+    });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_CURATED_READ', '/12/accounts/' + account(p) + path, query, {

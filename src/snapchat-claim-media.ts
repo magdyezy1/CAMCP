@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Claiming an organic Snap into an ad account, per Snap's "Claim Media" page (read 2026-09-30): POST
@@ -43,11 +44,24 @@ export function assertSnapchatClaimMedia(p: CompiledRequest): void {
   if (!snapchatClaimMediaKind(p)) return;
   assertNoMethodOverride(p);
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'Claim into the selected ad account.', {}, 403);
-  if (Object.keys(p.query).join() !== 'snap_id' || typeof p.query.snap_id !== 'string' || !snapId.test(p.query.snap_id))
-    invalid('Name the Snap with snap_id (letters, digits, _ and -), and nothing else.');
-  if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
-    invalid('A claim takes the Snap ID only; send no payload.');
-  if (Object.keys(p.headers).length) invalid('A claim takes no header overrides.');
+  // r25-violations-waves-3b: the three shape rules are independent; the scope check above stays first and alone.
+  const set = violationSet('INVALID_SNAPCHAT_CLAIM_MEDIA');
+  set.rule('snap_id', () => {
+    if (
+      Object.keys(p.query).join() !== 'snap_id' ||
+      typeof p.query.snap_id !== 'string' ||
+      !snapId.test(p.query.snap_id)
+    )
+      invalid('Name the Snap with snap_id (letters, digits, _ and -), and nothing else.');
+  });
+  set.rule('body', () => {
+    if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
+      invalid('A claim takes the Snap ID only; send no payload.');
+  });
+  set.rule('headers', () => {
+    if (Object.keys(p.headers).length) invalid('A claim takes no header overrides.');
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string): Read {
   return readOf<Read>(

@@ -3,6 +3,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn Insight Tags, per "Conversion Tracking" of the Marketing API (li-lms-2025-10 to li-lms-2026-09, checked
@@ -54,48 +55,62 @@ export function assertLinkedInInsight(p: CompiledRequest): void {
   const kind = linkedinInsightKind(p);
   if (!kind) return;
   account(p);
-  const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (
-    (kind === 'create' && method !== undefined && method !== 'CREATE') ||
-    (kind === 'update' && method !== 'PARTIAL_UPDATE')
-  )
-    invalid(
-      kind === 'create'
-        ? 'Creation uses the collection without method tunneling.'
-        : 'An Insight Tag update is a PARTIAL_UPDATE (X-RestLi-Method).',
-    );
-  if (Object.keys(p.query).length) invalid('Insight Tag writes take no query parameters.');
-  const b = p.body;
-  if (!object(b)) invalid('Provide the native Insight Tag body.');
-  if (kind === 'create') {
+  // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
+  const rules = violationSet('INVALID_LINKEDIN_INSIGHT_TAG'),
+    method = p.headers['X-RestLi-Method']?.toUpperCase();
+  rules.rule('headers', () => {
     if (
-      Object.keys(b).some(k => k !== 'sponsoredAccounts') ||
-      !Array.isArray(b.sponsoredAccounts) ||
-      b.sponsoredAccounts.length !== 1 ||
-      b.sponsoredAccounts[0] !== accountUrn(p)
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  rules.rule('headers', () => {
+    if (
+      (kind === 'create' && method !== undefined && method !== 'CREATE') ||
+      (kind === 'update' && method !== 'PARTIAL_UPDATE')
     )
       invalid(
-        'sponsoredAccounts names the selected sponsored account only; LinkedIn fails with several, and sharing uses Insight Tag permissions.',
+        kind === 'create'
+          ? 'Creation uses the collection without method tunneling.'
+          : 'An Insight Tag update is a PARTIAL_UPDATE (X-RestLi-Method).',
       );
-    return;
+  });
+  rules.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Insight Tag writes take no query parameters.');
+  });
+  const b = p.body;
+  if (!object(b)) {
+    rules.rule('body', () => invalid('Provide the native Insight Tag body.'));
+    return rules.done();
   }
-  if (
-    Object.keys(b).some(k => k !== 'patch') ||
-    !object(b.patch) ||
-    Object.keys(b.patch).some(k => k !== '$set') ||
-    !object(b.patch.$set) ||
-    Object.keys(b.patch.$set).some(k => k !== 'firstPartyTrackingEnabled') ||
-    typeof b.patch.$set.firstPartyTrackingEnabled !== 'boolean'
-  )
-    invalid('The patch sets only firstPartyTrackingEnabled (true or false).');
+  rules.rule(kind === 'create' ? 'sponsoredAccounts' : 'patch', () => {
+    if (kind === 'create') {
+      if (
+        Object.keys(b).some(k => k !== 'sponsoredAccounts') ||
+        !Array.isArray(b.sponsoredAccounts) ||
+        b.sponsoredAccounts.length !== 1 ||
+        b.sponsoredAccounts[0] !== accountUrn(p)
+      )
+        invalid(
+          'sponsoredAccounts names the selected sponsored account only; LinkedIn fails with several, and sharing uses Insight Tag permissions.',
+        );
+      return;
+    }
+    if (
+      Object.keys(b).some(k => k !== 'patch') ||
+      !object(b.patch) ||
+      Object.keys(b.patch).some(k => k !== '$set') ||
+      !object(b.patch.$set) ||
+      Object.keys(b.patch.$set).some(k => k !== 'firstPartyTrackingEnabled') ||
+      typeof b.patch.$set.firstPartyTrackingEnabled !== 'boolean'
+    )
+      invalid('The patch sets only firstPartyTrackingEnabled (true or false).');
+  });
+  rules.done();
 }
 export function assertLinkedInInsightScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

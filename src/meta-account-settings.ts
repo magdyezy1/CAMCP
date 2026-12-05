@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta ad account settings, Marketing API v25.0 "Ad Account" reference (Updating and Reading, checked 2026-09-27).
@@ -55,29 +56,52 @@ export function assertMetaAccountSettings(p: CompiledRequest): void {
   if (!metaAccountSettingsKind(p)) return;
   if (p.path.split('/')[2] !== 'act_' + account(p.accountId))
     fail('ACCOUNT_SCOPE_MISMATCH', 'Update the selected ad account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Account updates take no query or header overrides.');
-  const b = p.body;
-  if (!object(b) || !Object.keys(b).length)
-    invalid('Send name, default_dsa_payor with default_dsa_beneficiary, or is_notifications_enabled.');
+  // r25-violations-waves-3b: the account scope above stays first and alone; the body rules are judged at once.
+  const set = violationSet('INVALID_META_ACCOUNT_SETTING');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Account updates take no query or header overrides.');
+  });
+  // The body shape guards every rule below.
+  if (
+    !set.rule('body', () => {
+      if (!object(p.body) || !Object.keys(p.body).length)
+        invalid('Send name, default_dsa_payor with default_dsa_beneficiary, or is_notifications_enabled.');
+    })
+  )
+    return set.done();
+  const b = p.body as JsonObject;
   const outside = Object.keys(b).filter(k => !writable.includes(k));
-  if (outside.length)
-    invalid('Not changed here: ' + outside.map(k => k + (reasons[k] ? ' (' + reasons[k] + ')' : '')).join(', ') + '.');
-  if (b.name !== undefined && !text(b.name, nameMax))
-    invalid('name has 1–' + nameMax + ' characters without surrounding spaces.');
-  if (b.is_notifications_enabled !== undefined && typeof b.is_notifications_enabled !== 'boolean')
-    invalid('is_notifications_enabled is true or false.');
-  if ((b.default_dsa_payor === undefined) !== (b.default_dsa_beneficiary === undefined))
-    invalid('Send default_dsa_payor and default_dsa_beneficiary together; Meta keeps both or neither.');
-  if (b.default_dsa_payor !== undefined) {
-    const unset = b.default_dsa_payor === '' && b.default_dsa_beneficiary === '';
-    if (!unset && (!text(b.default_dsa_payor, dsaMax) || !text(b.default_dsa_beneficiary, dsaMax)))
+  set.rule('body', () => {
+    if (outside.length)
       invalid(
-        'default_dsa_payor and default_dsa_beneficiary name who pays and who benefits (1–' +
-          dsaMax +
-          ' characters each), or are both "" to unset them.',
+        'Not changed here: ' + outside.map(k => k + (reasons[k] ? ' (' + reasons[k] + ')' : '')).join(', ') + '.',
       );
-  }
+  });
+  if (b.name !== undefined)
+    set.rule('name', () => {
+      if (!text(b.name, nameMax)) invalid('name has 1–' + nameMax + ' characters without surrounding spaces.');
+    });
+  if (b.is_notifications_enabled !== undefined)
+    set.rule('is_notifications_enabled', () => {
+      if (typeof b.is_notifications_enabled !== 'boolean') invalid('is_notifications_enabled is true or false.');
+    });
+  const paired = set.rule('default_dsa_payor', () => {
+    if ((b.default_dsa_payor === undefined) !== (b.default_dsa_beneficiary === undefined))
+      invalid('Send default_dsa_payor and default_dsa_beneficiary together; Meta keeps both or neither.');
+  });
+  // The names are judged only as a pair that was sent together.
+  if (paired && b.default_dsa_payor !== undefined)
+    set.rule('default_dsa_payor', () => {
+      const unset = b.default_dsa_payor === '' && b.default_dsa_beneficiary === '';
+      if (!unset && (!text(b.default_dsa_payor, dsaMax) || !text(b.default_dsa_beneficiary, dsaMax)))
+        invalid(
+          'default_dsa_payor and default_dsa_beneficiary name who pays and who benefits (1–' +
+            dsaMax +
+            ' characters each), or are both "" to unset them.',
+        );
+    });
+  set.done();
 }
 export function assertMetaAccountScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))

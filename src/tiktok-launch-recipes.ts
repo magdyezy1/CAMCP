@@ -7,6 +7,7 @@ import {recipeChoices, recipeEnum, recipeTimestamp, recipeTimestampInput} from '
 import type {DependencyEvidenceContext, RecipeContextFacts} from './provider-adapter.js';
 import {tiktokManualCutoffPurchases} from './tiktok-manual-cutoff.js';
 import {tiktokIdentityInput, tiktokPixelInput} from './tiktok-attached.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Guided paused TikTok launch packs (CMP-07, packs owner decision P7 names): website traffic and website purchases on
@@ -123,23 +124,57 @@ export function utc(value: unknown, field: string): {text: string; time: number}
  * places than the currency has (JPY none). Exact decimal text is checked before it becomes the JSON number TikTok reads.
  */
 export function tiktokBudget(v: unknown, currency: unknown): {text: string; native: number} {
+  // r25-violations-waves-3b: the currency and the amount are independent inputs; the places and the zero rules read both (row 244).
+  const set = violationSet('INVALID_RECIPE_MONEY');
   const digits = currencyMinorDigits(currency);
-  if (digits === undefined) invalid('Unknown account currency.', 'currency', 'INVALID_RECIPE_MONEY');
-  const places = Math.min(2, digits);
-  if ((typeof v !== 'string' && typeof v !== 'number') || !/^\d{1,9}(?:\.\d+)?$/.test(String(v)))
-    invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
-  const [whole, fraction = ''] = String(v).split('.');
-  if (fraction.length > places && /[1-9]/.test(fraction.slice(places)))
-    throw new MirrorError(
-      'INVALID_RECIPE_MONEY',
-      'TikTok takes budgets with at most two decimal places, and no more than the account currency has.',
-      {field: 'daily_budget', value: String(v), currency, decimal_places: places},
-    );
-  const kept = fraction.slice(0, places).replace(/0+$/, ''),
+  const known = set.rule('currency', () => {
+    if (digits === undefined) invalid('Unknown account currency.', 'currency', 'INVALID_RECIPE_MONEY');
+  });
+  const shaped = set.rule('daily_budget', () => {
+    if ((typeof v !== 'string' && typeof v !== 'number') || !/^\d{1,9}(?:\.\d+)?$/.test(String(v)))
+      invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+  });
+  let text = '1';
+  if (known && shaped) {
+    const places = Math.min(2, digits!);
+    const [whole, fraction = ''] = String(v).split('.');
+    const placed = set.rule('daily_budget', () => {
+      if (fraction.length > places && /[1-9]/.test(fraction.slice(places)))
+        throw new MirrorError(
+          'INVALID_RECIPE_MONEY',
+          'TikTok takes budgets with at most two decimal places, and no more than the account currency has.',
+          {field: 'daily_budget', value: String(v), currency, decimal_places: places},
+        );
+    });
+    const kept = fraction.slice(0, places).replace(/0+$/, '');
     text = String(BigInt(whole!)) + (kept ? '.' + kept : '');
-  if (Number(text) <= 0)
-    invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+    if (placed)
+      set.rule('daily_budget', () => {
+        if (Number(text) <= 0)
+          invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+      });
+  }
+  set.done();
   return {text, native: Number(text)};
+}
+/** The other documented codes of a TikTok recipe's input rules, collected beside RECIPE_INPUT_INVALID (r25-violations-waves-3b). */
+export const tiktokRecipeCodes = [
+  'RECIPE_INPUT_REQUIRED',
+  'RECIPE_DATE_INVALID',
+  'INVALID_RECIPE_MONEY',
+  'DESTINATION_REQUIRED',
+];
+/** One brief's input rules: `take` runs a rule and gives the value it read, or undefined when the rule recorded its violation. */
+export function tiktokRecipeRules() {
+  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes);
+  const take = <T>(field: string, read: () => T): T | undefined => {
+    let out: T | undefined;
+    set.rule(field, () => {
+      out = read();
+    });
+    return out;
+  };
+  return {set, take};
 }
 
 /** Compiles a TikTok launch brief; existing reviewed routes only, nothing is read or sent. */
@@ -147,51 +182,98 @@ export function buildTiktokLaunchRecipe(b: JsonObject, conversions: boolean): Js
   const definition = conversions ? tiktokConversionRecipe : tiktokTrafficRecipe;
   // From 2027-01-01 TikTok no longer creates the manual Sales campaign this pack compiles to (R2.5 M4, L2): the pack is refused, first.
   if (conversions) tiktokManualCutoffPurchases();
-  if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
-    invalid('Use a campaign name without emoji.', 'name');
-  if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
-  if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  // r25-violations-waves-3b (row 239): every independent input rule answers at once; the cut-off above stays first and alone.
+  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes);
+  /** The value a rule read, or undefined when the rule recorded its violation. */
+  const take = <T>(field: string, read: () => T): T | undefined => {
+    let out: T | undefined;
+    set.rule(field, () => {
+      out = read();
+    });
+    return out;
+  };
+  set.rule('name', () => {
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name)) invalid('Use a campaign name without emoji.', 'name');
+  });
+  set.rule('account_id', () => {
+    if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
+  });
+  set.rule('tiktok_item_id', () => {
+    if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  });
   // The identity type, the call to action and the purchase event are read by their declared values, and the value used is the listed one
   // (AMCP-08): a brief that writes TT_USER in small letters sends TT_USER.
-  const identityType = recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string;
-  if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
-    invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  const identityType0 = take('identity_type', () => recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string);
+  set.rule('identity_id', () => {
+    if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+      invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  });
   const bc = b.identity_authorized_bc_id === '' ? undefined : b.identity_authorized_bc_id;
-  if ((identityType === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
-    invalid(
-      'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
-      'identity_authorized_bc_id',
-    );
+  // The Business Center rule reads the identity type: it waits for it.
+  if (identityType0 !== undefined)
+    set.rule('identity_authorized_bc_id', () => {
+      if ((identityType0 === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
+        invalid(
+          'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
+          'identity_authorized_bc_id',
+        );
+    });
   const locations = b.location_ids;
-  if (
-    !Array.isArray(locations) ||
-    locations.length < 1 ||
-    locations.length > 20 ||
-    locations.some(l => !numeric(l, 16)) ||
-    new Set(locations).size !== locations.length
-  )
-    invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
-  const callToAction = recipeEnum(b, 'call_to_action', definition.inputs.call_to_action) as string;
-  let url: URL;
-  try {
-    url = new URL(b.destination_url);
-  } catch {
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
-  }
-  if (url.protocol !== 'https:' || url.username || url.password || url.href.length > 2048)
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+  set.rule('location_ids', () => {
+    if (
+      !Array.isArray(locations) ||
+      locations.length < 1 ||
+      locations.length > 20 ||
+      locations.some(l => !numeric(l, 16)) ||
+      new Set(locations).size !== locations.length
+    )
+      invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
+  });
+  const callToAction0 = take(
+    'call_to_action',
+    () => recipeEnum(b, 'call_to_action', definition.inputs.call_to_action) as string,
+  );
+  const url0 = take('destination_url', () => {
+    let parsed: URL;
+    try {
+      parsed = new URL(b.destination_url);
+    } catch {
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.href.length > 2048)
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+    return parsed;
+  });
   let optimizationEvent: string | undefined;
   if (conversions) {
-    if (!numeric(b.pixel_id)) invalid('Use the numeric ID of a pixel of this advertiser.', 'pixel_id');
-    optimizationEvent = recipeEnum(b, 'optimization_event', tiktokConversionRecipe.inputs.optimization_event) as string;
+    set.rule('pixel_id', () => {
+      if (!numeric(b.pixel_id)) invalid('Use the numeric ID of a pixel of this advertiser.', 'pixel_id');
+    });
+    optimizationEvent = take(
+      'optimization_event',
+      () => recipeEnum(b, 'optimization_event', tiktokConversionRecipe.inputs.optimization_event) as string,
+    );
   } else
     for (const key of ['pixel_id', 'optimization_event'])
-      if (b[key] !== undefined && b[key] !== '')
-        invalid('The traffic workflow optimizes clicks; choose the purchases workflow to optimize a pixel event.', key);
-  const budget = tiktokBudget(b.daily_budget, b.currency),
-    start = utc(b.start_time, 'start_time'),
-    end = b.end_time === undefined || b.end_time === '' ? undefined : utc(b.end_time, 'end_time');
-  if (end && end.time <= start.time) invalid('End time must follow start time.', 'end_time', 'RECIPE_DATE_INVALID');
+      set.rule(key, () => {
+        if (b[key] !== undefined && b[key] !== '')
+          invalid('The traffic workflow optimizes clicks; choose the purchases workflow to optimize a pixel event.', key);
+      });
+  const budget0 = take('daily_budget', () => tiktokBudget(b.daily_budget, b.currency)),
+    start0 = take('start_time', () => utc(b.start_time, 'start_time')),
+    end =
+      b.end_time === undefined || b.end_time === '' ? undefined : take('end_time', () => utc(b.end_time, 'end_time'));
+  // The end must follow the start: judged only when both were read.
+  if (start0 && end)
+    set.rule('end_time', () => {
+      if (end.time <= start0.time) invalid('End time must follow start time.', 'end_time', 'RECIPE_DATE_INVALID');
+    });
+  set.done();
+  const identityType = identityType0!,
+    callToAction = callToAction0!,
+    url = url0!,
+    budget = budget0!,
+    start = start0!;
   const step = (
     id: string,
     action: string,

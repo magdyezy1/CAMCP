@@ -1,7 +1,14 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
 import type {DependencyEvidenceContext, RecipeContextFacts} from './provider-adapter.js';
-import {tiktokBudget, tiktokCallToActions, tiktokIdentityTypes, utc} from './tiktok-launch-recipes.js';
+import {
+  tiktokBudget,
+  tiktokCallToActions,
+  tiktokIdentityTypes,
+  tiktokRecipeCodes,
+  utc,
+} from './tiktok-launch-recipes.js';
+import {violationSet} from './violation-set.js';
 import {recipeChoices, recipeEnum, recipeTimestampInput} from './recipe-values.js';
 import {tiktokSearchKeywordLimit, tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
 import {tiktokIdentityInput} from './tiktok-attached.js';
@@ -107,92 +114,159 @@ const keywordLine = /^\s*([A-Z][A-Z_]*)\s*:\s*([\s\S]*)$/;
  * which this pack does not use.
  */
 function searchKeywords(value: unknown): {keyword: string; match_type: string}[] {
+  // The size is a guard; every keyword then answers its own rules at once (r25-violations-waves-3b, row 240).
   if (!Array.isArray(value) || value.length < 1 || value.length > tiktokSearchKeywordLimit)
     invalid('Use 1 to 1,000 keywords, each with a keyword and a match type.', 'keywords');
-  const seen = new Set<string>();
-  return value.map((item, index) => {
+  const set = violationSet('RECIPE_INPUT_INVALID'),
+    seen = new Set<string>(),
+    out: {keyword: string; match_type: string}[] = [];
+  value.forEach((item, index) => {
     const at = 'keywords[' + index + ']';
     let text: unknown, matchType: unknown;
-    if (typeof item === 'string') {
-      const line = keywordLine.exec(item);
-      if (!line)
-        invalid(
-          'Each keyword is a record of a keyword and a match_type, or a line written as MATCH_TYPE: keyword.',
-          at,
-        );
-      [matchType, text] = [line[1], line[2]];
-    } else {
-      if (!obj(item) || Object.keys(item).some(key => key !== 'keyword' && key !== 'match_type'))
-        invalid(
-          'Each keyword is a record of a keyword and a match_type, or a line written as MATCH_TYPE: keyword.',
-          at,
-        );
-      [matchType, text] = [item.match_type, item.keyword];
-    }
-    if (typeof text !== 'string' || !text.trim()) invalid('Each keyword needs text.', at + '.keyword');
+    const shaped = set.rule(at, () => {
+      if (typeof item === 'string') {
+        const line = keywordLine.exec(item);
+        if (!line)
+          invalid(
+            'Each keyword is a record of a keyword and a match_type, or a line written as MATCH_TYPE: keyword.',
+            at,
+          );
+        [matchType, text] = [line[1], line[2]];
+      } else {
+        if (!obj(item) || Object.keys(item).some(key => key !== 'keyword' && key !== 'match_type'))
+          invalid(
+            'Each keyword is a record of a keyword and a match_type, or a line written as MATCH_TYPE: keyword.',
+            at,
+          );
+        [matchType, text] = [item.match_type, item.keyword];
+      }
+    });
+    // Nothing below reads an item that was refused as a shape.
+    if (!shaped) return;
+    const texted = set.rule(at + '.keyword', () => {
+      if (typeof text !== 'string' || !text.trim()) invalid('Each keyword needs text.', at + '.keyword');
+    });
     // A keyword is one line of text (the lead's review S4-3): a line break, a tab or another control character inside it, which a line of an
     // MCP brief such as "BROAD_WORD: a\nPRECISE_WORD: b" holds, is refused here and not by TikTok at the ad group create (40002), which would
     // leave the DISABLE campaign without an ad group. The spaces and line breaks around a keyword are trimmed, as before.
-    if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text.trim()))
-      invalid('A keyword cannot hold a line break or another control character.', at + '.keyword');
-    if (!tiktokSearchMatchTypes.includes(matchType as string))
-      invalid(
-        'Choose a match type for each keyword: PRECISE_WORD, PHRASE_WORD or BROAD_WORD.',
-        at + '.match_type',
-        undefined,
-        {allowed: tiktokSearchMatchTypes},
-      );
-    const keyword = text.trim(),
-      pair = JSON.stringify([keyword, matchType]);
-    if (seen.has(pair)) invalid('This keyword and match type are listed twice.', at);
-    seen.add(pair);
-    return {keyword, match_type: matchType as string};
+    const clean =
+      texted &&
+      set.rule(at + '.keyword', () => {
+        if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test((text as string).trim()))
+          invalid('A keyword cannot hold a line break or another control character.', at + '.keyword');
+      });
+    const matched = set.rule(at + '.match_type', () => {
+      if (!tiktokSearchMatchTypes.includes(matchType as string))
+        invalid(
+          'Choose a match type for each keyword: PRECISE_WORD, PHRASE_WORD or BROAD_WORD.',
+          at + '.match_type',
+          undefined,
+          {allowed: tiktokSearchMatchTypes},
+        );
+    });
+    // The duplicate rule reads the text and the match type: it waits for both.
+    if (clean && matched)
+      set.rule(at, () => {
+        const keyword = (text as string).trim(),
+          pair = JSON.stringify([keyword, matchType]);
+        if (seen.has(pair)) invalid('This keyword and match type are listed twice.', at);
+        seen.add(pair);
+        out.push({keyword, match_type: matchType as string});
+      });
   });
+  set.done();
+  return out;
 }
 
 /** Compiles a TikTok Search brief; existing reviewed routes only, nothing is read or sent. */
 export function buildTiktokSearchRecipe(b: JsonObject): JsonObject {
-  if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
-    invalid('Use a campaign name without emoji.', 'name');
-  if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
-  if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  // r25-violations-waves-3b (row 240): every independent input rule answers at once, as the traffic pack's do (tiktok-launch-recipes.ts).
+  const set = violationSet('RECIPE_INPUT_INVALID', tiktokRecipeCodes);
+  /** The value a rule read, or undefined when the rule recorded its violation. */
+  const take = <T>(field: string, read: () => T): T | undefined => {
+    let out: T | undefined;
+    set.rule(field, () => {
+      out = read();
+    });
+    return out;
+  };
+  set.rule('name', () => {
+    if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name)) invalid('Use a campaign name without emoji.', 'name');
+  });
+  set.rule('account_id', () => {
+    if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
+  });
+  set.rule('tiktok_item_id', () => {
+    if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  });
   // Read by the declared values, and the value used is the listed one (AMCP-08).
-  const identityType = recipeEnum(b, 'identity_type', tiktokSearchRecipe.inputs.identity_type) as string;
-  if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
-    invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  const identityType0 = take(
+    'identity_type',
+    () => recipeEnum(b, 'identity_type', tiktokSearchRecipe.inputs.identity_type) as string,
+  );
+  set.rule('identity_id', () => {
+    if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+      invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  });
   const bc = b.identity_authorized_bc_id === '' ? undefined : b.identity_authorized_bc_id;
-  if ((identityType === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
-    invalid(
-      'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
-      'identity_authorized_bc_id',
-    );
+  // The Business Center rule reads the identity type: it waits for it.
+  if (identityType0 !== undefined)
+    set.rule('identity_authorized_bc_id', () => {
+      if ((identityType0 === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
+        invalid(
+          'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
+          'identity_authorized_bc_id',
+        );
+    });
   const locations = b.location_ids;
-  if (
-    !Array.isArray(locations) ||
-    locations.length < 1 ||
-    locations.length > 20 ||
-    locations.some(l => !numeric(l, 16)) ||
-    new Set(locations).size !== locations.length
-  )
-    invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
-  const callToAction = recipeEnum(b, 'call_to_action', tiktokSearchRecipe.inputs.call_to_action) as string;
-  let url: URL;
-  try {
-    url = new URL(b.destination_url);
-  } catch {
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
-  }
-  if (url.protocol !== 'https:' || url.username || url.password || url.href.length > 2048)
-    throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+  set.rule('location_ids', () => {
+    if (
+      !Array.isArray(locations) ||
+      locations.length < 1 ||
+      locations.length > 20 ||
+      locations.some(l => !numeric(l, 16)) ||
+      new Set(locations).size !== locations.length
+    )
+      invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
+  });
+  const callToAction0 = take(
+    'call_to_action',
+    () => recipeEnum(b, 'call_to_action', tiktokSearchRecipe.inputs.call_to_action) as string,
+  );
+  const url0 = take('destination_url', () => {
+    let parsed: URL;
+    try {
+      parsed = new URL(b.destination_url);
+    } catch {
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.href.length > 2048)
+      throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+    return parsed;
+  });
   // A Search Ads ad group is not passed a pixel or an optimization event: it optimizes clicks (the page, read 2026-11-20).
   for (const key of ['pixel_id', 'optimization_event'])
-    if (b[key] !== undefined && b[key] !== '')
-      invalid('A Search Ads campaign takes no pixel and no optimization event.', key);
-  const keywords = searchKeywords(b.keywords),
-    budget = tiktokBudget(b.daily_budget, b.currency),
-    start = utc(b.start_time, 'start_time'),
-    end = b.end_time === undefined || b.end_time === '' ? undefined : utc(b.end_time, 'end_time');
-  if (end && end.time <= start.time) invalid('End time must follow start time.', 'end_time', 'RECIPE_DATE_INVALID');
+    set.rule(key, () => {
+      if (b[key] !== undefined && b[key] !== '')
+        invalid('A Search Ads campaign takes no pixel and no optimization event.', key);
+    });
+  const keywords0 = take('keywords', () => searchKeywords(b.keywords)),
+    budget0 = take('daily_budget', () => tiktokBudget(b.daily_budget, b.currency)),
+    start0 = take('start_time', () => utc(b.start_time, 'start_time')),
+    end =
+      b.end_time === undefined || b.end_time === '' ? undefined : take('end_time', () => utc(b.end_time, 'end_time'));
+  // The end must follow the start: judged only when both were read.
+  if (start0 && end)
+    set.rule('end_time', () => {
+      if (end.time <= start0.time) invalid('End time must follow start time.', 'end_time', 'RECIPE_DATE_INVALID');
+    });
+  set.done();
+  const identityType = identityType0!,
+    callToAction = callToAction0!,
+    url = url0!,
+    keywords = keywords0!,
+    budget = budget0!,
+    start = start0!;
   const step = (
     id: string,
     action: string,

@@ -4,6 +4,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 
 /**
@@ -54,56 +55,90 @@ const groupsOf = (v: unknown) =>
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokCtaPortfolio(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(
-    k => !['advertiser_id', 'creative_portfolio_type', 'portfolio_content'].includes(k),
-  );
-  if (extra)
-    invalid(extra, '"' + extra + '" belongs to a portfolio type outside the qualified CTA portfolio contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (body.creative_portfolio_type !== 'CTA')
-    invalid(
-      'creative_portfolio_type',
-      'Set creative_portfolio_type to CTA; card, sticker, showcase, gesture and superlike portfolios are not qualified.',
+  // r25-violations-waves-3b (#72): every rule is judged and the create is refused once with all. The group count is a size guard (the
+  // groups are walked only when it held); inside a group the duplicate rules read the text and the IDs, so each waits for its own rule.
+  const set = violationSet('INVALID_TIKTOK_CTA_PORTFOLIO');
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(
+      k => !['advertiser_id', 'creative_portfolio_type', 'portfolio_content'].includes(k),
     );
+    if (extra)
+      invalid(extra, '"' + extra + '" belongs to a portfolio type outside the qualified CTA portfolio contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('creative_portfolio_type', () => {
+    if (body.creative_portfolio_type !== 'CTA')
+      invalid(
+        'creative_portfolio_type',
+        'Set creative_portfolio_type to CTA; card, sticker, showcase, gesture and superlike portfolios are not qualified.',
+      );
+  });
   const groups = body.portfolio_content;
-  if (!Array.isArray(groups) || !groups.length || groups.length > maxGroups)
-    invalid(
-      'portfolio_content',
-      'portfolio_content must list 1-' + maxGroups + ' CTA groups returned by /creative/cta/recommend/.',
-    );
+  if (
+    !set.rule('portfolio_content', () => {
+      if (!Array.isArray(groups) || !groups.length || groups.length > maxGroups)
+        invalid(
+          'portfolio_content',
+          'portfolio_content must list 1-' + maxGroups + ' CTA groups returned by /creative/cta/recommend/.',
+        );
+    })
+  )
+    return set.done();
   const texts = new Set<string>(),
     ids = new Set<string>();
-  groups.forEach((g: unknown, i: number) => {
+  (groups as unknown[]).forEach((g: unknown, i: number) => {
     const at = 'portfolio_content[' + i + ']';
-    if (!obj(g)) invalid(at, 'Each CTA group is an object with asset_content and asset_ids.');
-    const key = Object.keys(g).find(k => !['asset_content', 'asset_ids'].includes(k));
-    if (key) invalid(at + '.' + key, 'A CTA group has only asset_content and asset_ids.');
+    if (!set.rule(at, () => obj(g) || invalid(at, 'Each CTA group is an object with asset_content and asset_ids.')))
+      return;
+    const group = g as JsonObject;
+    set.rule(at, () => {
+      const key = Object.keys(group).find(k => !['asset_content', 'asset_ids'].includes(k));
+      if (key) invalid(at + '.' + key, 'A CTA group has only asset_content and asset_ids.');
+    });
+    const content = group.asset_content;
     if (
-      typeof g.asset_content !== 'string' ||
-      !g.asset_content.trim() ||
-      [...g.asset_content].length > 100 ||
-      /[\x00-\x1f]/.test(g.asset_content)
-    )
-      invalid(at + '.asset_content', 'asset_content is the CTA text returned with the IDs, for example "Learn more".');
-    const text = ctaKey(g.asset_content)!;
-    if (texts.has(text)) invalid(at + '.asset_content', 'Each CTA text appears once.');
-    texts.add(text);
-    if (
-      !Array.isArray(g.asset_ids) ||
-      !g.asset_ids.length ||
-      g.asset_ids.length > maxIds ||
-      !g.asset_ids.every(numeric)
-    )
-      invalid(
-        at + '.asset_ids',
-        'asset_ids must be 1-' + maxIds + ' CTA IDs as numeric strings, as /creative/cta/recommend/ returns them.',
-      );
-    for (const id of g.asset_ids) {
-      if (ids.has(id)) invalid(at + '.asset_ids', 'CTA ID ' + id + ' appears more than once.');
-      ids.add(id);
+      set.rule(at + '.asset_content', () => {
+        if (
+          typeof content !== 'string' ||
+          !content.trim() ||
+          [...content].length > 100 ||
+          /[\x00-\x1f]/.test(content)
+        )
+          invalid(
+            at + '.asset_content',
+            'asset_content is the CTA text returned with the IDs, for example "Learn more".',
+          );
+      })
+    ) {
+      const text = ctaKey(content)!;
+      set.rule(at + '.asset_content', () => {
+        if (texts.has(text)) invalid(at + '.asset_content', 'Each CTA text appears once.');
+      });
+      texts.add(text);
     }
+    const list = group.asset_ids;
+    if (
+      set.rule(at + '.asset_ids', () => {
+        if (!Array.isArray(list) || !list.length || list.length > maxIds || !list.every(numeric))
+          invalid(
+            at + '.asset_ids',
+            'asset_ids must be 1-' + maxIds + ' CTA IDs as numeric strings, as /creative/cta/recommend/ returns them.',
+          );
+      })
+    )
+      set.rule(at + '.asset_ids', () => {
+        let again: string | undefined;
+        for (const id of list as string[]) {
+          if (again === undefined && ids.has(id)) again = id;
+          ids.add(id);
+        }
+        if (again !== undefined) invalid(at + '.asset_ids', 'CTA ID ' + again + ' appears more than once.');
+      });
   });
+  set.done();
 }
 
 /** The CTA portfolios that manual ad creatives name, after refusing call_to_action beside them (TikTok would ignore it). */

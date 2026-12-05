@@ -1,6 +1,7 @@
 import {MirrorError} from './errors.js';
 import type {Action, CompiledRequest, JsonObject} from './types.js';
 import {metaPrefix} from './meta-version.js';
+import {violationSet} from './violation-set.js';
 
 /** Correct independently documented account scoping without rewriting capture evidence. */
 export function metaActionOverride(a: Action): Action {
@@ -158,40 +159,46 @@ export function validateMetaV26(plan: CompiledRequest, now = Date.now()) {
   if (plan.method !== 'POST') return;
   const body = isObject(plan.body) ? plan.body : {},
     v26 = pathVersion(plan.path) >= 26;
-  if (v26 && (adSetCreate(plan) || adSetUpdate(plan))) {
-    const positions = isObject(body.targeting) ? body.targeting.instagram_positions : undefined;
-    if (Array.isArray(positions) && positions.includes('explore'))
-      throw new MirrorError(
-        'META_PLACEMENT_UNAVAILABLE',
-        'Meta no longer offers the Instagram Explore Feed placement from Graph API v26.0 and refuses requests that name it.',
-        {
-          field: 'targeting.instagram_positions',
-          value: 'explore',
-          source: v26Changelog,
-          next_action:
-            'Remove explore from targeting.instagram_positions (explore_home and the other positions remain) and prepare a new review.',
-        },
-      );
-  }
-  if ((v26 || now >= metaPollEndAllVersions) && (adSetCreate(plan) || adSetUpdate(plan))) {
-    const positions = isObject(body.targeting) ? body.targeting.messenger_positions : undefined;
-    if (Array.isArray(positions) && positions.includes('story'))
-      throw metaMessengerStoryRemoved('targeting.messenger_positions');
-  }
-  if ((v26 || now >= metaPollEndAllVersions) && (adOrCreativeCreate(plan) || adUpdate(plan))) {
-    const field = pollField(body, '');
-    if (field)
-      throw new MirrorError(
-        'META_POLL_UNAVAILABLE',
-        'Meta no longer accepts poll components when creating or updating ads and creatives (Graph API v26.0, and every version from 2026-10-27).',
-        {
-          field,
-          source: v26Changelog,
-          next_action:
-            'Remove poll_spec and any poll component of interactive_components_spec from the creative and prepare a new review.',
-        },
-      );
-  }
+  // r25-violations-waves-3b: the three removed features of one request are listed together (two codes, each with its own details).
+  const set = violationSet('META_PLACEMENT_UNAVAILABLE', ['META_POLL_UNAVAILABLE']);
+  if (v26 && (adSetCreate(plan) || adSetUpdate(plan)))
+    set.rule('targeting.instagram_positions', () => {
+      const positions = isObject(body.targeting) ? body.targeting.instagram_positions : undefined;
+      if (Array.isArray(positions) && positions.includes('explore'))
+        throw new MirrorError(
+          'META_PLACEMENT_UNAVAILABLE',
+          'Meta no longer offers the Instagram Explore Feed placement from Graph API v26.0 and refuses requests that name it.',
+          {
+            field: 'targeting.instagram_positions',
+            value: 'explore',
+            source: v26Changelog,
+            next_action:
+              'Remove explore from targeting.instagram_positions (explore_home and the other positions remain) and prepare a new review.',
+          },
+        );
+    });
+  if ((v26 || now >= metaPollEndAllVersions) && (adSetCreate(plan) || adSetUpdate(plan)))
+    set.rule('targeting.messenger_positions', () => {
+      const positions = isObject(body.targeting) ? body.targeting.messenger_positions : undefined;
+      if (Array.isArray(positions) && positions.includes('story'))
+        throw metaMessengerStoryRemoved('targeting.messenger_positions');
+    });
+  if ((v26 || now >= metaPollEndAllVersions) && (adOrCreativeCreate(plan) || adUpdate(plan)))
+    set.rule('poll_spec', () => {
+      const field = pollField(body, '');
+      if (field)
+        throw new MirrorError(
+          'META_POLL_UNAVAILABLE',
+          'Meta no longer accepts poll components when creating or updating ads and creatives (Graph API v26.0, and every version from 2026-10-27).',
+          {
+            field,
+            source: v26Changelog,
+            next_action:
+              'Remove poll_spec and any poll component of interactive_components_spec from the creative and prepare a new review.',
+          },
+        );
+    });
+  set.done();
 }
 
 /** Relaxable targeting: custom audiences and detailed targeting, which Advantage+ Audience may widen. */

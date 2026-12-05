@@ -162,8 +162,15 @@ export function assertMetaCatalogProduct(p: CompiledRequest): void {
   set.done();
 }
 /** Shared by local import previews and native reviews; source values are validated without normalization. With `into` the rules join that set. */
-export function assertMetaCatalogProductFields(b: JsonObject, into?: ReturnType<typeof violationSet>): void {
-  const set = into ?? violationSet('INVALID_META_CATALOG_PRODUCT');
+export function assertMetaCatalogProductFields(
+  b: JsonObject,
+  into?: ReturnType<typeof violationSet>,
+  // r25-violations-waves-3b (2a last look S3-1): the import names each product, so two products with the same bad field read differently.
+  // A lone refusal keeps its old field: the import strips this prefix when only one rule broke.
+  path = '',
+): void {
+  const inner = into ?? violationSet('INVALID_META_CATALOG_PRODUCT'),
+    set = {rule: (field: string, check: () => void) => inner.rule(path + field, check), done: () => inner.done()};
   set.rule('body', () => {
     const extra = Object.keys(b).filter(k => !allowed.includes(k));
     if (extra.length)
@@ -181,16 +188,16 @@ export function assertMetaCatalogProductFields(b: JsonObject, into?: ReturnType<
   for (const [k, max] of Object.entries(texts))
     set.rule(k, () => {
       if (b[k] !== undefined && !text(b[k], max))
-        invalid(k + ' has 1 to ' + max + ' characters without surrounding spaces.', {field: k});
+        invalid(k + ' has 1 to ' + max + ' characters without surrounding spaces.', {field: path + k});
     });
   for (const [k, values] of Object.entries(enums))
     set.rule(k, () => {
       if (b[k] !== undefined && !values.includes(b[k]))
-        invalid(k + ' is one of: ' + values.join(', ') + '.', {field: k});
+        invalid(k + ' is one of: ' + values.join(', ') + '.', {field: path + k});
     });
   for (const k of urls)
     set.rule(k, () => {
-      if (b[k] !== undefined && !https(b[k])) invalid(k + ' is an HTTPS address.', {field: k});
+      if (b[k] !== undefined && !https(b[k])) invalid(k + ' is an HTTPS address.', {field: path + k});
     });
   set.rule('additional_image_urls', () => {
     if (
@@ -204,7 +211,7 @@ export function assertMetaCatalogProductFields(b: JsonObject, into?: ReturnType<
   for (const k of amounts)
     set.rule(k, () => {
       if (b[k] !== undefined && (!Number.isSafeInteger(b[k]) || b[k] < 0))
-        invalid(k + ' is a whole number of hundredths of the currency ("599" for 5.99).', {field: k});
+        invalid(k + ' is a whole number of hundredths of the currency ("599" for 5.99).', {field: path + k});
     });
   set.rule('inventory', () => {
     if (b.inventory !== undefined && (!Number.isSafeInteger(b.inventory) || b.inventory < 0))
@@ -221,7 +228,7 @@ export function assertMetaCatalogProductFields(b: JsonObject, into?: ReturnType<
   for (const k of dates)
     dated[k] = set.rule(k, () => {
       if (b[k] !== undefined && (typeof b[k] !== 'string' || !Number.isFinite(Date.parse(b[k]))))
-        invalid(k + ' is an ISO 8601 date and time.', {field: k});
+        invalid(k + ' is an ISO 8601 date and time.', {field: path + k});
     });
   set.rule('sale_price', () => {
     if ((b.sale_price_start_date !== undefined || b.sale_price_end_date !== undefined) && b.sale_price === undefined)

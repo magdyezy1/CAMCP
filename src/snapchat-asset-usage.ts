@@ -10,6 +10,7 @@ import {nativeAuthority} from './native-authority.js';
 import {ReportCollectionBudget} from './report-collection-budget.js';
 import {MirrorError} from './errors.js';
 import {storedLogin} from './connection-authority.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'snapchat_native_action';
 const uuid = (v: unknown): v is string =>
@@ -90,13 +91,21 @@ export async function snapchatAssetUsage(
   validate(input, ['action', 'asset_id', 'limit', 'cursor', 'reference_view']);
   const asset = creativeAssetView(store, actor, input.asset_id),
     limit = input.limit ?? 50;
-  if (input.reference_view !== undefined && input.reference_view !== 'snapchat_top_snap')
-    bad('Choose the original Snapchat top-snap creative-reference view.', 'INVALID_ARGUMENT');
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || input.cursor !== undefined)
-    bad(
-      'Choose a complete Snapchat creative-reference limit of 1–1000. This read has no native continuation.',
-      'INVALID_ARGUMENT',
-    );
+  // r25-violations-waves-3b: the two argument rules answer together. The stored asset's own qualification below judges state, not the caller's
+  // arguments, and stays a refusal of its own.
+  const args = violationSet('INVALID_ARGUMENT');
+  args.rule('reference_view', () => {
+    if (input.reference_view !== undefined && input.reference_view !== 'snapchat_top_snap')
+      bad('Choose the original Snapchat top-snap creative-reference view.', 'INVALID_ARGUMENT');
+  });
+  args.rule('limit', () => {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || input.cursor !== undefined)
+      bad(
+        'Choose a complete Snapchat creative-reference limit of 1–1000. This read has no native continuation.',
+        'INVALID_ARGUMENT',
+      );
+  });
+  args.done();
   if (
     asset.platform !== 'snapchat' ||
     !['image', 'video'].includes(asset.media_type) ||
