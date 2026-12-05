@@ -484,8 +484,14 @@ export function errorRemedy(e: MirrorError): ErrorRemedy {
     return {
       category: 'provider',
       owner: 'provider_or_account_admin',
+      // Only a review the details mark as rejected is proven unapplied (TikTok's proof, src/tiktok-write-rejection.ts); the others stay uncertain, so they
+      // never claim it (the review of d6ef88ed, S2-1). X's code can mean the request's budget exceeds the remaining credit, so its remedy names that (S2-2).
       action:
-        'The provider refused this because the ad account has no valid payment method, an outstanding balance, or no funding. Nothing was created or changed, and nothing in the request is wrong. The account’s billing administrator must add a valid payment method or settle the balance in the provider’s own Ads Manager. Preparing the same request again will not help until that is done.',
+        e.details.provider_code === 'FUNDING_INSTRUMENT_EXCEEDS_AVAILABLE_CREDIT_LIMIT'
+          ? 'The funding instrument’s remaining credit is below what this request needs: lower the budget, or add credit to the funding instrument (the account’s billing admin). If this was a write, it may have been applied, so inspect its receipt and do not send it again.'
+          : e.details.submission === 'rejected'
+            ? 'The provider refused this because the ad account has no valid payment method, an outstanding balance, or no funding. A review the details mark as rejected was not applied: nothing was created or changed, and nothing in the request is wrong. The account’s billing administrator must add a valid payment method or settle the balance in the provider’s own Ads Manager. Preparing the same request again will not help until that is done.'
+            : 'The provider refused this because the ad account has no valid payment method, an outstanding balance, or no funding. If this was a write, it may have been applied, so inspect its receipt and do not send it again. The account’s billing administrator must add a valid payment method or settle the balance in the provider’s own Ads Manager before any new request can succeed.',
       mutation_retry_safe: false,
     };
   const declared = providerRemedy(e.code, e.details);

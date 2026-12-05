@@ -33,7 +33,6 @@ import {noPreviewRoute} from './ad-preview-kit.js';
 import {microsoftAccountState} from './microsoft-account-state.js';
 import {microsoftBulk} from './microsoft-bulk-edits.js';
 import {microsoftNameLookup} from './microsoft-name-lookup.js';
-import {microsoftBilling} from './provider-billing.js';
 
 /**
  * Wave 4c (transport and catalog): Microsoft's part of the catalog registry (src/catalog.ts). Its tool and catalog are
@@ -225,7 +224,6 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
     },
     // Report submission creates a provider job: one attempt.
     singleAttempt: (plan: CompiledRequest) => plan.action === 'SubmitGenerateReport',
-    errors: Object.freeze({billing: microsoftBilling}),
   }),
   // Writes and campaigns (wave 4c): the guided Search recipe (CMP-03).
   campaign: Object.freeze({

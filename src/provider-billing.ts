@@ -1,5 +1,13 @@
 import {errorInteger, errorObject} from './provider-error-core.js';
 
+/**
+ * Whether a provider refused a request because the account has no valid payment method, an outstanding balance or no funding
+ * (r25-billing-remedy, live finding 2026-12-05: TikTok's code 40002 for a campaign create on an account with no payment method). A leaf: each
+ * provider's adapter registers its own reader as wire.errors.billing, and src/provider-error-taxonomy.ts marks the layer billing. Only
+ * refusals a provider documents or was seen to send are read. The provider's sentence only selects the category, is never copied, and stays
+ * untrusted in the details. Microsoft has none: its payment codes (1143, 2204) belong to account setup and deletion, which AMCP never sends.
+ */
+
 /** The error rows of a GoogleAdsFailure (error.details[].errors[]), bounded as the adapter's own reader is. */
 const googleErrorRows = (body: unknown): Record<string, any>[] => {
   const details = errorObject(errorObject(body).error).details;
@@ -8,27 +16,6 @@ const googleErrorRows = (body: unknown): Record<string, any>[] => {
     return (Array.isArray(rows) ? rows.slice(0, 10) : []).map(errorObject);
   });
 };
-/** The Code of each Microsoft error row, found only under the containers its error shapes use (bounded), never inside another field. */
-function microsoftCodes(value: unknown, depth = 0): string[] {
-  if (!value || typeof value !== 'object' || depth > 3) return [];
-  if (Array.isArray(value)) return value.slice(0, 20).flatMap(v => microsoftCodes(v, depth + 1));
-  const row = value as Record<string, unknown>,
-    own = row.Code ?? row.code;
-  return [
-    ...(typeof own === 'number' || typeof own === 'string' ? [String(own)] : []),
-    ...['Errors', 'OperationErrors', 'BatchErrors', 'PartialErrors', 'error', 'Detail', 'detail'].flatMap(key =>
-      microsoftCodes(row[key], depth + 1),
-    ),
-  ];
-}
-
-/**
- * Whether a provider refused a request because the account has no valid payment method, an outstanding balance or no funding
- * (r25-billing-remedy, live finding 2026-12-05: TikTok's code 40002 for a campaign create on an account with no payment method). A leaf: each
- * provider's adapter registers its own reader as wire.errors.billing, and src/provider-error-taxonomy.ts marks the layer billing. Only
- * refusals a provider documents or was seen to send are read. The provider's sentence only selects the category, is never copied, and stays
- * untrusted in the details.
- */
 /** TikTok: code 40002 is generic, so only the narrow sentence observed live (outstanding payment, no valid payment method) counts. */
 export function tiktokBilling(body: unknown): boolean {
   const message = errorObject(body).message;
@@ -38,15 +25,12 @@ export function tiktokBilling(body: unknown): boolean {
     /outstanding payment|valid payment method/i.test(message)
   );
 }
-/** X Ads: FUNDING_INSTRUMENT_EXCEEDS_AVAILABLE_CREDIT_LIMIT (HTTP 403, X Ads API error codes and responses). */
+/**
+ * X Ads: FUNDING_INSTRUMENT_EXCEEDS_AVAILABLE_CREDIT_LIMIT (HTTP 403, X Ads API error codes and responses). The page gives the name only, so
+ * its meaning is inferred: the request may need more credit than the instrument has left, and the remedy says so (src/errors.ts).
+ */
 export const xBilling = (_body: unknown, providerCode: string | number | undefined): boolean =>
   providerCode === 'FUNDING_INSTRUMENT_EXCEEDS_AVAILABLE_CREDIT_LIMIT';
 /** Google Ads: identityVerificationError NO_EFFECTIVE_BILLING (vendored spec .mirror/VENDOR/google-ads-v25.json: no effective billing linked). */
 export const googleBilling = (body: unknown): boolean =>
   googleErrorRows(body).some(row => errorObject(row.errorCode).identityVerificationError === 'NO_EFFECTIVE_BILLING');
-/**
- * Microsoft Advertising: operation error 1143 (the payment option should be set for this account) and 2204 (billing of the balance amount
- * failed), https://learn.microsoft.com/en-us/advertising/guides/operation-error-codes?view=bingads-13 (read 2026-12-05).
- */
-export const microsoftBilling = (body: unknown): boolean =>
-  microsoftCodes(body).some(code => code === '1143' || code === '2204');
