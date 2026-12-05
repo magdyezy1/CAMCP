@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Tracking tags of X Ads line items, Ads API v12 (Campaign Management reference, "Tracking Tags"; docs.x.com copy read on
@@ -62,22 +63,32 @@ export function assertXTrackingTag(p: CompiledRequest): void {
       : kind === 'update'
         ? ['tracking_tag_url']
         : [];
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      (kind === 'update' && extra.some(k => ['line_item_id', 'tracking_tag_type'].includes(k))
-        ? 'Only the URL of a tag changes; create a new tag for another line item or type. '
-        : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
-    );
+  // r25-violations-waves-2b (#42): every rule is judged and the write is refused once with all (the account above stays first and alone); the
+  // URL stays one rule (each of its checks reads what the one before judged).
+  const set = violationSet('INVALID_X_TRACKING_TAG');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid(
+        (kind === 'update' && extra.some(k => ['line_item_id', 'tracking_tag_type'].includes(k))
+          ? 'Only the URL of a tag changes; create a new tag for another line item or type. '
+          : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
   if (kind === 'create') {
-    if (typeof b.line_item_id !== 'string' || !nativeId.test(b.line_item_id))
-      invalid('line_item_id is the native ID of a line item of the selected account.');
-    if (!tagTypes.includes(b.tracking_tag_type)) invalid('tracking_tag_type is IMPRESSION_TAG or CLICK_TRACKER.');
+    set.rule('line_item_id', () => {
+      if (typeof b.line_item_id !== 'string' || !nativeId.test(b.line_item_id))
+        invalid('line_item_id is the native ID of a line item of the selected account.');
+    });
+    set.rule('tracking_tag_type', () => {
+      if (!tagTypes.includes(b.tracking_tag_type)) invalid('tracking_tag_type is IMPRESSION_TAG or CLICK_TRACKER.');
+    });
   }
-  if (kind !== 'delete') trackingUrl(b.tracking_tag_url);
+  if (kind !== 'delete') set.rule('tracking_tag_url', () => void trackingUrl(b.tracking_tag_url));
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_TRACKING_TAG_READ', '/12/accounts/' + account(p) + path, query, {

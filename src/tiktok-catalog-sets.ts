@@ -17,6 +17,7 @@ import {
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok product sets: create by conditions, update and delete (r25-m4b-catalogs, stage C). Pages read 2026-11-29 on
@@ -83,51 +84,94 @@ function checkConditions(c: unknown, field: string): number {
   const list = c[keys[0]!];
   if (!Array.isArray(list) || !list.length)
     invalid(code, field, 'The "' + keys[0] + '" list needs at least one condition.');
-  let values = 0;
+  // r25-violations-waves-2b (#64): every condition's rules are judged and the conditions are refused once with all. A condition that is no
+  // object is judged by that alone; the operation rules read a field that held, and the value rules a field and an operation that held; the
+  // count of values is judged when every condition held.
+  const set = violationSet(code);
+  let values = 0,
+    all = true;
   (list as unknown[]).forEach((item, i) => {
     const at = field + '.' + keys[0] + '[' + i + ']';
-    if (!obj(item)) return invalid(code, at, 'Each condition must be an object.');
-    for (const key of Object.keys(item))
-      if (!['field', 'operation', 'value'].includes(key))
-        invalid(code, at + '.' + key, '"' + key + '" is not a condition field.');
-    const spec = typeof item.field === 'string' && Object.hasOwn(fields, item.field) ? fields[item.field] : undefined;
-    if (!spec)
-      return invalid(
-        code,
-        at + '.field',
-        '"' + String(item.field) + '" is not an E-commerce filter field on TikTok’s operators page.',
-      );
-    if (typeof item.operation !== 'string' || !allOperators.includes(item.operation))
-      return invalid(
-        code,
-        at + '.operation',
-        'operation must be one of TikTok’s operators: ' + allOperators.join(', ') + '.',
-      );
-    if (!spec.ops.includes(item.operation))
-      return invalid(
-        code,
-        at + '.operation',
-        item.field + ' takes only ' + spec.ops.join(', ') + ' (the operators page).',
-      );
-    const v = item.value;
-    const many = Array.isArray(v);
-    if (single.includes(item.operation) && !scalar(v))
-      invalid(code, at + '.value', item.operation + ' takes one value.');
-    if (lists.includes(item.operation) && !(many && v.length > 0 && v.every(scalar)))
-      invalid(code, at + '.value', item.operation + ' takes a list of values.');
     if (
-      strings.includes(item.operation) &&
-      !(typeof v === 'string' && v) &&
-      !(many && v.length > 0 && v.every(x => typeof x === 'string' && x))
+      !set.rule(at, () => {
+        if (!obj(item)) invalid(code, at, 'Each condition must be an object.');
+      })
     )
-      invalid(code, at + '.value', item.operation + ' takes a text or a list of texts.');
-    for (const x of many ? v : [v])
-      if (spec.values && !spec.values.includes(String(x)))
-        invalid(code, at + '.value', item.field + ' takes ' + spec.values.join(', ') + '.');
+      return void (all = false);
+    const o = item as JsonObject;
+    let held = true;
+    for (const key of Object.keys(o))
+      held =
+        set.rule(at + '.' + key, () => {
+          if (!['field', 'operation', 'value'].includes(key))
+            invalid(code, at + '.' + key, '"' + key + '" is not a condition field.');
+        }) && held;
+    const spec = typeof o.field === 'string' && Object.hasOwn(fields, o.field) ? fields[o.field] : undefined;
+    const known = set.rule(at + '.field', () => {
+      if (!spec)
+        invalid(
+          code,
+          at + '.field',
+          '"' + String(o.field) + '" is not an E-commerce filter field on TikTok’s operators page.',
+        );
+    });
+    const operated = set.rule(at + '.operation', () => {
+      if (typeof o.operation !== 'string' || !allOperators.includes(o.operation))
+        invalid(
+          code,
+          at + '.operation',
+          'operation must be one of TikTok’s operators: ' + allOperators.join(', ') + '.',
+        );
+    });
+    const fits =
+      known &&
+      operated &&
+      set.rule(at + '.operation', () => {
+        if (!spec!.ops.includes(o.operation as string))
+          invalid(code, at + '.operation', o.field + ' takes only ' + spec!.ops.join(', ') + ' (the operators page).');
+      });
+    if (!held || !known || !operated || !fits) return void (all = false);
+    const v = o.value,
+      many = Array.isArray(v),
+      operation = o.operation as string;
+    let valued = true;
+    valued =
+      set.rule(at + '.value', () => {
+        if (single.includes(operation) && !scalar(v)) invalid(code, at + '.value', operation + ' takes one value.');
+      }) && valued;
+    valued =
+      set.rule(at + '.value', () => {
+        if (lists.includes(operation) && !(many && v.length > 0 && v.every(scalar)))
+          invalid(code, at + '.value', operation + ' takes a list of values.');
+      }) && valued;
+    valued =
+      set.rule(at + '.value', () => {
+        if (
+          strings.includes(operation) &&
+          !(typeof v === 'string' && v) &&
+          !(many && v.length > 0 && v.every(x => typeof x === 'string' && x))
+        )
+          invalid(code, at + '.value', operation + ' takes a text or a list of texts.');
+      }) && valued;
+    valued =
+      set.rule(at + '.value', () => {
+        for (const x of many ? v : [v])
+          if (spec!.values && !spec!.values.includes(String(x)))
+            invalid(code, at + '.value', o.field + ' takes ' + spec!.values.join(', ') + '.');
+      }) && valued;
+    if (!valued) return void (all = false);
     values += many ? v.length : 1;
   });
-  if (values > maxValues)
-    invalid(code, field, 'The conditions carry ' + values + ' values; the page recommends at most ' + maxValues + '.');
+  if (all)
+    set.rule(field, () => {
+      if (values > maxValues)
+        invalid(
+          code,
+          field,
+          'The conditions carry ' + values + ' values; the page recommends at most ' + maxValues + '.',
+        );
+    });
+  set.done();
   return values;
 }
 

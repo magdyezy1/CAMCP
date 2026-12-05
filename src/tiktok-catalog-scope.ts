@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {MirrorError} from './errors.js';
 import {stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {sha256} from './security.js';
 import type {ResolveStage, ResourceBindingHooks} from './provider-adapter.js';
 import type {Store} from './store.js';
@@ -112,10 +113,18 @@ export function bindTiktokCatalog(
   const {account_id: account, bc_id: bc, catalog_id: catalog = ''} = input;
   if (typeof account !== 'string' || !connection.accounts.includes(account))
     invalid('account_id must be an advertiser granted to this login.', {field: 'account_id'});
-  if (typeof bc !== 'string' || !tiktokCatalogIdPattern.test(bc))
-    invalid('bc_id must be the Business Center ID.', {field: 'bc_id'});
-  if (typeof catalog !== 'string' || (catalog !== '' && !tiktokCatalogIdPattern.test(catalog)))
-    invalid('catalog_id must be a catalog ID, or absent to bind the Business Center.', {field: 'catalog_id'});
+  // r25-violations-waves-2b (#63): the account (the access boundary) stays first and alone; the two IDs are judged together.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('bc_id', () => {
+    if (typeof bc !== 'string' || !tiktokCatalogIdPattern.test(bc))
+      invalid('bc_id must be the Business Center ID.', {field: 'bc_id'});
+  });
+  set.rule('catalog_id', () => {
+    if (typeof catalog !== 'string' || (catalog !== '' && !tiktokCatalogIdPattern.test(catalog)))
+      invalid('catalog_id must be a catalog ID, or absent to bind the Business Center.', {field: 'catalog_id'});
+  });
+  set.done();
+  if (typeof bc !== 'string' || typeof catalog !== 'string') return invalid('bc_id and catalog_id are text.');
   const binding: TiktokCatalogBinding = {
     connection_id: connection.id,
     account_id: account,

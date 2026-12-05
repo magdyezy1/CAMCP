@@ -3,6 +3,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Custom audiences of an X Ads account, Ads API v12 (Audiences reference, "Custom Audiences"; docs.x.com copy read on
@@ -50,35 +51,48 @@ export function assertXAudience(p: CompiledRequest): void {
   }
   const b = p.body;
   if (!object(b)) invalid('Provide the native custom audience parameters.');
-  const extra = Object.keys(b).filter(k => !['name', 'description'].includes(k));
-  if (extra.length)
-    invalid(
-      (extra.some(k => ['users', 'user_identifier', 'audience_type', 'permission_level'].includes(k))
-        ? 'Users, types and sharing are outside this contract. '
-        : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (kind === 'create' && b.name === undefined) invalid('A custom audience needs a name.');
-  if (kind === 'update' && b.name === undefined && b.description === undefined)
-    invalid('Send name, description or both.');
-  if (
-    b.name !== undefined &&
-    (typeof b.name !== 'string' ||
-      !b.name.trim() ||
-      b.name !== b.name.trim() ||
-      [...b.name].length > 255 ||
-      /[\u0000-\u001f\u007f]/.test(b.name))
-  )
-    invalid('name has 1–255 characters without surrounding spaces or control characters.');
-  if (
-    b.description !== undefined &&
-    (typeof b.description !== 'string' ||
-      [...b.description].length > 1000 ||
-      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(b.description))
-  )
-    invalid('description has at most 1000 characters without control characters.');
+  // r25-violations-waves-2b (#37): every rule is judged and the write is refused once with all (the account scope above stays first and alone).
+  const set = violationSet('INVALID_X_CUSTOM_AUDIENCE');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !['name', 'description'].includes(k));
+    if (extra.length)
+      invalid(
+        (extra.some(k => ['users', 'user_identifier', 'audience_type', 'permission_level'].includes(k))
+          ? 'Users, types and sharing are outside this contract. '
+          : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  set.rule('name', () => {
+    if (kind === 'create' && b.name === undefined) invalid('A custom audience needs a name.');
+  });
+  set.rule('name', () => {
+    if (kind === 'update' && b.name === undefined && b.description === undefined)
+      invalid('Send name, description or both.');
+  });
+  set.rule('name', () => {
+    if (
+      b.name !== undefined &&
+      (typeof b.name !== 'string' ||
+        !b.name.trim() ||
+        b.name !== b.name.trim() ||
+        [...b.name].length > 255 ||
+        /[\u0000-\u001f\u007f]/.test(b.name))
+    )
+      invalid('name has 1–255 characters without surrounding spaces or control characters.');
+  });
+  set.rule('description', () => {
+    if (
+      b.description !== undefined &&
+      (typeof b.description !== 'string' ||
+        [...b.description].length > 1000 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(b.description))
+    )
+      invalid('description has at most 1000 characters without control characters.');
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_CUSTOM_AUDIENCE_READ', '/12/accounts/' + account(p) + path, query, {
