@@ -157,7 +157,7 @@ test('3: an unreadable link learns nothing', t => {
   refused(g, owned());
 });
 
-test('4: a catalog shared in from the businessâ€™s client list is readable, and so are its sets', t => {
+test('4: a catalog shared in from the business’s client list is readable, and so are its sets', t => {
   const f = fixture(t);
   f.learnBusiness();
   refused(f, catalogRead('5003', 'products'));
@@ -189,7 +189,7 @@ test('5: the people, permission, other-business, pixel and undocumented edges st
     refused(f, catalogRead('5001', edge));
     refused(f, catalogRead('5003', edge));
   }
-  // A businessâ€™s people and other edges, and an unlisted set edge.
+  // A business’s people and other edges, and an unlisted set edge.
   for (const edge of ['business_users', 'agencies', 'owned_ad_accounts', 'system_users', 'clients'])
     refused(f, readPlan('meta_business_id_' + edge + '_get', '1001/' + edge));
   refused(f, readPlan('meta_product_set_id_assigned_users_get', '6001/assigned_users'));

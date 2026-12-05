@@ -20,7 +20,7 @@ import {
   tiktokSmartPlusAdReads,
   tiktokSmartPlusAdVerification,
 } from '../dist/src/tiktok-smart-plus-ads.js';
-import {changedKeyViolations} from '../dist/src/tiktok-smart-plus-restate.js';
+import {changedKeyViolations, restateConfiguration} from '../dist/src/tiktok-smart-plus-restate.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -73,17 +73,23 @@ test('catalog campaign: an app destination needs a catalog; website and app, oth
     campaign({sales_destination: 'APP', catalog_enabled: false, catalog_type: undefined}),
     'sales_destination',
   );
-  campaignNo(campaign({sales_destination: 'WEB_AND_APP'}), 'sales_destination');
+  // r25-smartplus-catalog-3a: a website and app destination is built with a catalog; without one (its non-catalog guide) it stays refused.
+  campaignNo(
+    campaign({sales_destination: 'WEB_AND_APP', catalog_enabled: false, catalog_type: undefined}),
+    'sales_destination',
+  );
   // r25-smartplus-catalog-rest: lead generation takes the GENERIC catalog (tested in smartplus-catalog-rest.test.mjs), no other type.
   campaignNo(
     campaign({objective_type: 'LEAD_GENERATION', sales_destination: undefined, catalog_type: 'ECOMMERCE'}),
     'catalog_type',
   );
+  // r25-smartplus-catalog-3b: app promotion takes the app catalog types (ONLINE_TO_OFFLINE, TRAVEL_ENTERTAINMENT: smartplus-catalog-3b.test.mjs), so an e-commerce one is refused by its type.
   campaignNo(
     campaign({objective_type: 'APP_PROMOTION', sales_destination: undefined, app_promotion_type: 'APP_INSTALL'}),
-    'catalog_enabled',
+    'catalog_type',
   );
-  campaignNo(campaign({is_search_campaign: true}), 'is_search_campaign');
+  // r25-smartplus-catalog-3b: only an e-commerce catalog of a sales to a website campaign may be a Search campaign (the Catalog Search page).
+  campaignNo(campaign({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}), 'is_search_campaign');
   campaignNo(campaign({sales_destination: 'APP', campaign_type: 'IOS14_CAMPAIGN', app_id: '778'}), 'campaign_type');
 });
 test('catalog campaign: the review names the catalog and the Mini series allowlist; the read-back compares both fields', () => {
@@ -158,10 +164,9 @@ test('catalog ad group: the catalog and its Business Center go together; product
   groupNo(webGroup({catalog_id: 7100}), 'catalog_id');
   groupNo(webGroup({catalog_authorized_bc_id: 'a b'}), 'catalog_authorized_bc_id');
   groupNo(webGroup({product_source: 'FEED'}), 'product_source');
-  groupNo(
-    webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, product_source: 'CATALOG'}),
-    'product_source',
-  );
+  // F3 (live finding, 2026-12-05): a product_source with no catalog named is no shape error, since discovery may fill the catalog; the review refuses it
+  // for a campaign that is no catalog campaign (tests/smartplus-catalog-3a.test.mjs).
+  groupOk(webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, product_source: 'CATALOG'}));
   // an ad group without a catalog is as it was
   groupOk(webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined}));
   // a Growth Max ad group takes no catalog
@@ -290,10 +295,11 @@ test('catalog ad group review: the campaign and the catalog read just now must a
   reviewNo(webGroup({}), campaignRow(), [catalogState({present: false})], 'STATE_TARGET_MISMATCH');
   reviewNo(webGroup({}), campaignRow(), [], 'STATE_READ_FAILED');
   // a Search campaign, another objective, or the wrong destination
+  // (r25-smartplus-catalog-3b: a Search campaign with an e-commerce catalog is the Catalog Search one; another catalog type is still no Search campaign.)
   reviewNo(
     webGroup({}),
-    campaignRow({is_search_campaign: true}),
-    [catalogState()],
+    campaignRow({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+    [catalogState({catalog_type: 'HOTEL'})],
     'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
     'campaign_id',
   );
@@ -473,14 +479,14 @@ test('catalog ad group fill: the one catalog of the campaign’s kind is filled,
     fill(webGroup(noCatalogIds), {catalogs: [attachedCatalog('7100', '7200', 'Shop')], types: {}}),
     x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED'),
   );
-  // a list that was not read to its end proves nothing: the one catalog is not filled
+  // a list that was not read to its end proves nothing: the one catalog is not filled, but it is named (a choice of one, F2 review S1-1)
   await assert.rejects(
     fill(webGroup(noCatalogIds), {
       catalogs: [attachedCatalog('7100', '7200', 'Shop')],
       types: {7100: 'ECOM'},
       state: 'incomplete',
     }),
-    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not finish/.test(x.message),
+    x => assertRefused(x, 'TIKTOK_CATALOG_CHOICE_REQUIRED') && x.details.candidates.map(c => c.id).join() === '7100',
   );
   // a typed catalog_id is the caller's: untouched, and no catalog is read
   // (the typed Business Center is the one that holds an attached catalog, so only the typed catalog_id keeps it from being replaced)
@@ -490,10 +496,18 @@ test('catalog ad group fill: the one catalog of the campaign’s kind is filled,
   assert.deepEqual(kept.p.body, given);
   assert.ok(!kept.s.reads.includes('/v1.3/catalog/get/'));
 });
-test('catalog ad group fill: nothing is read for an advertiser with no catalog, a campaign without one, or a body the shape rules refuse', async () => {
-  const none = await fill(webGroup(noCatalogIds), {catalogs: []});
-  assert.equal(none.said, undefined);
-  assert.deepEqual(none.s.reads, []);
+test('catalog ad group fill: an advertiser with no catalog hears what TikTok lists (F2, 2026-12-05); no catalog is read for a campaign without one, or a body the shape rules refuse', async () => {
+  // a catalog campaign's ad group and no catalog attached: the refusal says what discovery found and how to create one (it no longer promises a fill)
+  await assert.rejects(
+    fill(webGroup(noCatalogIds), {catalogs: []}),
+    x =>
+      x.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' &&
+      x.details.field === 'catalog_id' &&
+      /need catalog_id and catalog_authorized_bc_id/.test(x.message) &&
+      /TikTok lists no catalog of that kind for this advertiser/.test(x.message) &&
+      /Create a catalog of type ECOM in TikTok Business Center/.test(x.message) &&
+      !/fills them in/.test(x.message),
+  );
   const plain = await fill(webGroup(noCatalogIds), {
     catalogs: [attachedCatalog('7100', '7200', 'Shop')],
     row: campaignRow({catalog_enabled: false, catalog_type: undefined}),
@@ -886,7 +900,11 @@ test('catalog ad review: the ad group’s catalog and the campaign decide; a pro
   );
   prerequisitesNo(
     catalogAd({}),
-    stateOf({row: campaignRow({is_search_campaign: true})}),
+    // (r25-smartplus-catalog-3b: only an e-commerce catalog of a sales to a website campaign may be a Search campaign.)
+    stateOf({
+      row: campaignRow({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+      catalog: catalogState({catalog_type: 'HOTEL'}),
+    }),
     'INVALID_TIKTOK_SMART_PLUS_AD',
     'adgroup_id',
   );
@@ -915,13 +933,8 @@ test('catalog ad review: the catalog kinds, catalog settings and product informa
   const travel = campaignRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
     generic = campaignRow({catalog_type: 'GENERIC'}),
     travelState = group => stateOf({row: travel, catalog: catalogState({catalog_type: 'HOTEL'}), group});
-  // a travel catalog's creative guide is not built: posts, not catalog creatives
-  prerequisitesNo(
-    catalogAd({}),
-    travelState(),
-    'INVALID_TIKTOK_SMART_PLUS_AD',
-    'ad_configuration.catalog_creative_toggle',
-  );
+  // r25-smartplus-catalog-3b: the catalog creatives of a travel catalog are sent (the app travel guide describes them; TikTok decides, live check), not refused
+  prerequisitesOk(catalogAd({}), travelState());
   // e-commerce only: the carousel settings and the CATALOG version of product information
   prerequisitesNo(
     catalogAd({
@@ -1154,7 +1167,7 @@ test('catalog ad: the read-back compares the creatives with the identity of ad_c
   assert.deepEqual(v.expected.ad_configuration.catalog_creative_info.catalog_media_settings, ['IMAGE', 'VIDEO']);
   assert.equal(v.expected.ad_configuration.catalog_creative_toggle, true);
 });
-test('restating a catalog ad’s configuration unchanged is no change; changing its catalog settings stays refused (edits of catalog ads are not built)', () => {
+test('restating a catalog ad’s configuration unchanged is no change; a catalog ad’s catalog keys are changed by the update page’s own limits, any other ad keeps the refusal (r25-smartplus-catalog-3a)', () => {
   const current = {
     product_specific_type: 'PRODUCT_SET',
     product_set_id: '81',
@@ -1163,8 +1176,18 @@ test('restating a catalog ad’s configuration unchanged is no change; changing 
     call_to_action_id: '700',
   };
   assert.deepEqual(changedKeyViolations(current, {...current}), []);
-  assert.ok(changedKeyViolations(current, {...current, product_specific_type: 'ALL'}).length > 0);
-  assert.ok(changedKeyViolations(current, {...current, product_set_id: '82'}).length > 0);
+  // the type changes: the old type's key is not restated (S2-2), so the edit is whole and TikTok decides
+  const toAll = restateConfiguration(current, {product_specific_type: 'ALL'}, {ad: '1', push: false});
+  assert.equal(toAll.config.product_set_id, undefined);
+  assert.deepEqual(changedKeyViolations(current, toAll.config), []);
+  // the new type's own key is the page's requirement
+  const all = {product_specific_type: 'ALL', call_to_action_id: '700'};
+  assert.ok(changedKeyViolations(all, {...all, product_specific_type: 'PRODUCT_SET'}).length > 0);
+  // another product set of the catalog is a qualified change
+  assert.deepEqual(changedKeyViolations(current, {...current, product_set_id: '82'}), []);
+  // an ad without a catalog (UNSET) keeps the earlier refusals
+  const plain = {product_specific_type: 'UNSET', call_to_action_id: '700'};
+  assert.ok(changedKeyViolations(plain, {...plain, product_specific_type: 'ALL'}).length > 0);
 });
 
 // ---------- review fixes (OPUS-REVIEW of cd8043bc) ----------
@@ -1209,7 +1232,7 @@ test('S2-3: a candidate whose proof read failed is unknown: nothing is filled, t
       types: {7102: 'ECOM'},
       fail: ['7102'],
     }),
-    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not finish/.test(x.message),
+    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not return a record AMCP can use/.test(x.message),
   );
   // a row with no catalog_type cannot be judged against the campaign's kind
   await assert.rejects(
@@ -1274,7 +1297,7 @@ test('S3-2: a catalog shape error and a targeting error are reported together', 
       fieldsOf(e).includes('targeting_spec/interest_category_ids'),
   );
 });
-test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list: audiences and gender, no operating systems', () => {
+test('S3-3: a Sales to an app ad group in automatic mode takes the page’s list: audiences and gender, no operating systems', () => {
   const spec = extra => ({location_ids: ['6252001'], app_targeting_type: 'PROSPECT', ...extra});
   groupOk(
     appGroup({
@@ -1289,7 +1312,7 @@ test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list
   );
   groupNo(appGroup({targeting_spec: spec({operating_systems: ['ANDROID']})}), 'targeting_spec/operating_systems');
 });
-test('S3-4: product_ids or sku_ids follow the catalog�s is_multi_country; S3-6: the catalog�s own Business Center must be the ad group�s', () => {
+test('S3-4: product_ids or sku_ids follow the catalog’s is_multi_country; S3-6: the catalog’s own Business Center must be the ad group’s', () => {
   const sku = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', sku_ids: ['s1']}),
     ids = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']});
   const multi = catalogState({is_multi_country: true}),
@@ -1342,7 +1365,7 @@ test('S3-5: CAROUSEL_LABEL cards, INSTALL with the ACTIVE event on a catalog app
     e => /not built/.test(e.message),
   );
 });
-test('S4: a deeplink�s parameters are compared as written (an encoded value is no mismatch)', () => {
+test('S4: a deeplink’s parameters are compared as written (an encoded value is no mismatch)', () => {
   const group = adgroupRow({promotion_type: 'APP_ANDROID', optimization_goal: 'CLICK'}),
     row = campaignRow({sales_destination: 'APP'}),
     app = ac =>

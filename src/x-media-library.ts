@@ -3,6 +3,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Media library and account media of an X Ads account, Ads API v12 (Creatives reference, "Media Library" and "Account
@@ -44,35 +45,65 @@ export function assertXMedia(p: CompiledRequest): void {
   const kind = xMediaKind(p);
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Media library writes take their parameters in the body, without query or header overrides.');
-  if (kind !== 'account_media_delete' && !mediaKey.test(targetOf(p)))
-    invalid('The path names a media library key such as 3_1234567890.');
+  // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
+  const set = violationSet('INVALID_X_MEDIA_LIBRARY', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Media library writes take their parameters in the body, without query or header overrides.');
+  });
+  if (kind !== 'account_media_delete')
+    set.rule('path', () => {
+      if (!mediaKey.test(targetOf(p))) invalid('The path names a media library key such as 3_1234567890.');
+    });
   if (kind !== 'library_update') {
-    if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)) invalid('A deletion takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
+        invalid('A deletion takes no body.');
+    });
+    return set.done();
   }
   const b = p.body;
-  if (!object(b) || !Object.keys(b).length) invalid('Send name, file_name, title, description or poster_media_key.');
-  const extra = Object.keys(b).filter(k => !(k in limits) && k !== 'poster_media_key');
-  if (extra.length)
-    invalid(
-      (extra.includes('media_key') ? 'The media key is in the path and never changes. ' : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
-    );
-  for (const [k, max] of Object.entries(limits)) {
-    if (b[k] === undefined) continue;
-    const v = b[k];
-    if (typeof v !== 'string' || !v.trim() || v !== v.trim() || [...v].length > max || /[\u0000-\u001f\u007f]/.test(v))
-      invalid(k + ' has 1–' + max + ' characters without surrounding spaces or control characters.');
-  }
+  // The body shape is a guard: nothing below reads a body that was refused.
   if (
-    b.poster_media_key !== undefined &&
-    (typeof b.poster_media_key !== 'string' || !mediaKey.test(b.poster_media_key))
+    !set.rule('body', () => {
+      if (!object(b) || !Object.keys(b).length)
+        invalid('Send name, file_name, title, description or poster_media_key.');
+    })
   )
-    invalid('poster_media_key is the media key of an image in the media library.');
+    return set.done();
+  const body = b as JsonObject;
+  set.rule('body', () => {
+    const extra = Object.keys(body).filter(k => !(k in limits) && k !== 'poster_media_key');
+    if (extra.length)
+      invalid(
+        (extra.includes('media_key') ? 'The media key is in the path and never changes. ' : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  for (const [k, max] of Object.entries(limits)) {
+    if (body[k] === undefined) continue;
+    const v = body[k];
+    set.rule(k, () => {
+      if (
+        typeof v !== 'string' ||
+        !v.trim() ||
+        v !== v.trim() ||
+        [...v].length > max ||
+        /[\u0000-\u001f\u007f]/.test(v)
+      )
+        invalid(k + ' has 1–' + max + ' characters without surrounding spaces or control characters.');
+    });
+  }
+  set.rule('poster_media_key', () => {
+    if (
+      body.poster_media_key !== undefined &&
+      (typeof body.poster_media_key !== 'string' || !mediaKey.test(body.poster_media_key))
+    )
+      invalid('poster_media_key is the media key of an image in the media library.');
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_MEDIA_READ', '/12/accounts/' + account(p) + path, query, {

@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta split tests, Marketing API v25.0 ("Ad Study" reference, updated 2026-03-24; "Split Testing" guide, updated
@@ -83,84 +84,158 @@ export function assertMetaSplitTest(p: CompiledRequest): void {
   if (!kind) return;
   if (!/^[1-9][0-9]{0,31}$/.test(account(p.accountId)))
     invalid('Select the ad account whose ad sets or campaigns the study splits.');
-  if (Object.keys(p.query).length) invalid('A study request takes no query parameters.');
+  // r25-violations-waves-3b: every independent rule of the study is judged at once; the account selection above stays first and alone.
+  const set = violationSet('INVALID_META_SPLIT_TEST', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('A study request takes no query parameters.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Send the study as a native object body.');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Send the study as a native object body.'));
+    return set.done();
+  }
   if (kind === 'update') {
     const extra = Object.keys(b).filter(k => !['name', 'description', 'end_time'].includes(k));
-    if (!Object.keys(b).length || extra.length)
-      invalid(
-        'A study update sets name, description and/or end_time' +
-          (extra.length ? '; not ' + extra.join(', ') : '') +
-          '. Cells, percentages and start_time stay as they are.',
-      );
-    if (b.name !== undefined) text(b.name, 'name', nameMax);
-    if (b.description !== undefined) text(b.description, 'description', descriptionMax);
-    if (b.end_time !== undefined && seconds(b.end_time) === undefined) invalid('end_time is a Unix time in seconds.');
-    return;
+    set.rule('body', () => {
+      if (!Object.keys(b).length || extra.length)
+        invalid(
+          'A study update sets name, description and/or end_time' +
+            (extra.length ? '; not ' + extra.join(', ') : '') +
+            '. Cells, percentages and start_time stay as they are.',
+        );
+    });
+    if (b.name !== undefined) set.rule('name', () => text(b.name, 'name', nameMax));
+    if (b.description !== undefined) set.rule('description', () => text(b.description, 'description', descriptionMax));
+    if (b.end_time !== undefined)
+      set.rule('end_time', () => {
+        if (seconds(b.end_time) === undefined) invalid('end_time is a Unix time in seconds.');
+      });
+    return set.done();
   }
   const extra = Object.keys(b).filter(
     k => !['name', 'description', 'type', 'start_time', 'end_time', 'cells'].includes(k),
   );
-  if (extra.length)
-    invalid(
-      'A split test takes name, description, type, start_time, end_time and cells, not ' +
-        extra.join(', ') +
-        ' (lift studies, creative tests, objectives and viewers stay out).',
-    );
-  if (b.type !== 'SPLIT_TEST')
-    invalid(
-      'type is SPLIT_TEST: lift studies need Meta, and creative tests (SPLIT_TEST_V2) are documented inconsistently.',
-    );
-  text(b.name, 'name', nameMax);
-  if (b.description !== undefined) text(b.description, 'description', descriptionMax);
+  set.rule('body', () => {
+    if (extra.length)
+      invalid(
+        'A split test takes name, description, type, start_time, end_time and cells, not ' +
+          extra.join(', ') +
+          ' (lift studies, creative tests, objectives and viewers stay out).',
+      );
+  });
+  set.rule('type', () => {
+    if (b.type !== 'SPLIT_TEST')
+      invalid(
+        'type is SPLIT_TEST: lift studies need Meta, and creative tests (SPLIT_TEST_V2) are documented inconsistently.',
+      );
+  });
+  set.rule('name', () => text(b.name, 'name', nameMax));
+  if (b.description !== undefined) set.rule('description', () => text(b.description, 'description', descriptionMax));
   const start = seconds(b.start_time),
     end = seconds(b.end_time);
-  if (start === undefined || end === undefined) invalid('start_time and end_time are Unix times in seconds.');
-  if (end <= start) invalid('end_time comes after start_time.');
+  const timed = set.rule('start_time', () => {
+    if (start === undefined || end === undefined) invalid('start_time and end_time are Unix times in seconds.');
+  });
+  // The order rule reads both times, so it runs only when they held.
+  if (timed)
+    set.rule('end_time', () => {
+      if (end! <= start!) invalid('end_time comes after start_time.');
+    });
   const cells = b.cells;
-  if (!Array.isArray(cells) || cells.length < 2 || cells.length > maxCells)
-    invalid('cells lists 2–' + maxCells + ' cells (AMCP reads every object a cell names).');
+  // The count is a size limit: it stops the walk of the cells.
+  if (
+    !set.rule('cells', () => {
+      if (!Array.isArray(cells) || cells.length < 2 || cells.length > maxCells)
+        invalid('cells lists 2–' + maxCells + ' cells (AMCP reads every object a cell names).');
+    })
+  )
+    return set.done();
   const names = new Set<string>(),
     seen = new Set<string>();
   let total = 0,
+    percentsHeld = true,
     level: string | undefined;
-  for (const [i, c] of cells.entries()) {
-    if (!object(c)) invalid('Cell ' + (i + 1) + ' is an object.');
-    const keys = Object.keys(c).filter(k => !['name', 'treatment_percentage', 'adsets', 'campaigns'].includes(k));
-    if (keys.length)
-      invalid(
-        'A cell has name, treatment_percentage and adsets or campaigns, not ' +
-          keys.join(', ') +
-          ' (whole ad accounts are not split here).',
-      );
-    text(c.name, 'Cell name', nameMax);
-    if (names.has(String(c.name))) invalid('Cell names are distinct: ' + String(c.name) + '.');
-    names.add(String(c.name));
-    const pct = c.treatment_percentage;
-    if (typeof pct !== 'number' || !Number.isInteger(pct) || pct < minPercent || pct > 100)
-      invalid('treatment_percentage is a whole number of at least ' + minPercent + '.');
-    total += pct;
-    const kinds = ['adsets', 'campaigns'].filter(k => c[k] !== undefined);
-    if (kinds.length !== 1) invalid('Each cell names adsets or campaigns, not both.');
-    if (level !== undefined && kinds[0] !== level) invalid('All cells split the same level: ad sets or campaigns.');
-    level = kinds[0];
-    const list = c[level!];
+  for (const [i, c] of (cells as unknown[]).entries()) {
+    const at = 'cells[' + i + ']';
     if (
-      !Array.isArray(list) ||
-      !list.length ||
-      list.length > maxPerCell ||
-      list.some(x => !numeric(typeof x === 'number' ? String(x) : x))
+      !set.rule(at, () => {
+        if (!object(c)) invalid('Cell ' + (i + 1) + ' is an object.');
+      })
+    ) {
+      percentsHeld = false;
+      continue;
+    }
+    const cell = c as JsonObject;
+    const keys = Object.keys(cell).filter(k => !['name', 'treatment_percentage', 'adsets', 'campaigns'].includes(k));
+    set.rule(at, () => {
+      if (keys.length)
+        invalid(
+          'A cell has name, treatment_percentage and adsets or campaigns, not ' +
+            keys.join(', ') +
+            ' (whole ad accounts are not split here).',
+        );
+    });
+    const named = set.rule(at + '.name', () => text(cell.name, 'Cell name', nameMax));
+    // The duplicate rule reads the name, so it runs only when the name held.
+    if (named) {
+      set.rule(at + '.name', () => {
+        if (names.has(String(cell.name))) invalid('Cell names are distinct: ' + String(cell.name) + '.');
+      });
+      names.add(String(cell.name));
+    }
+    const pct = cell.treatment_percentage;
+    if (
+      set.rule(at + '.treatment_percentage', () => {
+        if (typeof pct !== 'number' || !Number.isInteger(pct) || pct < minPercent || pct > 100)
+          invalid('treatment_percentage is a whole number of at least ' + minPercent + '.');
+      })
     )
-      invalid('A cell names 1–' + maxPerCell + ' ' + (level === 'adsets' ? 'ad set' : 'campaign') + ' IDs.');
+      total += pct;
+    else percentsHeld = false;
+    const kinds = ['adsets', 'campaigns'].filter(k => cell[k] !== undefined);
+    // The level rule and the list rules read the one level the cell names, so they wait for it.
+    if (
+      !set.rule(at, () => {
+        if (kinds.length !== 1) invalid('Each cell names adsets or campaigns, not both.');
+      })
+    )
+      continue;
+    const own = kinds[0]!;
+    if (level === undefined) level = own;
+    else
+      set.rule(at, () => {
+        if (own !== level) invalid('All cells split the same level: ad sets or campaigns.');
+      });
+    const list = cell[own];
+    if (
+      !set.rule(at + '.' + own, () => {
+        if (
+          !Array.isArray(list) ||
+          !list.length ||
+          list.length > maxPerCell ||
+          list.some(x => !numeric(typeof x === 'number' ? String(x) : x))
+        )
+          invalid('A cell names 1–' + maxPerCell + ' ' + (own === 'adsets' ? 'ad set' : 'campaign') + ' IDs.');
+      })
+    )
+      continue;
     for (const x of list as unknown[]) {
       const id = String(x);
-      if (seen.has(id)) invalid('An object belongs to one cell only: ' + id + '.');
+      set.rule(at + '.' + own, () => {
+        if (seen.has(id)) invalid('An object belongs to one cell only: ' + id + '.');
+      });
       seen.add(id);
     }
   }
-  if (total > 100) invalid('The treatment percentages add up to ' + total + '; at most 100.');
-  if (seen.size > maxEntities) invalid('A study names at most ' + maxEntities + ' ad sets or campaigns here.');
+  // The total reads every percentage, so it waits for all of them.
+  if (percentsHeld)
+    set.rule('cells', () => {
+      if (total > 100) invalid('The treatment percentages add up to ' + total + '; at most 100.');
+    });
+  set.rule('cells', () => {
+    if (seen.size > maxEntities) invalid('A study names at most ' + maxEntities + ' ad sets or campaigns here.');
+  });
+  set.done();
 }
 export function assertMetaSplitTestScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))

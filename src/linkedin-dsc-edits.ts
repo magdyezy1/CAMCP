@@ -9,6 +9,7 @@ import {
 } from './linkedin-posts.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Editing and deleting LinkedIn Direct Sponsored Content posts, per "Posts API" (li-lms-2026-09, checked 2026-09-28).
@@ -77,62 +78,87 @@ export function assertLinkedInDscEdit(p: CompiledRequest): void {
   const kind = linkedinDscEditKind(p);
   if (!kind) return;
   account(p);
-  if (!postUrn.test(postOf(p))) invalid('The path names one post URN: urn:li:ugcPost:{id} or urn:li:share:{id}.');
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
+  const rules = violationSet('INVALID_LINKEDIN_DSC_EDIT', [], true);
+  rules.rule('path', () => {
+    if (!postUrn.test(postOf(p))) invalid('The path names one post URN: urn:li:ugcPost:{id} or urn:li:share:{id}.');
+  });
+  rules.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
   const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (kind === 'update' ? method !== 'PARTIAL_UPDATE' : method !== undefined && method !== 'DELETE')
-    invalid(
-      kind === 'update'
-        ? 'A post edit is a PARTIAL_UPDATE (restli_method).'
-        : 'A post deletion is a DELETE of one post; batch deletion of posts is not supported.',
-    );
-  if (Object.keys(p.query).length) invalid('Post edits and deletions take no query parameters.');
+  rules.rule('headers', () => {
+    if (kind === 'update' ? method !== 'PARTIAL_UPDATE' : method !== undefined && method !== 'DELETE')
+      invalid(
+        kind === 'update'
+          ? 'A post edit is a PARTIAL_UPDATE (restli_method).'
+          : 'A post deletion is a DELETE of one post; batch deletion of posts is not supported.',
+      );
+  });
+  rules.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Post edits and deletions take no query parameters.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && p.body !== null && !(object(p.body) && !Object.keys(p.body).length))
-      invalid('A post deletion has no payload.');
-    return;
+    rules.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && !(object(p.body) && !Object.keys(p.body).length))
+        invalid('A post deletion has no payload.');
+    });
+    return rules.done();
   }
   const b = p.body;
+  // The patch shape guards every rule below, which read the patch.
   if (
-    !object(b) ||
-    Object.keys(b).join() !== 'patch' ||
-    !object(b.patch) ||
-    Object.keys(b.patch).join() !== '$set' ||
-    !object(b.patch.$set)
+    !rules.rule('body', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).join() !== 'patch' ||
+        !object(b.patch) ||
+        Object.keys(b.patch).join() !== '$set' ||
+        !object(b.patch.$set)
+      )
+        invalid('Send {patch: {$set: {...}}} with commentary, contentLandingPage and/or contentCallToActionLabel.');
+    })
   )
-    invalid('Send {patch: {$set: {...}}} with commentary, contentLandingPage and/or contentCallToActionLabel.');
+    return rules.done();
   const set = patchOf(p),
     extra = Object.keys(set).filter(k => !editable.includes(k));
-  if (!Object.keys(set).length || extra.length)
-    invalid(
-      'A DSC edit sets commentary, contentLandingPage and/or contentCallToActionLabel' +
-        (extra.length ? ', not ' + extra.join(', ') : '') +
-        '; lifecycle state, distribution, media and adContext stay as created.',
-    );
-  if (
-    set.commentary !== undefined &&
-    (typeof set.commentary !== 'string' || !set.commentary.trim() || set.commentary.length > 3000)
-  )
-    invalid('commentary has 1–3000 characters, as at creation.');
-  if (set.contentLandingPage !== undefined) {
-    let url: URL;
-    try {
-      url = new URL(String(set.contentLandingPage));
-    } catch {
-      return invalid('contentLandingPage is a complete HTTPS URL.');
-    }
-    if (typeof set.contentLandingPage !== 'string' || url.protocol !== 'https:' || url.username || url.password)
-      invalid('contentLandingPage is an HTTPS URL without embedded credentials.');
-  }
-  if (set.contentCallToActionLabel !== undefined && !labels.includes(String(set.contentCallToActionLabel)))
-    invalid('contentCallToActionLabel is one of ' + labels.join(', ') + '.');
+  rules.rule('patch', () => {
+    if (!Object.keys(set).length || extra.length)
+      invalid(
+        'A DSC edit sets commentary, contentLandingPage and/or contentCallToActionLabel' +
+          (extra.length ? ', not ' + extra.join(', ') : '') +
+          '; lifecycle state, distribution, media and adContext stay as created.',
+      );
+  });
+  if (set.commentary !== undefined)
+    rules.rule('commentary', () => {
+      if (typeof set.commentary !== 'string' || !set.commentary.trim() || set.commentary.length > 3000)
+        invalid('commentary has 1–3000 characters, as at creation.');
+    });
+  if (set.contentLandingPage !== undefined)
+    rules.rule('contentLandingPage', () => {
+      let url: URL;
+      try {
+        url = new URL(String(set.contentLandingPage));
+      } catch {
+        return invalid('contentLandingPage is a complete HTTPS URL.');
+      }
+      if (typeof set.contentLandingPage !== 'string' || url.protocol !== 'https:' || url.username || url.password)
+        invalid('contentLandingPage is an HTTPS URL without embedded credentials.');
+    });
+  if (set.contentCallToActionLabel !== undefined)
+    rules.rule('contentCallToActionLabel', () => {
+      if (!labels.includes(String(set.contentCallToActionLabel)))
+        invalid('contentCallToActionLabel is one of ' + labels.join(', ') + '.');
+    });
+  rules.done();
 }
 /** Editing a DSC post changes what members see in every ad that sponsors it. */
 export function linkedinDscEditNeedsConfirmation(p: CompiledRequest): boolean {

@@ -886,7 +886,7 @@
       "bare": 0
     },
     "tests/snapchat-catalogs.test.mjs": {
-      "codeless": 2,
+      "codeless": 1,
       "bare": 0
     },
     "tests/snapchat-chunked-media.test.mjs": {

@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {accountConflict} from './account-id.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Renaming and re-describing advertiser-owned customer match audiences on Display & Video 360 API v4, per the pinned
@@ -45,13 +46,7 @@ const body = (p: CompiledRequest): JsonObject => (obj(p.body) ? p.body : {});
 const maskOf = (p: CompiledRequest) => String(p.query.updateMask ?? '').split(',');
 export function assertDV360AudienceEdit(p: CompiledRequest): void {
   if (!dv360AudienceEditKind(p)) return;
-  if (!id(audienceOf(p))) invalid('The path names one audience by its numeric ID.');
-  if (Object.keys(p.headers ?? {}).length) invalid('Audience edits take no header overrides.');
-  if (
-    Object.keys(p.query).some(k => !['advertiserId', 'updateMask'].includes(k)) ||
-    typeof p.query.updateMask !== 'string'
-  )
-    invalid('An audience edit takes advertiserId and updateMask in the query and nothing else.');
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
   if (p.query.advertiserId !== p.accountId || !id(p.query.advertiserId))
     fail(
       'ACCOUNT_SCOPE_MISMATCH',
@@ -59,31 +54,61 @@ export function assertDV360AudienceEdit(p: CompiledRequest): void {
       accountConflict(p.query.advertiserId),
       403,
     );
+  const set = violationSet('INVALID_DV360_AUDIENCE_EDIT', [], true);
+  set.rule('path', () => {
+    if (!id(audienceOf(p))) invalid('The path names one audience by its numeric ID.');
+  });
+  set.rule('headers', () => {
+    if (Object.keys(p.headers ?? {}).length) invalid('Audience edits take no header overrides.');
+  });
+  // The mask is read from the query: it is judged only when the query held.
+  const queried = set.rule('query', () => {
+    if (
+      Object.keys(p.query).some(k => !['advertiserId', 'updateMask'].includes(k)) ||
+      typeof p.query.updateMask !== 'string'
+    )
+      invalid('An audience edit takes advertiserId and updateMask in the query and nothing else.');
+  });
   const mask = maskOf(p);
-  if (!mask.length || mask.some(f => !editable.includes(f)) || new Set(mask).size !== mask.length)
-    invalid(
-      'updateMask lists displayName, description or both; membershipDurationDays stays out (it decides how long uploaded customers remain members).',
-    );
+  const masked =
+    queried &&
+    set.rule('updateMask', () => {
+      if (!mask.length || mask.some(f => !editable.includes(f)) || new Set(mask).size !== mask.length)
+        invalid(
+          'updateMask lists displayName, description or both; membershipDurationDays stays out (it decides how long uploaded customers remain members).',
+        );
+    });
   const b = p.body;
-  if (!obj(b)) invalid('Provide the FirstPartyAndPartnerAudience body.');
-  if (Object.keys(b).some(k => !mask.includes(k)) || mask.some(k => !Object.hasOwn(b, k)))
-    invalid('The body carries exactly the fields named in updateMask.');
-  if (
-    b.displayName !== undefined &&
-    (typeof b.displayName !== 'string' ||
-      !b.displayName.trim() ||
-      b.displayName !== b.displayName.trim() ||
-      Buffer.byteLength(b.displayName, 'utf8') > 240 ||
-      /[\u0000-\u001f\u007f]/.test(b.displayName))
-  )
-    invalid('displayName has 1–240 bytes of UTF-8 without surrounding spaces or control characters.');
-  if (
-    b.description !== undefined &&
-    (typeof b.description !== 'string' ||
-      [...b.description].length > descriptionMax ||
-      /[\u0000-\u0008\u000b-\u001f\u007f]/.test(b.description))
-  )
-    invalid('description is text of at most ' + descriptionMax + ' characters.');
+  if (!obj(b)) {
+    set.rule('body', () => invalid('Provide the FirstPartyAndPartnerAudience body.'));
+    return set.done();
+  }
+  if (masked)
+    set.rule('body', () => {
+      if (Object.keys(b).some(k => !mask.includes(k)) || mask.some(k => !Object.hasOwn(b, k)))
+        invalid('The body carries exactly the fields named in updateMask.');
+    });
+  set.rule('displayName', () => {
+    if (
+      b.displayName !== undefined &&
+      (typeof b.displayName !== 'string' ||
+        !b.displayName.trim() ||
+        b.displayName !== b.displayName.trim() ||
+        Buffer.byteLength(b.displayName, 'utf8') > 240 ||
+        /[\u0000-\u001f\u007f]/.test(b.displayName))
+    )
+      invalid('displayName has 1–240 bytes of UTF-8 without surrounding spaces or control characters.');
+  });
+  set.rule('description', () => {
+    if (
+      b.description !== undefined &&
+      (typeof b.description !== 'string' ||
+        [...b.description].length > descriptionMax ||
+        /[\u0000-\u0008\u000b-\u001f\u007f]/.test(b.description))
+    )
+      invalid('description is text of at most ' + descriptionMax + ' characters.');
+  });
+  set.done();
 }
 export function assertDV360AudienceEditScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))

@@ -2,6 +2,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Search Ads negative keywords of manual campaigns and ad groups, per TikTok API for Business v1.3 "Create negative
@@ -72,21 +73,46 @@ export function tiktokNegativeKeywordKind(p: CompiledRequest): Kind | undefined 
   if (p.gateway !== 'tiktok_native_action' || p.method !== 'POST') return;
   return Object.entries(tiktokNegativeKeywordPaths).find(([, path]) => path === p.path)?.[0] as Kind | undefined;
 }
-function keyword(value: unknown, at: string, requireMatch: boolean): {name: string; match: string} {
-  if (!obj(value) || Object.keys(value).some(k => k !== 'name' && k !== 'match_type'))
-    invalid(at + ' takes name and match_type only.');
+/**
+ * One keyword: the shape is a guard (nothing below reads a value that is no record of name and match_type); then the name and the match
+ * type answer at once, each entry naming its path (r25-violations-waves-3b, row 245).
+ */
+function keyword(
+  value: unknown,
+  at: string,
+  requireMatch: boolean,
+  set: ReturnType<typeof violationSet>,
+): {name: string; match: string} | undefined {
+  // The rules go into the caller's set, so each entry names its path and a lone refusal answers as the old throw did.
+  if (
+    !set.rule(at, () => {
+      if (!obj(value) || Object.keys(value).some(k => k !== 'name' && k !== 'match_type'))
+        invalid(at + ' takes name and match_type only.');
+    })
+  )
+    return undefined;
   const name = (value as JsonObject).name,
     match = (value as JsonObject).match_type;
-  if (typeof name !== 'string' || !name.trim() || name !== name.trim() || [...name].length > 80 || forbidden.test(name))
-    invalid(
-      at +
-        '.name must be 1–80 characters without surrounding spaces or the characters ! @ % ^ ( ) = { } ; ~ ` < > ? \\ |.',
-    );
-  if (match === undefined && requireMatch)
-    invalid(at + '.match_type is required in an update; TikTok otherwise sets BROAD_WORD.');
-  if (match !== undefined && !matchTypes.includes(match))
-    invalid(at + '.match_type must be PRECISE_WORD, PHRASE_WORD or BROAD_WORD.');
-  return {name: name as string, match: String(match ?? 'BROAD_WORD')};
+  const nameHeld = set.rule(at + '.name', () => {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      name !== name.trim() ||
+      [...name].length > 80 ||
+      forbidden.test(name)
+    )
+      invalid(
+        at +
+          '.name must be 1–80 characters without surrounding spaces or the characters ! @ % ^ ( ) = { } ; ~ ` < > ? \\ |.',
+      );
+  });
+  const matchHeld = set.rule(at + '.match_type', () => {
+    if (match === undefined && requireMatch)
+      invalid(at + '.match_type is required in an update; TikTok otherwise sets BROAD_WORD.');
+    if (match !== undefined && !matchTypes.includes(match))
+      invalid(at + '.match_type must be PRECISE_WORD, PHRASE_WORD or BROAD_WORD.');
+  });
+  return nameHeld && matchHeld ? {name: name as string, match: String(match ?? 'BROAD_WORD')} : undefined;
 }
 /**
  * A delete's `keyword_info_to_delete` as the caller gave it (r25-field3-livefix, item 1), or undefined when it gave none: a list of
@@ -100,21 +126,42 @@ export function tiktokKeywordPairs(value: unknown, ids: readonly string[]): Keyw
     invalid(
       'keyword_info_to_delete must list 1 to ' + maxKeywords + ' keywords, each with its keyword_id and match_type.',
     );
-  const pairs = value.map((entry: unknown, i: number) => {
-    if (!obj(entry) || Object.keys(entry).some(k => k !== 'keyword_id' && k !== 'match_type'))
-      invalid('keyword_info_to_delete[' + i + '] takes keyword_id and match_type only.');
-    if (typeof entry.keyword_id !== 'string' || !entry.keyword_id)
-      invalid('keyword_info_to_delete[' + i + '].keyword_id must be a keyword ID.');
-    if (!matchTypes.includes(entry.match_type))
-      invalid('keyword_info_to_delete[' + i + '].match_type must be PRECISE_WORD, PHRASE_WORD or BROAD_WORD.');
-    return {keyword_id: entry.keyword_id as string, match_type: entry.match_type as string};
+  // r25-violations-waves-3b (row 245): each entry answers its own rules at once; the rule on the whole list reads every entry, so it waits for them.
+  const set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD', [], true),
+    pairs: KeywordPair[] = [];
+  let held = true;
+  value.forEach((entry: unknown, i: number) => {
+    const at = 'keyword_info_to_delete[' + i + ']';
+    const shaped = set.rule(at, () => {
+      if (!obj(entry) || Object.keys(entry).some(k => k !== 'keyword_id' && k !== 'match_type'))
+        invalid(at + ' takes keyword_id and match_type only.');
+    });
+    const e = shaped ? (entry as JsonObject) : {};
+    // An entry that is no record has no ID and no match type to judge.
+    const idHeld =
+      shaped &&
+      set.rule(at + '.keyword_id', () => {
+        if (typeof e.keyword_id !== 'string' || !e.keyword_id) invalid(at + '.keyword_id must be a keyword ID.');
+      });
+    const typeHeld =
+      shaped &&
+      set.rule(at + '.match_type', () => {
+        if (!matchTypes.includes(e.match_type))
+          invalid(at + '.match_type must be PRECISE_WORD, PHRASE_WORD or BROAD_WORD.');
+      });
+    if (idHeld && typeHeld) pairs.push({keyword_id: e.keyword_id as string, match_type: e.match_type as string});
+    else held = false;
   });
-  if (
-    new Set(pairs.map(p => p.keyword_id)).size !== pairs.length ||
-    pairs.length !== ids.length ||
-    pairs.some(p => !ids.includes(p.keyword_id))
-  )
-    invalid('keyword_info_to_delete must name exactly the keywords of keyword_ids, each once.');
+  if (held)
+    set.rule('keyword_info_to_delete', () => {
+      if (
+        new Set(pairs.map(p => p.keyword_id)).size !== pairs.length ||
+        pairs.length !== ids.length ||
+        pairs.some(p => !ids.includes(p.keyword_id))
+      )
+        invalid('keyword_info_to_delete must name exactly the keywords of keyword_ids, each once.');
+    });
+  set.done();
   return pairs;
 }
 /** Refuses a caller's pair whose match type is not the one the list that was read holds for that keyword. */
@@ -160,34 +207,65 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
     invalid('This request takes advertiser_id, object_type and ' + allowed.join(', ') + '.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.');
-  if (!objectTypes.includes(b.object_type)) invalid('object_type must be CAMPAIGN or ADGROUP.');
+  // r25-violations-waves-3b (row 241): the account scope above stays first and alone; the rules below answer at once, each reading only what held.
+  const set = violationSet('INVALID_TIKTOK_NEGATIVE_KEYWORD', [], true);
+  set.rule('object_type', () => {
+    if (!objectTypes.includes(b.object_type)) invalid('object_type must be CAMPAIGN or ADGROUP.');
+  });
   if (kind === 'add') {
-    if (
-      !Array.isArray(b.object_ids) ||
-      !b.object_ids.length ||
-      b.object_ids.length > maxObjects ||
-      b.object_ids.some((id: unknown) => typeof id !== 'string' || !numeric.test(id)) ||
-      new Set(b.object_ids).size !== b.object_ids.length
-    )
-      invalid(
-        'object_ids must name 1 to ' +
-          maxObjects +
-          ' distinct campaign or ad group IDs as decimal strings; the review reads each complete keyword list.',
-      );
-    if (b.replace !== undefined && typeof b.replace !== 'boolean') invalid('replace must be a boolean.');
-    if (!Array.isArray(b.keywords) || !b.keywords.length || b.keywords.length > maxKeywords)
-      invalid('keywords must hold 1 to ' + maxKeywords + ' negative keywords.');
-    const add = (b.keywords as unknown[]).map((k, i) => keyword(k, 'keywords[' + i + ']', false));
-    if (new Set(add.map(k => term(k.name))).size !== add.length)
-      invalid('A keyword name appears twice; TikTok keeps one match type per name.');
+    set.rule('object_ids', () => {
+      if (
+        !Array.isArray(b.object_ids) ||
+        !b.object_ids.length ||
+        b.object_ids.length > maxObjects ||
+        b.object_ids.some((id: unknown) => typeof id !== 'string' || !numeric.test(id)) ||
+        new Set(b.object_ids).size !== b.object_ids.length
+      )
+        invalid(
+          'object_ids must name 1 to ' +
+            maxObjects +
+            ' distinct campaign or ad group IDs as decimal strings; the review reads each complete keyword list.',
+        );
+    });
+    set.rule('replace', () => {
+      if (b.replace !== undefined && typeof b.replace !== 'boolean') invalid('replace must be a boolean.');
+    });
+    // The size is a guard: a list that is too long is not walked.
+    const listed = set.rule('keywords', () => {
+      if (!Array.isArray(b.keywords) || !b.keywords.length || b.keywords.length > maxKeywords)
+        invalid('keywords must hold 1 to ' + maxKeywords + ' negative keywords.');
+    });
+    const add: {name: string; match: string}[] = [];
+    let named = listed;
+    if (listed)
+      (b.keywords as unknown[]).forEach((k, i) => {
+        const at = 'keywords[' + i + ']';
+        const held = keyword(k, at, false, set);
+        if (held) add.push(held);
+        else named = false;
+      });
+    // The duplicate rule reads every name: it waits for all of them.
+    if (named)
+      set.rule('keywords', () => {
+        if (new Set(add.map(k => term(k.name))).size !== add.length)
+          invalid('A keyword name appears twice; TikTok keeps one match type per name.');
+      });
+    set.done();
     return {kind, objectType: b.object_type, objects: b.object_ids, replace: b.replace === true, add, remove: []};
   }
-  if (typeof b.object_id !== 'string' || !numeric.test(b.object_id))
-    invalid('object_id must be a campaign or ad group ID as a decimal string.');
+  set.rule('object_id', () => {
+    if (typeof b.object_id !== 'string' || !numeric.test(b.object_id))
+      invalid('object_id must be a campaign or ad group ID as a decimal string.');
+  });
   if (kind === 'update') {
-    if (typeof b.old_keyword_id !== 'string' || !b.old_keyword_id)
-      invalid('old_keyword_id must name the keyword to update.');
-    const next = keyword(b.keyword, 'keyword', true);
+    set.rule('old_keyword_id', () => {
+      if (typeof b.old_keyword_id !== 'string' || !b.old_keyword_id)
+        invalid('old_keyword_id must name the keyword to update.');
+    });
+    const held = keyword(b.keyword, 'keyword', true, set);
+    // A refused keyword left a violation in the set, so done() answers; the guard also narrows for the types.
+    if (!held) return set.done() as never;
+    set.done();
     return {
       kind,
       objectType: b.object_type,
@@ -195,17 +273,27 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
       replace: false,
       add: [],
       remove: [],
-      update: {from: b.old_keyword_id, ...next},
+      update: {from: b.old_keyword_id, ...held},
     };
   }
-  if (
-    !Array.isArray(b.keyword_ids) ||
-    !b.keyword_ids.length ||
-    b.keyword_ids.length > maxKeywords ||
-    b.keyword_ids.some((id: unknown) => typeof id !== 'string' || !id) ||
-    new Set(b.keyword_ids).size !== b.keyword_ids.length
-  )
-    invalid('keyword_ids must list 1 to ' + maxKeywords + ' distinct keyword IDs.');
+  const idsHeld = set.rule('keyword_ids', () => {
+    if (
+      !Array.isArray(b.keyword_ids) ||
+      !b.keyword_ids.length ||
+      b.keyword_ids.length > maxKeywords ||
+      b.keyword_ids.some((id: unknown) => typeof id !== 'string' || !id) ||
+      new Set(b.keyword_ids).size !== b.keyword_ids.length
+    )
+      invalid('keyword_ids must list 1 to ' + maxKeywords + ' distinct keyword IDs.');
+  });
+  // The pairs are checked against the IDs: they wait for the IDs.
+  const pairs: (KeywordPair[] | undefined)[] = [];
+  if (idsHeld)
+    set.rule(
+      'keyword_info_to_delete',
+      () => void pairs.push(tiktokKeywordPairs(b.keyword_info_to_delete, b.keyword_ids)),
+    );
+  set.done();
   return {
     kind,
     objectType: b.object_type,
@@ -213,7 +301,7 @@ export function tiktokNegativeKeywordEdit(p: CompiledRequest): Edit {
     replace: false,
     add: [],
     remove: b.keyword_ids,
-    removePairs: tiktokKeywordPairs(b.keyword_info_to_delete, b.keyword_ids),
+    removePairs: pairs[0],
   };
 }
 export function assertTiktokNegativeKeywords(p: CompiledRequest): void {

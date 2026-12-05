@@ -1,3 +1,4 @@
+import {MirrorError} from './errors.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {Store} from './store.js';
@@ -139,8 +140,16 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
     if (!role.paged) {
       // A soft read (the overview's counts) that the provider refuses or fails is "not known", like one it does not answer; the scope refusal is not
       // raised here (it comes before the reader), so only the provider's own failure is softened.
+      // Only a provider or transport failure is softened (review S3-5, r25-smartplus-catalog-3a): a refusal of AMCP's own (a scope or renewal MirrorError)
+      // always stands.
       const d = role.soft
-        ? okData(await once(p).catch(() => ({status: 0, headers: {}, data: undefined})))
+        ? okData(
+            await once(p).catch(e => {
+              if (e instanceof MirrorError && e.details.http_status === undefined && e.code !== 'UPSTREAM_UNAVAILABLE')
+                throw e;
+              return {status: 0, headers: {}, data: undefined};
+            }),
+          )
         : okData(await once(p));
       if (!d && role.soft) return out(role.soft);
       if (!d) unverified('TikTok did not answer the ' + m.role + ' read.');

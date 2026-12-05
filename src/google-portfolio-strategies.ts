@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, familyErrors, readOf, type ReasonFirstRefusal} from './family-kit.js';
 import {googleJson, assertGoogleAdsScope} from './google-contracts.js';
 import {sha256, stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
@@ -74,64 +75,95 @@ export function googlePortfolioKind(p: CompiledRequest): boolean {
     /^\/v\d+\/customers\/\d+\/biddingStrategies:mutate$/.test(p.path)
   );
 }
-function values(scheme: string, input: JsonObject, complete: boolean): JsonObject {
-  only(input, schemes[scheme]!);
+function values(
+  scheme: string,
+  input: JsonObject,
+  complete: boolean,
+  set?: ReturnType<typeof violationSet>,
+): JsonObject {
+  // r25-violations-waves-3a: with a violation set (the review of a request) every field is judged, and the rules that read the held values
+  // (the impression-share and tolerance bounds, the complete target, the CPC floor) run only when every field held; without one (the
+  // state and the desired state of a review) the first refusal stands, as before.
+  const rule = (field: string, check: () => void): boolean => (set ? set.rule(field, check) : (check(), true));
+  const start = set?.found.length ?? 0;
+  rule(scheme, () => only(input, schemes[scheme]!));
   const out: JsonObject = {};
   for (const [field, value] of Object.entries(input)) {
-    if (field === 'location') {
-      if (!['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'].includes(value))
-        fail('Choose a documented target impression-share location.');
-      out[field] = value;
-    } else if (field === 'targetRoas') {
-      if (
-        typeof value !== 'number' ||
-        !Number.isFinite(value) ||
-        value < (scheme === 'targetRoas' ? 0.01 : 0) ||
-        value > 1000
-      )
-        fail('ROAS is a ratio, from 0.01 to 1000; only optional maximize-value targets may be cleared with 0.');
-      out[field] = value;
-    } else
-      out[field] = nativeInt(
-        value,
-        (field === 'targetCpaMicros' && scheme === 'targetCpa') || scheme === 'targetImpressionShare',
-      );
+    // A key the scheme does not accept was refused above and is not judged again.
+    if (set && !schemes[scheme]!.includes(field)) continue;
+    rule(scheme + '.' + field, () => {
+      if (field === 'location') {
+        if (!['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'].includes(value))
+          fail('Choose a documented target impression-share location.');
+        out[field] = value;
+      } else if (field === 'targetRoas') {
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value < (scheme === 'targetRoas' ? 0.01 : 0) ||
+          value > 1000
+        )
+          fail('ROAS is a ratio, from 0.01 to 1000; only optional maximize-value targets may be cleared with 0.');
+        out[field] = value;
+      } else
+        out[field] = nativeInt(
+          value,
+          (field === 'targetCpaMicros' && scheme === 'targetCpa') || scheme === 'targetImpressionShare',
+        );
+    });
   }
-  if (out.locationFractionMicros !== undefined && BigInt(out.locationFractionMicros) > 1000000n)
-    fail('Impression share is 1–1,000,000 micros; 500,000 means 50%.');
+  if (set && set.found.length !== start) return out;
+  rule(scheme + '.locationFractionMicros', () => {
+    if (out.locationFractionMicros !== undefined && BigInt(out.locationFractionMicros) > 1000000n)
+      fail('Impression share is 1–1,000,000 micros; 500,000 means 50%.');
+  });
   // A deliberate local bound, not an inference of a provider-approved tolerance.
-  if (out.targetRoasTolerancePercentMillis !== undefined && BigInt(out.targetRoasTolerancePercentMillis) > 100000n)
-    fail(
-      'Review supports ROAS tolerance from 0 to 100,000 percent-millis (0–100%). Provider eligibility remains required.',
-    );
+  rule(scheme + '.targetRoasTolerancePercentMillis', () => {
+    if (out.targetRoasTolerancePercentMillis !== undefined && BigInt(out.targetRoasTolerancePercentMillis) > 100000n)
+      fail(
+        'Review supports ROAS tolerance from 0 to 100,000 percent-millis (0–100%). Provider eligibility remains required.',
+      );
+  });
   if (complete) {
-    if (
-      (scheme === 'targetCpa' && out.targetCpaMicros === undefined) ||
-      (scheme === 'targetRoas' && out.targetRoas === undefined) ||
-      (scheme === 'targetImpressionShare' &&
-        ['location', 'locationFractionMicros', 'cpcBidCeilingMicros'].some(f => out[f] === undefined))
-    )
-      fail('The selected strategy needs its complete native target and required ceiling.');
+    rule(scheme, () => {
+      if (
+        (scheme === 'targetCpa' && out.targetCpaMicros === undefined) ||
+        (scheme === 'targetRoas' && out.targetRoas === undefined) ||
+        (scheme === 'targetImpressionShare' &&
+          ['location', 'locationFractionMicros', 'cpcBidCeilingMicros'].some(f => out[f] === undefined))
+      )
+        fail('The selected strategy needs its complete native target and required ceiling.');
+    });
     for (const field of schemes[scheme]!) if (out[field] === undefined) out[field] = field === 'targetRoas' ? 0 : '0';
-    if (
-      BigInt(out.cpcBidCeilingMicros ?? '0') > 0n &&
-      BigInt(out.cpcBidFloorMicros ?? '0') > BigInt(out.cpcBidCeilingMicros)
-    )
-      fail('The CPC floor cannot exceed a nonzero CPC ceiling.');
+    rule(scheme + '.cpcBidFloorMicros', () => {
+      if (
+        BigInt(out.cpcBidCeilingMicros ?? '0') > 0n &&
+        BigInt(out.cpcBidFloorMicros ?? '0') > BigInt(out.cpcBidCeilingMicros)
+      )
+        fail('The CPC floor cannot exceed a nonzero CPC ceiling.');
+    });
   }
   return out;
 }
 function shape(row: JsonObject, creating: boolean) {
-  only(row, ['name', ...Object.keys(schemes), ...(creating ? [] : ['resourceName'])]);
-  if (row.name !== undefined) name(row.name);
+  // r25-violations-waves-3a: the keys, the name, the scheme choice and every scheme's fields are judged at once; a scheme that is not an
+  // object stops its own field rules.
+  const set = violationSet('INVALID_PORTFOLIO_STRATEGY', [], true);
+  set.rule('row', () => only(row, ['name', ...Object.keys(schemes), ...(creating ? [] : ['resourceName'])]));
+  if (row.name !== undefined) set.rule('name', () => void name(row.name));
   const selected = Object.keys(schemes).filter(s => row[s] !== undefined);
-  if (selected.length > 1 || (creating && selected.length !== 1))
-    fail('Select exactly one portfolio scheme on creation; its type cannot change on update.');
-  if (creating && row.name === undefined) fail('A new portfolio needs a unique name.');
+  set.rule('row', () => {
+    if (selected.length > 1 || (creating && selected.length !== 1))
+      fail('Select exactly one portfolio scheme on creation; its type cannot change on update.');
+  });
+  set.rule('name', () => {
+    if (creating && row.name === undefined) fail('A new portfolio needs a unique name.');
+  });
   for (const scheme of selected) {
-    if (!object(row[scheme])) fail('Use a native bidding-scheme object.');
-    values(scheme, row[scheme], creating);
+    if (set.rule(scheme, () => !object(row[scheme]) && fail('Use a native bidding-scheme object.')))
+      values(scheme, row[scheme], creating, set);
   }
+  set.done();
 }
 export function assertGooglePortfolio(p: CompiledRequest) {
   if (!googlePortfolioKind(p)) return;

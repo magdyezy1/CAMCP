@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {sha256, stable} from './security.js';
 import {providerDecimalText} from './provider-decimal.js';
 import {objectiveFallbackGroups} from './report-objectives.js';
@@ -342,87 +343,133 @@ export function overviewV4Rules(capabilities: OverviewV4Capabilities | undefined
 export function normalizeOverviewV4Source(input: JsonObject, capabilities: OverviewV4Capabilities): JsonObject {
   const source = structuredClone(input),
     levels = source.levels ?? [source.level ?? overviewV4SourceDefaults.levels[0]];
-  for (const [alias, field] of Object.entries(capabilities.scope_aliases ?? {})) {
-    if (source[alias] === undefined) continue;
-    const previous = source[field];
-    if (previous !== undefined && (!Array.isArray(previous) || (previous.length && !previous.includes(source[alias]))))
-      invalid('The parent campaign filter conflicts with the selected campaign IDs.');
-    source[field] = [source[alias]];
-    delete source[alias];
-  }
+  // r25-violations-waves-3d: every broken rule at once; a rule that reads the levels, the options or the statuses waits for them.
+  const set = violationSet('INVALID_REPORT_SOURCE', ['INVALID_REPORT_LEVEL', 'INVALID_NATIVE_METRICS'], true);
+  for (const [alias, field] of Object.entries(capabilities.scope_aliases ?? {}))
+    set.rule(alias, () => {
+      if (source[alias] === undefined) return;
+      const previous = source[field];
+      if (
+        previous !== undefined &&
+        (!Array.isArray(previous) || (previous.length && !previous.includes(source[alias])))
+      )
+        invalid('The parent campaign filter conflicts with the selected campaign IDs.');
+      source[field] = [source[alias]];
+      delete source[alias];
+    });
   delete source.scope_supporting;
-  if (
-    !Array.isArray(levels) ||
-    !levels.length ||
-    levels.length > capabilities.levels.length ||
-    new Set(levels).size !== levels.length ||
-    levels.some(level => !capabilities.levels.some(item => item.id === level)) ||
-    (source.levels !== undefined && source.level !== undefined && source.level !== levels[0])
-  )
-    invalid(
-      'Choose supported report levels once each; the legacy level must match the first level.',
-      'INVALID_REPORT_LEVEL',
-    );
+  const levelsOk = set.rule('levels', () => {
+    if (
+      !Array.isArray(levels) ||
+      !levels.length ||
+      levels.length > capabilities.levels.length ||
+      new Set(levels).size !== levels.length ||
+      levels.some(level => !capabilities.levels.some(item => item.id === level)) ||
+      (source.levels !== undefined && source.level !== undefined && source.level !== levels[0])
+    )
+      invalid(
+        'Choose supported report levels once each; the legacy level must match the first level.',
+        'INVALID_REPORT_LEVEL',
+      );
+  });
   // A detail level takes the preset's metrics. Native metrics named beside it would be added to the provider's request and
   // reach no row, so v4 refuses them as v3 does (overviewSourceLevel), before any request is sent.
-  if (levels.some(level => level !== 'campaign') && source.native_metrics?.length)
-    invalid(
-      'Detailed reporting uses the preset metrics. Clear additional native metrics before selecting this level.',
-      'INVALID_NATIVE_METRICS',
-    );
-  if (source.report_options !== undefined && !object(source.report_options)) invalid('Use supported report options.');
-  const provided = source.report_options ?? {};
-  if (Object.keys(provided).some(key => !capabilities.option_names.includes(key)))
-    invalid('Use supported report options.');
-  const options = {...structuredClone(capabilities.defaults), ...provided};
-  if (
-    options.complete_window !== null &&
-    options.complete_window !== undefined &&
-    typeof options.complete_window !== 'boolean'
-  )
-    invalid('Declare the reporting window complete, incomplete, or leave it undeclared.');
-  if (
-    options.attribution !== undefined &&
-    (typeof options.attribution !== 'string' ||
-      !options.attribution.trim() ||
-      options.attribution.length > 200 ||
-      /[\x00-\x1f\x7f]/.test(options.attribution))
-  )
-    invalid('Declare the detailed report attribution or use unknown.');
-  capabilities.validateOptions?.(options, {levels: overviewV4CollectionLevels({...source, levels})});
+  if (levelsOk)
+    set.rule('native_metrics', () => {
+      if ((levels as string[]).some(level => level !== 'campaign') && source.native_metrics?.length)
+        invalid(
+          'Detailed reporting uses the preset metrics. Clear additional native metrics before selecting this level.',
+          'INVALID_NATIVE_METRICS',
+        );
+    });
+  const shapeOk = set.rule('report_options', () => {
+      if (source.report_options !== undefined && !object(source.report_options))
+        invalid('Use supported report options.');
+    }),
+    provided = shapeOk ? (source.report_options ?? {}) : {},
+    namesOk =
+      !shapeOk ||
+      set.rule('report_options', () => {
+        if (Object.keys(provided).some(key => !capabilities.option_names.includes(key)))
+          invalid('Use supported report options.');
+      }),
+    options = {...structuredClone(capabilities.defaults), ...provided},
+    windowOk =
+      !shapeOk ||
+      set.rule('report_options.complete_window', () => {
+        if (
+          options.complete_window !== null &&
+          options.complete_window !== undefined &&
+          typeof options.complete_window !== 'boolean'
+        )
+          invalid('Declare the reporting window complete, incomplete, or leave it undeclared.');
+      }),
+    attributionOk =
+      !shapeOk ||
+      set.rule('report_options.attribution', () => {
+        if (
+          options.attribution !== undefined &&
+          (typeof options.attribution !== 'string' ||
+            !options.attribution.trim() ||
+            options.attribution.length > 200 ||
+            /[\x00-\x1f\x7f]/.test(options.attribution))
+        )
+          invalid('Declare the detailed report attribution or use unknown.');
+      });
+  if (levelsOk && shapeOk && namesOk && windowOk && attributionOk)
+    set.rule('report_options', () => {
+      capabilities.validateOptions?.(options, {levels: overviewV4CollectionLevels({...source, levels})});
+    });
   const statuses = source.statuses ?? overviewV4SourceDefaults.statuses;
   if (
-    !Array.isArray(statuses) ||
-    !statuses.length ||
-    new Set(statuses).size !== statuses.length ||
-    statuses.some(status => !overviewV4Statuses.includes(status)) ||
-    (statuses.includes('all') && statuses.length !== 1)
+    set.rule('statuses', () => {
+      if (
+        !Array.isArray(statuses) ||
+        !statuses.length ||
+        new Set(statuses).size !== statuses.length ||
+        statuses.some(status => !overviewV4Statuses.includes(status)) ||
+        (statuses.includes('all') && statuses.length !== 1)
+      )
+        invalid('Choose active, paused, archived, or all report statuses.');
+    })
   )
-    invalid('Choose active, paused, archived, or all report statuses.');
-  if (statuses.some(status => !capabilities.supported_statuses.includes(status)))
-    invalid('Choose statuses supported by this report source.');
-  if (source.delivered_only !== undefined && typeof source.delivered_only !== 'boolean')
-    invalid('Use true or false for delivered_only.');
+    set.rule('statuses', () => {
+      if ((statuses as string[]).some(status => !capabilities.supported_statuses.includes(status)))
+        invalid('Choose statuses supported by this report source.');
+    });
+  set.rule('delivered_only', () => {
+    if (source.delivered_only !== undefined && typeof source.delivered_only !== 'boolean')
+      invalid('Use true or false for delivered_only.');
+  });
   const legacyObjective = source.objective;
   delete source.objective;
   if (legacyObjective !== undefined) delete source.objective_migrated_from_v3;
   if (source.objective_fallback === undefined && objectiveFallbackGroups.includes(legacyObjective))
     source.objective_fallback = legacyObjective;
-  const campaignIds = ids(source.campaign_ids),
-    adsetIds = ids(source.adset_ids),
-    adIds = ids(source.ad_ids);
-  if (
-    (adIds.length && !capabilities.levels.some(level => level.id === 'ad')) ||
-    (adsetIds.length && !capabilities.levels.some(level => level.id === 'adset')) ||
-    [
-      [campaignIds, 'campaign'],
-      [adsetIds, 'adset'],
-      [adIds, 'ad'],
-    ].some(([values, level]) =>
-      (values as string[]).some(id => overviewV4ScopeIdentity(capabilities, level as string, id) === undefined),
-    )
-  )
-    invalid('Choose ID scopes supported by this report source.');
+  let campaignIds: string[] = [],
+    adsetIds: string[] = [],
+    adIds: string[] = [];
+  const idsOk = [
+    set.rule('campaign_ids', () => void (campaignIds = ids(source.campaign_ids))),
+    set.rule('adset_ids', () => void (adsetIds = ids(source.adset_ids))),
+    set.rule('ad_ids', () => void (adIds = ids(source.ad_ids))),
+  ].every(Boolean);
+  if (idsOk)
+    set.rule('campaign_ids', () => {
+      if (
+        (adIds.length && !capabilities.levels.some(level => level.id === 'ad')) ||
+        (adsetIds.length && !capabilities.levels.some(level => level.id === 'adset')) ||
+        [
+          [campaignIds, 'campaign'],
+          [adsetIds, 'adset'],
+          [adIds, 'ad'],
+        ].some(([values, level]) =>
+          (values as string[]).some(id => overviewV4ScopeIdentity(capabilities, level as string, id) === undefined),
+        )
+      )
+        invalid('Choose ID scopes supported by this report source.');
+    });
+  set.done();
   return {
     ...source,
     levels: [...levels],

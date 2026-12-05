@@ -18,10 +18,15 @@ import {activeUnderServingParent, pausedParentChildStatuses} from './paused-pare
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {tiktokSearchKeywordLimit, tiktokSearchKeywordSet, tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
 import {
+  appCatalogTypes,
   assertCatalogAdgroup,
+  assertCatalogManualTargeting,
+  assertShoppingRetargeting,
   catalogAdgroupCheck,
   catalogAdgroupReads,
   catalogAppGoals,
+  catalogAutomaticTargeting,
+  catalogManualTargeting,
 } from './tiktok-smart-plus-catalog.js';
 
 /**
@@ -145,6 +150,8 @@ const keys = [
   'catalog_id',
   'catalog_authorized_bc_id',
   'product_source',
+  // r25-smartplus-catalog-3a: the apps of a website and app (WEB_AND_APP) catalog campaign's ad group.
+  'app_config',
 ];
 /**
  * App promotion (r25-tracking-gaps item 4, lead 2026-12-03). "Create an Upgraded Smart+ Ad Group" (content_slug create-an-upgraded-smart-ad-group,
@@ -398,6 +405,11 @@ export const tiktokLeadGoals: Readonly<Record<string, string[]>> = Object.freeze
   phone: ['CLICK'],
   multi: ['LEADS'],
 });
+/** The goals of one lead ad group (a body or a read row): a Website one that names a catalog also takes CLICK (the lead generic guide, read 2026-12-05). */
+export const tiktokLeadGoalsOf = (b: JsonObject): string[] => {
+  const d = tiktokLeadDestination(b);
+  return d === undefined ? [] : leadWebsiteCatalog(b) ? [...tiktokLeadGoals.website!, 'CLICK'] : tiktokLeadGoals[d]!;
+};
 /** The pixel events of the website form location and of a multiple-location group's website one (the guides' lists and example). */
 const leadEvents = [...events, 'FORM'];
 const multiWebsiteEvents = ['ON_WEB_REGISTER', 'CONSULT', 'FORM', 'ON_WEB_SUBSCRIBE'];
@@ -598,7 +610,14 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
         const w = websiteOnly
           .filter(k => !['pixel_id', 'optimization_event'].includes(k))
           .find(k => b[k] !== undefined);
-        if (w) invalid(w, 'The WEBSITE_ENGAGEMENT goal takes no attribution setting: the page lists none for it.');
+        // The message names the goal the body has (review S3 of 2026-12-05: a CLICK body was told about WEBSITE_ENGAGEMENT).
+        if (w)
+          invalid(
+            w,
+            'The ' +
+              (click ? 'CLICK' : 'WEBSITE_ENGAGEMENT') +
+              ' goal takes no attribution setting: the page lists none for it.',
+          );
       }
     });
   }
@@ -857,7 +876,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     )
       invalid(
         'request_id',
-        'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the ad group only once.',
+        'request_id, when sent, must be a string holding a positive 64-bit integer, which TikTok uses to create the ad group only once; leave it out and AMCP fills one at prepare.',
       );
   });
   set.rule('campaign_id', () => {
@@ -1047,10 +1066,17 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
     // Growth Max (S3-1, Opus review of 48224faf): automatic targeting also lists gender and zipcode_ids for a Mini.
     const catalogApp = tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined;
-    const base =
+    // An app promotion catalog ad group with audience suggestions (r25-smartplus-catalog-3b): it names product_source CATALOG as a Sales to an app one may, so the
+    // suggestion list applies and the review (`catalogAdgroupCheck`) refuses what its campaign does not take.
+    const ambiguousApp = catalogApp && body.product_source === 'CATALOG';
+    const catalogApp0 = catalogApp && !(ambiguousApp && suggest);
+    const base0 =
       mode === 'MANUAL'
-        ? manual
-        : catalogApp
+        ? // A catalog ad group's custom targeting also lists shopping ads retargeting and the catalog Search page's settings (create-an-upgraded-smart-ad-group, read 2026-12-04).
+          body.catalog_id !== undefined
+          ? [...manual, ...catalogManualTargeting]
+          : manual
+        : catalogApp0
           ? // A Sales to an app ad group in automatic mode, suggestions off: the page's own list (create-an-upgraded-smart-ad-group, read 2026-12-04; review S3-3).
             catalogAppAutomatic
           : suggest
@@ -1058,6 +1084,12 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
             : tiktokSmartPlusMinisAdgroup(body)
               ? [...automatic, 'gender', 'zipcode_ids']
               : automatic;
+    // A catalog ad group's automatic lists add zipcode_ids and purchase intention (the travel guide); an app group that may be an app promotion one (it sends product_source
+    // CATALOG) also takes the operating system of the page's list for app ad groups, and the review judges it against its campaign (r25-smartplus-catalog-3b, review S2-1).
+    const base =
+      mode !== 'MANUAL' && body.catalog_id !== undefined
+        ? [...base0, ...catalogAutomaticTargeting, ...(ambiguousApp ? ['operating_systems'] : [])]
+        : base0;
     // Sales to an app names its app targeting type in the targeting (create-an-upgraded-smart-ad-group: "targeting_spec.app_targeting_type").
     const allowed = catalogApp ? [...base, 'app_targeting_type'] : base;
     const ignored = Object.keys(spec).find(k => !allowed.includes(k));
@@ -1083,8 +1115,17 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     validateTiktokTargeting(spec, invalid, {
       path: 'targeting_spec/',
       maxAges: ['AGE_18_24', 'AGE_25_34', 'AGE_35_44', 'AGE_45_54', 'AGE_55_100'],
+      // "location_ids and/or zipcode_ids" (the catalog Search page, read 2026-12-05).
+      requireLocations: !(body.catalog_id !== undefined && spec.zipcode_ids !== undefined),
     });
   });
+  // The catalog ad group's own targeting settings: each its own rule, so they report with the rest of the targeting (review S3).
+  if (obj(body.targeting_spec) && body.catalog_id !== undefined) {
+    const spec = body.targeting_spec,
+      {mode} = tiktokSmartPlusTargetingMode(body);
+    assertCatalogManualTargeting(spec, invalid, set.rule);
+    if (mode === 'MANUAL') assertShoppingRetargeting(spec, invalid, set.rule);
+  }
   // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app. A rule of its own, so that it
   // and the targeting rule report together (review S3-2).
   set.rule('catalog_id', () => {
@@ -1186,7 +1227,8 @@ export function tiktokSmartPlusAdgroupReads(
       ? [{path: '/v1.3/minis/get/', query: {advertiser_id, page_size: 100}, action: 'tiktok_minis_get'}]
       : []),
     // An app ad group reads the advertiser's app list (r25-tracking-gaps item 4): the app must be listed, and its row says whether attribution applies.
-    ...(tiktokSmartPlusAppAdgroup(b)
+    // (a website and app catalog ad group reads it too: each app of app_config must be listed.)
+    ...(tiktokSmartPlusAppAdgroup(b) || Array.isArray(b.app_config)
       ? [{path: '/v1.3/app/list/', query: {advertiser_id}, action: 'tiktok_app_list_get'}]
       : []),
     // The attribution pair is read from TikTok's list for the app ("the exact value you can specify depends on your app"), and must be listed.
@@ -1347,7 +1389,8 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       b.catalog_id === undefined &&
       (campaign.objective_type !== 'APP_PROMOTION' ||
         !['APP_INSTALL', 'APP_RETARGETING'].includes(campaign.app_promotion_type) ||
-        campaign.catalog_enabled === true)
+        // An app promotion catalog campaign (online-to-offline, travel; r25-smartplus-catalog-3b) is judged by `catalogAdgroupCheck`, which also says what its ad group needs.
+        (campaign.catalog_enabled === true && !appCatalogTypes.includes(campaign.catalog_type)))
     )
       invalid(
         'campaign_id',
@@ -1377,10 +1420,16 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
             '.',
         );
     }
-    if (campaign.app_promotion_type === 'APP_RETARGETING' && goal === 'INSTALL')
+    // (INSTALL, and CLICK of a catalog ad group: the O2O retargeting guide lists IN_APP_EVENT and VALUE only; create-upgraded-smart-non-dc-app-o2o-catalog-ads, read 2026-12-05.)
+    if (
+      campaign.app_promotion_type === 'APP_RETARGETING' &&
+      (goal === 'INSTALL' || (goal === 'CLICK' && campaign.objective_type === 'APP_PROMOTION'))
+    )
       invalid(
         'optimization_goal',
-        'An app retargeting campaign re-engages existing users to take an action in the app: its ad groups optimize for IN_APP_EVENT or VALUE, not INSTALL.',
+        'An app retargeting campaign re-engages existing users to take an action in the app: its ad groups optimize for IN_APP_EVENT or VALUE, not ' +
+          String(goal) +
+          '.',
       );
     // "Starting at the end of September 2026, you can no longer create non-CBO App Install VBO campaigns via the API" (create-an-upgraded-smart-campaign).
     if (goal === 'VALUE' && campaign.app_promotion_type === 'APP_INSTALL' && campaign.budget_optimize_on === false)
@@ -1490,7 +1539,15 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
             ' has no qualifying activity yet; TikTok accepts it only when ACTIVE or NO_RECENT_ACTIVITY.',
         );
     }
-  } else if (campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.sales_destination !== 'WEBSITE')
+  } else if (
+    campaign.objective_type !== 'WEB_CONVERSIONS' ||
+    // A website and app campaign (r25-smartplus-catalog-3a) takes this website ad group when it is a catalog one with app_config (`catalogAdgroupCheck`
+    // judges that); a WEB_AND_APP campaign without a catalog is the non-catalog guide's, which is not built.
+    !(
+      campaign.sales_destination === 'WEBSITE' ||
+      (campaign.sales_destination === 'WEB_AND_APP' && campaign.catalog_enabled === true)
+    )
+  )
     invalid('campaign_id', 'Smart+ campaign ' + b.campaign_id + ' is not a website conversion campaign.');
   // A catalog ad group and a catalog campaign go together; the catalog is the one read just now (r25-smartplus-catalog).
   const catalog = catalogAdgroupCheck(b, campaign, state, invalid);
@@ -1521,12 +1578,19 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           b.campaign_id +
           ' is a Search campaign: its app ad groups optimize for INSTALL (app install) or IN_APP_EVENT, the goals TikTok documents for Smart+ App Search.',
       );
-    if (!lead && !app && goal !== 'CLICK' && goal !== 'CONVERT')
+    // A Catalog Search ad group also takes TRAFFIC_LANDING_PAGE_VIEW (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web, read 2026-12-05).
+    if (
+      !lead &&
+      !app &&
+      goal !== 'CLICK' &&
+      goal !== 'CONVERT' &&
+      !(catalog !== undefined && goal === 'TRAFFIC_LANDING_PAGE_VIEW')
+    )
       invalid(
         'optimization_goal',
         'Smart+ campaign ' +
           b.campaign_id +
-          ' is a Search campaign: its website ad groups optimize for CLICK or CONVERT, the goals TikTok documents for Smart+ Search.',
+          ' is a Search campaign: its website ad groups optimize for CLICK or CONVERT (a catalog Search one also TRAFFIC_LANDING_PAGE_VIEW), the goals TikTok documents for Smart+ Search.',
       );
     if (b.search_keywords === undefined)
       invalid(
@@ -1784,7 +1848,8 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       targeting: {
         mode,
         audience_suggestions: suggest,
-        locations: (spec.location_ids as string[]).length,
+        // A catalog ad group may locate by ZIP codes alone (r25-smartplus-catalog-3b, found by the last look F2 test).
+        locations: (spec.location_ids as string[] | undefined)?.length ?? 0,
         fields: Object.keys(spec),
       },
       schedule: {type: b.schedule_type, start: b.schedule_start_time, end: b.schedule_end_time ?? null},
@@ -1851,6 +1916,9 @@ const locationSet = (list: unknown) =>
       optimization_event: obj(l) ? (l.optimization_event ?? null) : null,
     }))
     .sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1));
+/** The app IDs of an `app_config`, sorted (TikTok states no order). */
+const appIds = (list: unknown): string[] =>
+  (Array.isArray(list) ? list : []).map(a => (obj(a) ? String(a.app_id ?? '') : '')).sort();
 /** The sent configuration with documented defaults, in the form the ad group read compares. */
 export function tiktokSmartPlusAdgroupVerification(plan: CompiledRequest, result: JsonObject) {
   const d = obj(result.data) ? result.data : {},
@@ -1860,8 +1928,13 @@ export function tiktokSmartPlusAdgroupVerification(plan: CompiledRequest, result
   if (!id) throw new MirrorError('VERIFICATION_UNSUPPORTED', 'The creation receipt has no ad group ID.');
   const expected: JsonObject = {adgroup_id: id};
   for (const k of keys)
-    if (!['advertiser_id', 'request_id', 'targeting_spec', 'placements', ...notRead].includes(k) && b[k] !== undefined)
+    if (
+      !['advertiser_id', 'request_id', 'targeting_spec', 'placements', 'app_config', ...notRead].includes(k) &&
+      b[k] !== undefined
+    )
       expected[k] = b[k];
+  // The apps of a website and app ad group are a set of IDs ("Returned when sales_destination is WEB_AND_APP": get-upgraded-smart-ad-groups).
+  if (b.app_config !== undefined) expected.app_config = appIds(b.app_config);
   if (b.optimization_locations !== undefined) expected.optimization_locations = locationSet(b.optimization_locations);
   expected.targeting_optimization_mode = mode;
   expected.targeting_spec = tiktokTargetingProjection(b.targeting_spec, Object.keys(b.targeting_spec as JsonObject));
@@ -1887,6 +1960,7 @@ export function tiktokSmartPlusAdgroupProjection(row: unknown): JsonObject | und
     targeting_spec: tiktokTargetingProjection(spec, Object.keys(spec)),
     ...(Array.isArray(row.placements) ? {placements: [...row.placements].map(String).sort()} : {}),
     ...(Array.isArray(row.search_keywords) ? {search_keywords: tiktokSearchKeywordSet(row.search_keywords)} : {}),
+    ...(Array.isArray(row.app_config) ? {app_config: appIds(row.app_config)} : {}),
     ...(Array.isArray(row.optimization_locations)
       ? {optimization_locations: locationSet(row.optimization_locations)}
       : {}),
@@ -2009,6 +2083,8 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
+      'tests/smartplus-catalog-3a.test.mjs',
+      'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdgroupKind,

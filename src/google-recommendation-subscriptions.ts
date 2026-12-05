@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Auto-apply recommendation subscriptions, Google Ads API v23 (pinned Discovery document:
@@ -56,55 +57,125 @@ export function assertGoogleSubscriptions(p: CompiledRequest): void {
   if (!googleSubscriptionKind(p)) return;
   const id = account(p);
   if (p.path.split('/')[3] !== id) fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Subscription reviews take no query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order. The body shape and the operation list are guards (a list over
+  // the limit is not walked); an operation whose shape was refused stops the rules that read it; the duplicate rule reads the type of an
+  // operation whose type held.
+  const set = violationSet('INVALID_GOOGLE_RECOMMENDATION_SUBSCRIPTION', [], true);
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Subscription reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
   if (
-    !object(b) ||
-    Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly', 'responseContentType'].includes(k))
+    !set.rule('body', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly', 'responseContentType'].includes(k))
+      )
+        invalid('Send {operations} only.');
+    })
   )
-    invalid('Send {operations} only.');
-  if (b.partialFailure !== undefined && b.partialFailure !== false)
-    invalid('partialFailure must be false: every operation is applied, or none.');
-  if (b.validateOnly !== undefined && b.validateOnly !== false)
-    invalid('validateOnly must be false; inspect the review instead.');
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
-    invalid('Send 1–' + maxOperations + ' operations.');
+    return set.done();
+  set.rule('partialFailure', () => {
+    if (b.partialFailure !== undefined && b.partialFailure !== false)
+      invalid('partialFailure must be false: every operation is applied, or none.');
+  });
+  set.rule('validateOnly', () => {
+    if (b.validateOnly !== undefined && b.validateOnly !== false)
+      invalid('validateOnly must be false; inspect the review instead.');
+  });
+  if (
+    !set.rule('operations', () => {
+      if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
+        invalid('Send 1–' + maxOperations + ' operations.');
+    })
+  )
+    return set.done();
   const verb = legacy[p.action],
     seen = new Set<string>();
   (b.operations as unknown[]).forEach((op, i) => {
     const at = 'operations[' + i + ']';
-    if (!object(op)) invalid(at + ' is an object.');
-    const kinds = ['create', 'update'].filter(k => op[k] !== undefined);
-    if (kinds.length !== 1 || Object.keys(op).some(k => ![...kinds, 'updateMask'].includes(k)))
-      invalid(at + ' is exactly one of create or update (with updateMask); subscriptions are paused, not removed.');
-    if (verb && kinds[0] !== verb) invalid(at + ': ' + p.action + ' takes ' + verb + ' operations only.');
-    let type: string;
-    if (op.create !== undefined) {
-      const c = op.create;
-      if (!object(c) || Object.keys(c).some(k => !['type', 'status'].includes(k)))
-        invalid(at + '.create is {type, status}; Google names the subscription after its type.');
-      if (!typeName(c.type)) invalid(at + '.create.type is a recommendation type such as CAMPAIGN_BUDGET or KEYWORD.');
-      if (!statuses.includes(c.status)) invalid(at + '.create.status is ENABLED or PAUSED.');
-      if (op.updateMask !== undefined) invalid(at + ': creation takes no updateMask.');
-      type = c.type;
+    if (!set.rule(at, () => !object(op) && invalid(at + ' is an object.'))) return;
+    const o = op as JsonObject;
+    const kinds = ['create', 'update'].filter(k => o[k] !== undefined);
+    if (
+      !set.rule(at, () => {
+        if (kinds.length !== 1 || Object.keys(o).some(k => ![...kinds, 'updateMask'].includes(k)))
+          invalid(at + ' is exactly one of create or update (with updateMask); subscriptions are paused, not removed.');
+      })
+    )
+      return;
+    if (
+      !set.rule(at, () => {
+        if (verb && kinds[0] !== verb) invalid(at + ': ' + p.action + ' takes ' + verb + ' operations only.');
+      })
+    )
+      return;
+    let type: string | undefined;
+    if (o.create !== undefined) {
+      const c = o.create;
+      if (
+        set.rule(at + '.create', () => {
+          if (!object(c) || Object.keys(c).some(k => !['type', 'status'].includes(k)))
+            invalid(at + '.create is {type, status}; Google names the subscription after its type.');
+        })
+      ) {
+        const cc = c as JsonObject;
+        if (
+          set.rule(at + '.create.type', () => {
+            if (!typeName(cc.type))
+              invalid(at + '.create.type is a recommendation type such as CAMPAIGN_BUDGET or KEYWORD.');
+          })
+        )
+          type = cc.type;
+        set.rule(at + '.create.status', () => {
+          if (!statuses.includes(cc.status)) invalid(at + '.create.status is ENABLED or PAUSED.');
+        });
+        set.rule(at + '.updateMask', () => {
+          if (o.updateMask !== undefined) invalid(at + ': creation takes no updateMask.');
+        });
+      }
     } else {
-      const u = op.update;
-      if (!object(u) || Object.keys(u).some(k => !['resourceName', 'status'].includes(k)) || op.updateMask !== 'status')
-        invalid(at + '.update is {resourceName, status} with updateMask "status"; the type cannot change.');
-      const m = new RegExp('^customers/' + id + '/recommendationSubscriptions/([A-Z][A-Z0-9_]{1,80})$').exec(
-        String(u.resourceName),
-      );
-      if (!m || !typeName(m[1]))
-        invalid(at + '.update.resourceName is customers/' + id + '/recommendationSubscriptions/{type}.');
-      if (!statuses.includes(u.status)) invalid(at + '.update.status is ENABLED or PAUSED.');
-      if (p.action === 'UNSUBSCRIBE_RECOMMENDATION' && u.status !== 'PAUSED')
-        invalid(at + ': UNSUBSCRIBE_RECOMMENDATION pauses a subscription.');
-      type = m![1]!;
+      const u = o.update;
+      if (
+        set.rule(at + '.update', () => {
+          if (
+            !object(u) ||
+            Object.keys(u).some(k => !['resourceName', 'status'].includes(k)) ||
+            o.updateMask !== 'status'
+          )
+            invalid(at + '.update is {resourceName, status} with updateMask "status"; the type cannot change.');
+        })
+      ) {
+        const uu = u as JsonObject;
+        const m = new RegExp('^customers/' + id + '/recommendationSubscriptions/([A-Z][A-Z0-9_]{1,80})$').exec(
+          String(uu.resourceName),
+        );
+        if (
+          set.rule(at + '.update.resourceName', () => {
+            if (!m || !typeName(m[1]))
+              invalid(at + '.update.resourceName is customers/' + id + '/recommendationSubscriptions/{type}.');
+          })
+        )
+          type = m![1]!;
+        const statusHeld = set.rule(at + '.update.status', () => {
+          if (!statuses.includes(uu.status)) invalid(at + '.update.status is ENABLED or PAUSED.');
+        });
+        if (statusHeld)
+          set.rule(at + '.update.status', () => {
+            if (p.action === 'UNSUBSCRIBE_RECOMMENDATION' && uu.status !== 'PAUSED')
+              invalid(at + ': UNSUBSCRIBE_RECOMMENDATION pauses a subscription.');
+          });
+      }
     }
-    if (seen.has(type)) invalid('Each recommendation type appears once.');
-    seen.add(type);
+    if (type === undefined) return;
+    const held = type;
+    set.rule(at, () => {
+      if (seen.has(held)) invalid('Each recommendation type appears once.');
+    });
+    seen.add(held);
   });
+  set.done();
 }
 const subscriptionQuery =
   'SELECT recommendation_subscription.resource_name, recommendation_subscription.type, recommendation_subscription.status FROM recommendation_subscription';

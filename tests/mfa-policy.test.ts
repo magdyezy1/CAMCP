@@ -352,7 +352,7 @@ test('SEC-06 S3: the AMCP owner resets a member who lost their authenticator, en
   }
 });
 
-test('SEC-06 S3: `admin mfa-reset <email>` turns two-step verification off and ends the personâ€™s access', async () => {
+test('SEC-06 S3: `admin mfa-reset <email>` turns two-step verification off and ends the person’s access', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-mfa-reset-')),
     database = path.join(dir, 'amcp.sqlite');
   try {

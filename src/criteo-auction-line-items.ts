@@ -5,6 +5,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {createsOnPost, defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Criteo Retail Media auction (Onsite Sponsored Products) line items on API 2026-07 (unchanged from 2026-01), per the
@@ -150,86 +151,163 @@ function flight(v: unknown): void {
   }
 }
 function validate(kind: Kind, a: JsonObject, complete = false): void {
+  const set = violationSet('INVALID_CRITEO_LINE_ITEM', [], true);
   const own = kind === 'create' ? ['targetRetailerId', 'keywordStrategy'] : ['status'];
-  const unknown = Object.keys(a).filter(k => ![...criteoLineItemFields, ...own].includes(k));
-  if (unknown.length)
-    invalid(
-      (kind === 'update' && unknown.some(k => ['campaignId', 'targetRetailerId', 'keywordStrategy'].includes(k))
-        ? 'The campaign, retailer and keyword strategy are fixed at creation; leave them out of the update. '
-        : '') +
-        'Unqualified line item fields: ' +
-        unknown.join(', ') +
-        '.',
-    );
+  set.rule('data.attributes', () => {
+    const unknown = Object.keys(a).filter(k => ![...criteoLineItemFields, ...own].includes(k));
+    if (unknown.length)
+      invalid(
+        (kind === 'update' && unknown.some(k => ['campaignId', 'targetRetailerId', 'keywordStrategy'].includes(k))
+          ? 'The campaign, retailer and keyword strategy are fixed at creation; leave them out of the update. '
+          : '') +
+          'Unqualified line item fields: ' +
+          unknown.join(', ') +
+          '.',
+      );
+  });
   const missing = [...criteoLineItemFields, ...(kind === 'create' ? ['targetRetailerId'] : ['status'])].filter(
     k => !Object.hasOwn(a, k),
   );
   // r25-restate-verbatim (theme A): an update's missing fields are restated from the line item's live read in the prerequisites, which then run this
   // whole validation on the complete record; only a create has to name every field.
-  if (missing.length && kind === 'update' && !complete) return;
-  if (missing.length)
-    invalid(
-      'Include every writable field, with null where a limit is off. Missing: ' +
-        missing.join(', ') +
-        '. A field left out would take a Criteo default.',
-    );
-  if (
-    typeof a.name !== 'string' ||
-    a.name.length < 2 ||
-    a.name.length > 255 ||
-    a.name !== a.name.trim() ||
-    /[\u0000-\u001f]/.test(a.name)
-  )
-    invalid('name must be 2–255 characters without surrounding spaces or control characters.');
-  if (
-    !timestamp(a.startDate) ||
-    (a.endDate !== null && (!timestamp(a.endDate) || Date.parse(a.endDate) <= Date.parse(a.startDate)))
-  )
-    invalid(
-      'startDate and endDate must be ISO-8601 timestamps with an offset, endDate after startDate (or null to run without an end). A date-only value would default to UTC.',
-    );
+  if (missing.length && kind === 'update' && !complete) return set.done();
+  set.rule('data.attributes', () => {
+    if (missing.length)
+      invalid(
+        'Include every writable field, with null where a limit is off. Missing: ' +
+          missing.join(', ') +
+          '. A field left out would take a Criteo default.',
+      );
+  });
+  // A field that is missing is already refused: the rules that read it run only when it is there.
+  const has = (...keys: string[]) => keys.every(k => Object.hasOwn(a, k));
+  if (has('name'))
+    set.rule('name', () => {
+      if (
+        typeof a.name !== 'string' ||
+        a.name.length < 2 ||
+        a.name.length > 255 ||
+        a.name !== a.name.trim() ||
+        /[\u0000-\u001f]/.test(a.name)
+      )
+        invalid('name must be 2–255 characters without surrounding spaces or control characters.');
+    });
+  if (has('startDate', 'endDate'))
+    set.rule('startDate', () => {
+      if (
+        !timestamp(a.startDate) ||
+        (a.endDate !== null && (!timestamp(a.endDate) || Date.parse(a.endDate) <= Date.parse(a.startDate)))
+      )
+        invalid(
+          'startDate and endDate must be ISO-8601 timestamps with an offset, endDate after startDate (or null to run without an end). A date-only value would default to UTC.',
+        );
+    });
   for (const key of limits)
-    if (a[key] !== null && !positive(a[key]))
-      invalid(key + ' must be a positive amount in the account currency, or null for no limit.');
-  if (typeof a.isAutoDailyPacing !== 'boolean') invalid('isAutoDailyPacing must be true or false.');
-  if (a.isAutoDailyPacing && a.dailyPacing !== null)
-    invalid('With isAutoDailyPacing Criteo calculates the daily pace; set dailyPacing to null.');
-  if (a.isAutoDailyPacing && !((a.endDate !== null && a.budget !== null) || a.monthlyPacing !== null))
-    invalid('Automatic daily pacing needs an endDate and a budget, or a monthlyPacing.');
-  if (!['manual', 'automated'].includes(a.bidStrategy)) invalid('bidStrategy must be manual or automated.');
-  if (!['conversion', 'clicks', 'revenue'].includes(a.optimizationStrategy))
-    invalid('optimizationStrategy must be conversion, clicks or revenue.');
-  if (a.targetBid !== null && !positive(a.targetBid)) invalid('targetBid must be a positive amount or null.');
-  if (a.maxBid !== null && !(positive(a.maxBid) && a.maxBid >= 0.1))
-    invalid('maxBid must be at least 0.1, or null for no bid ceiling.');
-  if (a.bidStrategy === 'manual' && a.targetBid === null) invalid('Manual bidding needs a targetBid.');
-  if (a.bidStrategy === 'automated' && a.maxBid === null) invalid('Automated bidding needs a maxBid.');
-  flight(a.flightSchedule);
+    if (has(key))
+      set.rule(key, () => {
+        if (a[key] !== null && !positive(a[key]))
+          invalid(key + ' must be a positive amount in the account currency, or null for no limit.');
+      });
+  // The pacing rules read the flag: they run only when it held.
+  if (
+    has('isAutoDailyPacing') &&
+    set.rule('isAutoDailyPacing', () => {
+      if (typeof a.isAutoDailyPacing !== 'boolean') invalid('isAutoDailyPacing must be true or false.');
+    })
+  ) {
+    if (has('dailyPacing'))
+      set.rule('dailyPacing', () => {
+        if (a.isAutoDailyPacing && a.dailyPacing !== null)
+          invalid('With isAutoDailyPacing Criteo calculates the daily pace; set dailyPacing to null.');
+      });
+    if (has('endDate', 'budget', 'monthlyPacing'))
+      set.rule('isAutoDailyPacing', () => {
+        if (a.isAutoDailyPacing && !((a.endDate !== null && a.budget !== null) || a.monthlyPacing !== null))
+          invalid('Automatic daily pacing needs an endDate and a budget, or a monthlyPacing.');
+      });
+  }
+  // The bid rules read the strategy: they run only when it held.
+  const strategy =
+    has('bidStrategy') &&
+    set.rule('bidStrategy', () => {
+      if (!['manual', 'automated'].includes(a.bidStrategy)) invalid('bidStrategy must be manual or automated.');
+    });
+  if (has('optimizationStrategy'))
+    set.rule('optimizationStrategy', () => {
+      if (!['conversion', 'clicks', 'revenue'].includes(a.optimizationStrategy))
+        invalid('optimizationStrategy must be conversion, clicks or revenue.');
+    });
+  const targeted =
+    has('targetBid') &&
+    set.rule('targetBid', () => {
+      if (a.targetBid !== null && !positive(a.targetBid)) invalid('targetBid must be a positive amount or null.');
+    });
+  const ceiling =
+    has('maxBid') &&
+    set.rule('maxBid', () => {
+      if (a.maxBid !== null && !(positive(a.maxBid) && a.maxBid >= 0.1))
+        invalid('maxBid must be at least 0.1, or null for no bid ceiling.');
+    });
+  if (strategy && targeted)
+    set.rule('targetBid', () => {
+      if (a.bidStrategy === 'manual' && a.targetBid === null) invalid('Manual bidding needs a targetBid.');
+    });
+  if (strategy && ceiling)
+    set.rule('maxBid', () => {
+      if (a.bidStrategy === 'automated' && a.maxBid === null) invalid('Automated bidding needs a maxBid.');
+    });
+  if (has('flightSchedule')) set.rule('flightSchedule', () => flight(a.flightSchedule));
   if (kind === 'create') {
-    if (!id(a.targetRetailerId))
-      invalid('targetRetailerId must be the numeric ID of the retailer the line item serves on.');
-    if (a.keywordStrategy !== undefined && !keywordStrategies.includes(a.keywordStrategy))
-      invalid('keywordStrategy must be ' + keywordStrategies.join(', ') + ', or left out for genericAndBranded.');
-  } else if (!['active', 'paused'].includes(a.status))
-    invalid('status must be active or paused; Criteo sets draft, scheduled, ended and the budget statuses itself.');
+    if (has('targetRetailerId'))
+      set.rule('targetRetailerId', () => {
+        if (!id(a.targetRetailerId))
+          invalid('targetRetailerId must be the numeric ID of the retailer the line item serves on.');
+      });
+    set.rule('keywordStrategy', () => {
+      if (a.keywordStrategy !== undefined && !keywordStrategies.includes(a.keywordStrategy))
+        invalid('keywordStrategy must be ' + keywordStrategies.join(', ') + ', or left out for genericAndBranded.');
+    });
+  } else if (has('status'))
+    set.rule('status', () => {
+      if (!['active', 'paused'].includes(a.status))
+        invalid('status must be active or paused; Criteo sets draft, scheduled, ended and the budget statuses itself.');
+    });
+  set.done();
 }
 export function assertCriteoLineItem(p: CompiledRequest): void {
   const kind = criteoLineItemKind(p);
   if (!kind) return;
-  if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Use one numeric Criteo account without query or header overrides.');
+  const set = violationSet('INVALID_CRITEO_LINE_ITEM', [], true);
+  set.rule('request', () => {
+    if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Use one numeric Criteo account without query or header overrides.');
+  });
   const b = p.body;
+  // The body shape is a guard: the type and the attributes are read only from a body that held.
   if (
+    !set.rule('body', () => {
+      if (
+        !obj(b) ||
+        Object.keys(b).some(k => k !== 'data') ||
+        !obj(b.data) ||
+        Object.keys(b.data).some(k => !['type', 'attributes'].includes(k)) ||
+        !obj(b.data.attributes)
+      )
+        invalid('Provide the native body {data: {type, attributes}}.');
+    }) ||
     !obj(b) ||
-    Object.keys(b).some(k => k !== 'data') ||
     !obj(b.data) ||
-    Object.keys(b.data).some(k => !['type', 'attributes'].includes(k)) ||
     !obj(b.data.attributes)
   )
-    invalid('Provide the native body {data: {type, attributes}}.');
-  if (b.data.type !== undefined && b.data.type !== 'SponsoredProductsLineItem')
-    invalid('data.type is SponsoredProductsLineItem when given.');
-  validate(kind, b.data.attributes);
+    return set.done();
+  const data = b.data;
+  set.rule('data.type', () => {
+    if (data.type !== undefined && data.type !== 'SponsoredProductsLineItem')
+      invalid('data.type is SponsoredProductsLineItem when given.');
+  });
+  const attrs = data.attributes;
+  set.rule('data.attributes', () => validate(kind, attrs));
+  set.done();
 }
 export function assertCriteoLineItemScopes(c: Connection, write = false): void {
   const required = [

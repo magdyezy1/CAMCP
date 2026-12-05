@@ -5,6 +5,7 @@ import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-port
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
   tiktokAdPixel,
+  tiktokAdPixelField,
   tiktokAdPixelImpact,
   tiktokAdPixelListCheck,
   tiktokAdPixelPrerequisites,
@@ -551,6 +552,19 @@ function pixelPrerequisites(
   // the review and the read-back say what it is. A website ad whose ad group holds a pixel (a CONVERT goal), or a catalog one, stays refused.
   if (tiktokPixelEditable(group)) {
     collect(found, () => tiktokAdPixelListCheck(pixel, values));
+    return;
+  }
+  // An app catalog ad group admits the pixel in an app promotion campaign (online-to-offline, travel) and not under Sales to an app; only the campaign
+  // row tells them apart, and this edit does not read it. AMCP's own gap, not TikTok's: fixable, no TikTok claim (r25-smartplus-catalog-3b, last look F1).
+  if (kind === 'other' && tiktokPixelGroupKind(group, {objective_type: 'APP_PROMOTION'}) === 'instant_form') {
+    collect(found, () =>
+      invalid(
+        tiktokAdPixelField,
+        'Editing the ad-level pixel of an app catalog ad is not yet in AMCP: whether ad ' +
+          ad +
+          ' takes one depends on its campaign, which this edit does not read. Leave tracking_pixel_id as the ad holds it.',
+      ),
+    );
     return;
   }
   if (kind !== 'instant_form') {

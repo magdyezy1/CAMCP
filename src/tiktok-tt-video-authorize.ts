@@ -4,6 +4,7 @@ import type {ReviewedFamily, VerificationRead} from './reviewed-family.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {
   authorizedState,
   isAuthorizedRead,
@@ -53,31 +54,49 @@ function invalid(field: string, message: string): never {
 export function assertTiktokTtVideoAuthorize(p: CompiledRequest): void {
   const body = object(p.body),
     held = p.heldSecrets;
-  const extra = Object.keys(body).find(k => k !== 'advertiser_id' && !(fields as readonly string[]).includes(k));
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified Spark Ads authorization contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== p.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  // r25-violations-waves-3b (#74): every rule is judged and the request is refused once with all; the same-code rule reads both codes,
+  // so it waits for their shape rules.
+  const set = violationSet('INVALID_TIKTOK_TT_VIDEO_AUTHORIZATION', [], true);
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(k => k !== 'advertiser_id' && !(fields as readonly string[]).includes(k));
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified Spark Ads authorization contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== p.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
   if (held) {
     // The plan as stored: the codes are held by their digests, and none is in the body.
-    if (typeof held.auth_code !== 'string') invalid('auth_code', 'The reviewed request holds no authorization code.');
+    set.rule('auth_code', () => {
+      if (typeof held.auth_code !== 'string') invalid('auth_code', 'The reviewed request holds no authorization code.');
+    });
+    set.done();
     return;
   }
+  let shaped = true;
   for (const name of fields) {
-    const value = body[name];
-    if (value === undefined && name === 'original_post_auth_code') continue;
-    if (typeof value !== 'string' || !codeShape.test(value))
-      invalid(
-        name,
-        name === 'auth_code'
-          ? 'auth_code must be the authorization code the creator copied from TikTok: 4 to 1024 visible characters, no spaces.'
-          : 'original_post_auth_code must be the authorization code of the original post: 4 to 1024 visible characters, no spaces.',
-      );
+    const ok = set.rule(name, () => {
+      const value = body[name];
+      if (value === undefined && name === 'original_post_auth_code') return;
+      if (typeof value !== 'string' || !codeShape.test(value))
+        invalid(
+          name,
+          name === 'auth_code'
+            ? 'auth_code must be the authorization code the creator copied from TikTok: 4 to 1024 visible characters, no spaces.'
+            : 'original_post_auth_code must be the authorization code of the original post: 4 to 1024 visible characters, no spaces.',
+        );
+    });
+    shaped = shaped && ok;
   }
-  if (body.original_post_auth_code !== undefined && body.original_post_auth_code === body.auth_code)
-    invalid(
-      'original_post_auth_code',
-      'original_post_auth_code is the code of the other post a duet, stitch or mention uses, not of the post itself.',
-    );
+  if (shaped)
+    set.rule('original_post_auth_code', () => {
+      if (body.original_post_auth_code !== undefined && body.original_post_auth_code === body.auth_code)
+        invalid(
+          'original_post_auth_code',
+          'original_post_auth_code is the code of the other post a duet, stitch or mention uses, not of the post itself.',
+        );
+    });
+  set.done();
 }
 
 /** The one read of the review: the advertiser's authorized posts, looked through for the post whose code has the reviewed digest. */

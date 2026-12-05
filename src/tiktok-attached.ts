@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {MirrorError} from './errors.js';
 import {attachedMissing, choiceRefusal, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
 import {stateReadOf} from './family-kit.js';
@@ -675,7 +676,9 @@ async function catalogHeld(
  * GENERIC one, MINI_SERIES a MINI_SERIES one). A candidate whose read failed is unknown and is never skipped to fill another: with it there are two
  * candidates, so the choice lists both. Several: a choice of only those (TIKTOK_CATALOG_CHOICE_REQUIRED, each with the call that sends both IDs); none: what TikTok
  * lacks. A catalog_id the caller gave is never replaced; a typed Business Center only narrows the candidates. The shape check comes before any read, and only
- * a WEB_CONVERSIONS catalog campaign of a type its destination takes is filled.
+ * a catalog campaign of a type its destination takes is filled (a sales campaign of a website, app or website and app destination, or a lead generic one under an
+ * Instant Form, Website or Direct Message ad group). What was found is said when nothing is filled (F2, 2026-12-05): none attached or none of the kind (how to
+ * create one), several (the choice), or a catalog whose read could not be used (why, and what to do).
  */
 async function fillCatalog(
   plan: CompiledRequest,
@@ -693,18 +696,31 @@ async function fillCatalog(
       catalog_id: '1',
       catalog_authorized_bc_id: b.catalog_authorized_bc_id ?? '1',
       ...(['APP_ANDROID', 'APP_IOS'].includes(b.promotion_type) && b.app_id === undefined ? {app_id: '1'} : {}),
+      // An app promotion catalog ad group needs product_source CATALOG, which is filled in below; its app targeting rules are the review's (r25-smartplus-catalog-3b).
+      ...(b.product_source === undefined ? {product_source: 'CATALOG'} : {}),
     })
   )
     return;
   const typed = given(b.catalog_authorized_bc_id),
     lookup = stage.attached('catalogs', typed !== undefined ? {container: typed} : undefined);
-  // An advertiser with no attached catalog is no one's to fill (and an ad group without a catalog is the common case): nothing is read for it, and the
-  // review's own check says what a catalog campaign's ad group needs.
-  if (!lookup.candidates.length) return;
   const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
-  // A sales catalog campaign of a type its destination takes, or a lead generic one under an Instant Form ad group (r25-smartplus-catalog-rest).
+  // A sales catalog campaign of a type its destination takes, or a lead generic one under an Instant Form, Website or Direct Message ad group (r25-smartplus-catalog-rest).
   if (!campaign || !catalogFillCampaign(campaign, b)) return;
   const kinds = catalogKindsFor(campaign);
+  // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
+  const why = incompleteWhy(lookup, typed);
+  if (!lookup.candidates.length)
+    throw new MirrorError(
+      'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+      catalogLead(b, campaign) +
+        (why ??
+          attachedMissing(
+            lookup.state,
+            'catalog',
+            catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []}),
+          )),
+      {field: 'catalog_id', account_id: advertiser},
+    );
   if (lookup.candidates.length > catalogCandidateLimit)
     throw refusal(
       'This advertiser has more than ' +
@@ -713,7 +729,9 @@ async function fillCatalog(
       {account_id: advertiser},
     );
   const usable: {id: string; bc: string; name?: string}[] = [],
-    unknown: {id: string; bc: string; name?: string}[] = [];
+    unknown: {id: string; bc: string; name?: string}[] = [],
+    other: string[] = [];
+  let listed = 0;
   for (const c of lookup.candidates) {
     const bc = asId(c.container, plainId),
       id = asId(c.id, plainId);
@@ -721,20 +739,17 @@ async function fillCatalog(
     const proof = await catalogHeld(plan, stage, advertiser, bc, id),
       named = {id, bc, ...(c.name ? {name: c.name} : {})};
     if (proof.state === 'absent') continue;
+    listed++;
     // A kind that applies and a record that names no type cannot be judged either.
     if (proof.state === 'unknown' || (kinds && typeof proof.row.catalog_type !== 'string')) unknown.push(named);
     else if (!kinds || kinds.includes(String(proof.row.catalog_type))) usable.push(named);
+    else other.push(String(proof.row.catalog_type).replace(/[^A-Z_]/g, ''));
   }
-  const lacks =
-    'TikTok lists no catalog for this advertiser that a ' +
-    String(campaign.catalog_type).replace(/[^A-Z_]/g, '') +
-    ' campaign can use' +
-    (kinds ? ' (a ' + kinds.join(', ') + ' catalog)' : '') +
-    (typed !== undefined ? ' in Business Center ' + typed : '') +
-    '. Assign a catalog of that type to the advertiser in TikTok Business Center, then Sync the login in Connections; or send catalog_id and catalog_authorized_bc_id yourself.';
+  const lacks = catalogLacks(campaign, kinds, typed, {listed, other, unknown: unknown.map(u => u.id)});
   const candidates = [...usable, ...unknown];
-  if (candidates.length > 1)
-    throw choiceRefusal(
+  // Several are a choice; so is the one catalog found on a list that could not be read to its end: it is named, never filled (F2, review S1-1).
+  if (candidates.length > 1 || (usable.length === 1 && lookup.state !== 'read')) {
+    const choice = choiceRefusal(
       {code: 'TIKTOK_CATALOG_CHOICE_REQUIRED', label: 'TikTok catalog', plural: 'TikTok catalogs', field: 'catalog_id'},
       candidates.map(c => ({id: c.id, ...(c.name ? {name: c.name} : {})})),
       id => {
@@ -750,6 +765,8 @@ async function fillCatalog(
         };
       },
     );
+    throw why ? new MirrorError(choice.code, choice.message + ' ' + why, choice.details, choice.status) : choice;
+  }
   if (usable.length === 1 && lookup.state === 'read') {
     const only = usable[0]!;
     next.catalog_id = only.id;
@@ -757,10 +774,94 @@ async function fillCatalog(
     said.push(foundAutomatically('TikTok catalog', {id: only.id, proof: catalogGetRoute}));
     return;
   }
-  throw refusal(attachedMissing(unknown.length || usable.length ? 'incomplete' : lookup.state, 'catalog', lacks), {
-    account_id: advertiser,
-  });
-} /**
+  throw refusal(
+    catalogLead(b, campaign) +
+      (why ?? attachedMissing(lookup.state, 'catalog', lacks)) +
+      // A catalog whose read failed says why it cannot be used, beside the sentence of a list that was not read to its end (F2).
+      (lookup.state !== 'read' && (unknown.length || listed) ? ' ' + lacks : ''),
+    {
+      account_id: advertiser,
+    },
+  );
+}
+/**
+ * What an ad group of a catalog campaign that names no catalog is told first (live finding F2, 2026-12-05): the campaign and what it needs. The review's own check
+ * says the same words, so a refusal of discovery and one of the review read alike.
+ */
+/**
+ * Why a catalog list that could not be read to its end could not (live finding F2 and review S1-1, 2026-12-05): the codes of the failures the sync stored
+ * (`AttachedLookup.reasons`). A cap (`ASSET_SYNC_LIMIT`: a Business Center that lists more catalogs, or advertisers, than one run reads, mostly other advertisers') is
+ * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. Any other failure may be transient, and a
+ * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
+ */
+const incompleteWhy = (
+  lookup: {state: string; reasons?: readonly string[]},
+  typed: string | undefined,
+): string | undefined => {
+  if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
+  const bc = typed !== undefined ? ' (Business Center ' + typed + ')' : '';
+  return lookup.reasons.includes('ASSET_SYNC_LIMIT')
+    ? 'TikTok’s catalog lists for this login are longer than one read covers' +
+        bc +
+        ': a Business Center lists more catalogs, mostly other advertisers’, than AMCP can match to advertisers in one run, so it cannot say which catalog belongs to this advertiser, and a Sync reads the same cap again. Send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them), or ask an administrator to bind the catalog to this advertiser.'
+    : 'A Business Center of this login could not be read to the end' +
+        bc +
+        ' (' +
+        lookup.reasons.join(', ') +
+        '), so AMCP cannot say which catalog belongs to this advertiser. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself.';
+};
+const catalogLead = (b: JsonObject, campaign: JsonObject): string =>
+  'Smart+ campaign ' +
+  String(b.campaign_id).replace(/[^0-9]/g, '') +
+  ' is a catalog campaign (' +
+  String(campaign.catalog_type).replace(/[^A-Z_]/g, '') +
+  '): its ad groups need catalog_id and catalog_authorized_bc_id, and AMCP found none to fill in. ';
+/**
+ * What TikTok lacks, read just now, for a catalog campaign's ad group (F2): no catalog attached to this advertiser (with how to create one), catalogs of another kind
+ * (named), or a catalog whose read could not be used (a Business Center that also lists other advertisers' catalogs can refuse it). Each ends with the next step.
+ */
+function catalogLacks(
+  campaign: JsonObject,
+  kinds: readonly string[] | undefined,
+  typed: string | undefined,
+  seen: {listed: number; other: string[]; unknown: string[]},
+): string {
+  const type = String(campaign.catalog_type).replace(/[^A-Z_]/g, ''),
+    bc = typed !== undefined ? ' in Business Center ' + typed : '',
+    next =
+      ' Create a catalog of type ' +
+      (kinds ? kinds.join(' or ') : type) +
+      ' in TikTok Business Center (Assets, then Catalogs, in the Business Center that owns this advertiser) and assign it to this advertiser, then Sync the login in Connections; or send catalog_id and catalog_authorized_bc_id yourself.';
+  if (seen.unknown.length)
+    return (
+      'The read of catalog ' +
+      seen.unknown.slice(0, 5).join(', ') +
+      ' did not return a record AMCP can use (TikTok failed or refused it, or the record names another Business Center: a Business Center that also lists other advertisers’ catalogs can do that), so AMCP cannot say which catalog belongs to this advertiser. Try again after a Sync, or send catalog_id and catalog_authorized_bc_id yourself.'
+    );
+  if (seen.listed)
+    return (
+      'TikTok lists ' +
+      seen.listed +
+      ' catalog' +
+      (seen.listed === 1 ? '' : 's') +
+      ' for this advertiser' +
+      bc +
+      ', none that a campaign of type ' +
+      type +
+      ' can use' +
+      (kinds ? ' (a catalog of type ' + kinds.join(' or ') + ')' : '') +
+      (seen.other.length ? '; it lists ' + [...new Set(seen.other)].join(', ') : '') +
+      '.' +
+      next
+    );
+  return (
+    'TikTok lists no catalog of that kind for this advertiser' +
+    bc +
+    ': none is assigned to it (a catalog that sits in a Business Center the advertiser belongs to is not the advertiser’s until it is assigned).' +
+    next
+  );
+}
+/**
  * The product set of a catalog ad that asks for PRODUCT_SET and names none (r25-smartplus-catalog): the product sets of the catalog of its ad group, read just
  * now (the ad group row names the catalog and its Business Center). Exactly one is filled in; several are a choice of only those
  * (TIKTOK_PRODUCT_SET_CHOICE_REQUIRED); none, or a list longer than one read, says so. A product_set_id the caller gave is never replaced.
@@ -853,6 +954,55 @@ async function fillProductSet(
     advertiser_id: advertiser,
     message: foundAutomatically('Product set', {id: only.id, proof: productSetGetRoute}),
     product_set: {id: only.id},
+  };
+}
+/**
+ * The request_id of a Smart+ campaign or ad group create that names none (r25-request-id-fill; owner 2026-12-01: never make users type what AMCP
+ * can make). TikTok's create pages make it required and use it to create the object once, so the contract refuses a create without it. Only these
+ * two routes: a classic create takes the key optionally, and a key there switches off TikTok's own same-name refusal (src/write-review.ts, the
+ * removed `dedupeBody`). The key comes from the review's ID (lead, 2026-12-05): TikTok de-duplicates by it with no stated window, so a key from the
+ * request would make a deliberate later create of the same body (a re-create after a delete) a false refusal. A review is executed once and never
+ * retried, so the key is stable where it matters; a re-prepare of an uncertain create is caught by the create-twice guard (src/write-duplicates.ts),
+ * whose identity drops request_id. A caller's own value, valid or not, is kept.
+ */
+function fillRequestId(
+  plan: CompiledRequest,
+  advertiser: string,
+  reviewId: string | undefined,
+): {value: string; message: string} | undefined {
+  const b = plan.body;
+  if (!obj(b) || b.request_id !== undefined || !reviewId) return undefined;
+  const digest = createHash('sha256')
+      .update('amcp-tiktok-single-write-request-id\n' + reviewId)
+      .digest(),
+    // 1 to 2^63 - 1, never 0: the range the contract accepts.
+    value = String((digest.readBigUInt64BE(0) % 9223372036854775807n) + 1n);
+  complete(plan, advertiser, {body: {...b, request_id: value}});
+  return {
+    value,
+    message:
+      'request_id ' +
+      value +
+      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
+  };
+}
+/** An inspect's judgement of a keyless Smart+ create (the hook of `ResourceBindingHooks.inspectProbe`): the same request with a key present, and what a prepare does. */
+export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledRequest; message: string} | undefined {
+  const b = plan.body,
+    route = routeOf(plan);
+  if (
+    plan.gateway !== gateway ||
+    (plan.origin && plan.origin !== origin) ||
+    plan.method !== 'POST' ||
+    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute) ||
+    !obj(b) ||
+    b.request_id !== undefined
+  )
+    return undefined;
+  return {
+    plan: {...plan, body: {...b, request_id: '1'}},
+    message:
+      'request_id is left out: TikTok requires one on this create, and AMCP fills one when this is prepared and says so in the review. Send your own request_id to use one.',
   };
 }
 async function fillApp(
@@ -953,6 +1103,17 @@ async function fillApp(
     // The catalog of a Sales to an app campaign's ad group (r25-smartplus-catalog): first, because a CLICK app ad group is a catalog one and its shape
     // is judged with the catalog that was found (the shape check of the fill itself comes before any read).
     await fillCatalog(plan, stage, advertiser, b, next, said);
+    // An app promotion catalog campaign (online-to-offline, travel) needs product_source CATALOG on its ad groups ("Required"; create-upgraded-smart-non-dc-app-o2o-catalog-ads,
+    // read 2026-12-05): nobody types what the campaign row proves (r25-smartplus-catalog-3b).
+    if (next.catalog_id !== undefined && next.product_source === undefined) {
+      const row = await campaignRow(plan, stage, advertiser, b.campaign_id);
+      if (row?.objective_type === 'APP_PROMOTION' && row.catalog_enabled === true) {
+        next.product_source = 'CATALOG';
+        said.push(
+          'product_source CATALOG, set automatically: TikTok requires it on the ad groups of an app promotion catalog campaign (read: /v1.3/smart_plus/campaign/get/).',
+        );
+      }
+    }
     // The shape check first (S3-3); a typed app_id of any type is the caller's, judged by the shape rule, never replaced (S2-2).
     // The attribution pair's missing half is also discovered here (a choice's next_call may set one field), so a pair with one half typed is judged with a
     // placeholder for the other; a window pair is not discovered by halves and stays whole-or-nothing.
@@ -1095,8 +1256,18 @@ export async function resolveTiktokAttached(
   if (plan.method === 'GET' && plan.readOnly && route === musicAuthorizationRoute)
     return admitIdentity(plan, stage, advertiser);
   if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
-  if (plan.method === 'POST' && (route === smartAdgroupCreateRoute || route === smartCampaignCreateRoute))
-    return fillApp(plan, stage, advertiser);
+  if (plan.method === 'POST' && (route === smartAdgroupCreateRoute || route === smartCampaignCreateRoute)) {
+    // The key goes in first: the shape check before every discovery read refuses a create without it.
+    const key = fillRequestId(plan, advertiser, stage.reviewId),
+      app = await fillApp(plan, stage, advertiser);
+    if (!key) return app;
+    return {
+      ...app,
+      advertiser_id: advertiser,
+      request_id: {value: key.value},
+      message: [key.message, app?.message].filter(m => typeof m === 'string').join(' '),
+    };
+  }
   if (plan.method === 'POST' && route === smartAdCreateRoute) return fillProductSet(plan, stage, advertiser);
   return undefined;
 }

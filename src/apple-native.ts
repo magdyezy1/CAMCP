@@ -1,6 +1,7 @@
 import type {Action, CompiledRequest, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {appleEntityKind, assertAppleEntityWrite} from './apple-entity-writes.js';
+import {violationSet} from './violation-set.js';
 
 // AMCP extensions derived from Apple's own Platform API SDK, not captured AMCP actions.
 // https://github.com/apple/apple-ads-platform-api-node/blob/main/src/api/apple-ads-api.ts
@@ -134,124 +135,229 @@ const reportOperators = [
   'LESS_THAN_OR_EQUAL_TO',
   'NOT_EQUALS',
 ];
+// r25-violations-waves-3c: the query, report and search rules of an Apple request together. A shape (a pagination, a list, a time range) is a
+// guard for the rules that read it, and each rule that reads another's value runs only when that one held.
 function queryBody(body: JsonObject, report: boolean) {
-  keys(
-    body,
-    report
-      ? ['pagination', 'sorting', 'filters', 'fields', 'groupBy', 'timeRange', 'options']
-      : ['pagination', 'sorting', 'filters'],
-    'query',
+  const set = violationSet('INVALID_APPLE_REQUEST', [], true);
+  set.rule('body', () =>
+    keys(
+      body,
+      report
+        ? ['pagination', 'sorting', 'filters', 'fields', 'groupBy', 'timeRange', 'options']
+        : ['pagination', 'sorting', 'filters'],
+      'query',
+    ),
   );
-  if (body.pagination !== undefined && !object(body.pagination)) invalid('pagination must be an object.');
-  const pagination = body.pagination ?? {};
-  keys(pagination, report ? ['offset', 'pageSize'] : ['offset', 'pageSize', 'fetchTotalCount'], 'pagination');
-  const offset = pagination.offset ?? 0,
-    pageSize = pagination.pageSize ?? 100;
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 5000)
-    invalid('pagination requires offset >= 0 and pageSize between 1 and 5000.');
-  if (pagination.fetchTotalCount !== undefined && typeof pagination.fetchTotalCount !== 'boolean')
-    invalid('fetchTotalCount must be boolean.');
-  body.pagination = {
-    ...pagination,
-    offset,
-    pageSize,
-    ...(!report && pagination.fetchTotalCount === undefined ? {fetchTotalCount: true} : {}),
-  };
+  const shaped = set.rule('pagination', () => {
+    if (body.pagination !== undefined && !object(body.pagination)) invalid('pagination must be an object.');
+  });
+  if (shaped) {
+    const pagination = body.pagination ?? {};
+    const own = set.rule('pagination', () =>
+      keys(pagination, report ? ['offset', 'pageSize'] : ['offset', 'pageSize', 'fetchTotalCount'], 'pagination'),
+    );
+    const offset = pagination.offset ?? 0,
+      pageSize = pagination.pageSize ?? 100;
+    const sized = set.rule('pagination', () => {
+      if (
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        !Number.isSafeInteger(pageSize) ||
+        pageSize < 1 ||
+        pageSize > 5000
+      )
+        invalid('pagination requires offset >= 0 and pageSize between 1 and 5000.');
+    });
+    const counted = set.rule('pagination.fetchTotalCount', () => {
+      if (pagination.fetchTotalCount !== undefined && typeof pagination.fetchTotalCount !== 'boolean')
+        invalid('fetchTotalCount must be boolean.');
+    });
+    // The defaults are written back only into a pagination that held: the request that is sent carries them.
+    if (own && sized && counted)
+      body.pagination = {
+        ...pagination,
+        offset,
+        pageSize,
+        ...(!report && pagination.fetchTotalCount === undefined ? {fetchTotalCount: true} : {}),
+      };
+  }
   for (const name of ['filters', 'sorting'])
     if (body[name] !== undefined && body[name] !== null) {
-      if (!Array.isArray(body[name]) || body[name].length > 100)
-        invalid(name + ' must be an array with at most 100 entries.');
-      for (const item of body[name]) {
-        if (!object(item) || typeof item.field !== 'string' || !item.field.trim() || item.field.length > 256)
-          invalid(name + ' entries require a field name.');
-        keys(
-          item,
-          name === 'sorting' ? ['field', 'order'] : ['field', 'operator', 'value', ...(!report ? ['ignoreCase'] : [])],
-          name,
+      // The list is a guard: its entries are read only when it is a list within the limit.
+      if (
+        !set.rule(name, () => {
+          if (!Array.isArray(body[name]) || body[name].length > 100)
+            invalid(name + ' must be an array with at most 100 entries.');
+        })
+      )
+        continue;
+      (body[name] as unknown[]).forEach((item, i) => {
+        const at = name + '[' + i + ']';
+        if (
+          !set.rule(at, () => {
+            if (!object(item) || typeof item.field !== 'string' || !item.field.trim() || item.field.length > 256)
+              invalid(name + ' entries require a field name.');
+          }) ||
+          !object(item)
+        )
+          return;
+        set.rule(at, () =>
+          keys(
+            item,
+            name === 'sorting'
+              ? ['field', 'order']
+              : ['field', 'operator', 'value', ...(!report ? ['ignoreCase'] : [])],
+            name,
+          ),
         );
-        if (name === 'sorting' && !['ASC', 'DESC'].includes(item.order)) invalid('sorting.order must be ASC or DESC.');
-        if (name === 'filters' && !(report ? reportOperators : queryOperators).includes(item.operator))
-          invalid('Unsupported filter operator.');
-        if (item.ignoreCase !== undefined && typeof item.ignoreCase !== 'boolean')
-          invalid('ignoreCase must be boolean.');
-      }
+        if (name === 'sorting')
+          set.rule(at + '.order', () => {
+            if (!['ASC', 'DESC'].includes(item.order)) invalid('sorting.order must be ASC or DESC.');
+          });
+        if (name === 'filters')
+          set.rule(at + '.operator', () => {
+            if (!(report ? reportOperators : queryOperators).includes(item.operator))
+              invalid('Unsupported filter operator.');
+          });
+        // Only the filters of a query take ignoreCase; elsewhere the key is already refused.
+        if (name === 'filters' && !report)
+          set.rule(at + '.ignoreCase', () => {
+            if (item.ignoreCase !== undefined && typeof item.ignoreCase !== 'boolean')
+              invalid('ignoreCase must be boolean.');
+          });
+      });
     }
+  set.done();
 }
 function reportBody(plan: CompiledRequest, body: JsonObject) {
-  queryBody(body, true);
+  const set = violationSet('INVALID_APPLE_REQUEST', [], true);
+  set.rule('body', () => queryBody(body, true));
   const time = body.timeRange;
-  if (!object(time)) invalid('Reports require an explicit timeRange with start and end dates.');
-  keys(time, ['start', 'end', 'timeZone', 'granularity'], 'timeRange');
+  // The time range is a guard: its dates, zone and granularity are read only from an object.
+  if (
+    !set.rule('timeRange', () => {
+      if (!object(time)) invalid('Reports require an explicit timeRange with start and end dates.');
+    }) ||
+    !object(time)
+  )
+    return set.done();
+  set.rule('timeRange', () => keys(time, ['start', 'end', 'timeZone', 'granularity'], 'timeRange'));
+  let dated = true;
   for (const key of ['start', 'end'])
-    if (
-      typeof time[key] !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(time[key]) ||
-      !Number.isFinite(Date.parse(time[key])) ||
-      new Date(time[key]).toISOString().slice(0, 10) !== time[key]
-    )
-      invalid('timeRange.' + key + ' must be a real YYYY-MM-DD date.');
-  if (time.start > time.end) invalid('timeRange.start cannot follow end.');
-  if (time.timeZone !== undefined && !['UTC', 'ORTZ'].includes(time.timeZone)) invalid('timeZone must be UTC or ORTZ.');
-  if (time.granularity !== undefined && !['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY'].includes(time.granularity))
-    invalid('Unsupported report granularity.');
+    dated =
+      set.rule('timeRange.' + key, () => {
+        if (
+          typeof time[key] !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(time[key]) ||
+          !Number.isFinite(Date.parse(time[key])) ||
+          new Date(time[key]).toISOString().slice(0, 10) !== time[key]
+        )
+          invalid('timeRange.' + key + ' must be a real YYYY-MM-DD date.');
+      }) && dated;
+  // The order reads both dates: it runs only when both held.
+  if (dated)
+    set.rule('timeRange.start', () => {
+      if (time.start > time.end) invalid('timeRange.start cannot follow end.');
+    });
+  const zoned = set.rule('timeRange.timeZone', () => {
+    if (time.timeZone !== undefined && !['UTC', 'ORTZ'].includes(time.timeZone))
+      invalid('timeZone must be UTC or ORTZ.');
+  });
+  const grained = set.rule('timeRange.granularity', () => {
+    if (time.granularity !== undefined && !['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY'].includes(time.granularity))
+      invalid('Unsupported report granularity.');
+  });
   const entity = plan.path.split('/').at(-2),
     hourly = time.granularity === 'HOURLY';
-  if (entity === 'searchterms' && time.timeZone === 'UTC') invalid('Search term reports require ORTZ.');
-  if (hourly && ['searchterms', 'ads'].includes(entity!))
-    invalid('HOURLY granularity is unavailable for ads and search terms.');
-  if (
-    body.fields !== undefined &&
-    (!Array.isArray(body.fields) || body.fields.some((v: unknown) => typeof v !== 'string' || !v))
-  )
-    invalid('fields must be an array of native metric names.');
-  if (body.groupBy !== undefined) {
-    const excluded =
-      hourly || ['keywords', 'searchterms'].includes(entity!)
-        ? ['ageRange', 'gender', 'countryCode', 'adminArea', 'locality']
-        : entity === 'ads'
-          ? ['deviceClass']
-          : [];
+  // The entity rules read the zone and the granularity: each runs only when its input held.
+  if (zoned)
+    set.rule('timeRange.timeZone', () => {
+      if (entity === 'searchterms' && time.timeZone === 'UTC') invalid('Search term reports require ORTZ.');
+    });
+  if (grained)
+    set.rule('timeRange.granularity', () => {
+      if (hourly && ['searchterms', 'ads'].includes(entity!))
+        invalid('HOURLY granularity is unavailable for ads and search terms.');
+    });
+  set.rule('fields', () => {
     if (
-      !Array.isArray(body.groupBy) ||
-      body.groupBy.some(
-        (v: unknown) =>
-          ![
-            'deviceClass',
-            'ageRange',
-            'gender',
-            'countryCode',
-            'adminArea',
-            'locality',
-            'storefront',
-            'countryOrRegion',
-          ].includes(String(v)) || excluded.includes(String(v)),
+      body.fields !== undefined &&
+      (!Array.isArray(body.fields) || body.fields.some((v: unknown) => typeof v !== 'string' || !v))
+    )
+      invalid('fields must be an array of native metric names.');
+  });
+  if (body.groupBy !== undefined && grained)
+    set.rule('groupBy', () => {
+      const excluded =
+        hourly || ['keywords', 'searchterms'].includes(entity!)
+          ? ['ageRange', 'gender', 'countryCode', 'adminArea', 'locality']
+          : entity === 'ads'
+            ? ['deviceClass']
+            : [];
+      if (
+        !Array.isArray(body.groupBy) ||
+        body.groupBy.some(
+          (v: unknown) =>
+            ![
+              'deviceClass',
+              'ageRange',
+              'gender',
+              'countryCode',
+              'adminArea',
+              'locality',
+              'storefront',
+              'countryOrRegion',
+            ].includes(String(v)) || excluded.includes(String(v)),
+        )
       )
-    )
-      invalid('Unsupported groupBy for this report entity or granularity.');
-  }
+        invalid('Unsupported groupBy for this report entity or granularity.');
+    });
   if (body.options !== undefined) {
-    if (!object(body.options)) invalid('options must be an object.');
-    keys(body.options, ['includeRows'], 'options');
+    const options = body.options;
     if (
-      body.options.includeRows !== undefined &&
-      (!Array.isArray(body.options.includeRows) ||
-        body.options.includeRows.some((v: unknown) => !['GRAND_TOTAL', 'EMPTY_METRICS'].includes(String(v))) ||
-        (entity === 'searchterms' && body.options.includeRows.length > 0))
-    )
-      invalid('Unsupported includeRows option for this report.');
+      set.rule('options', () => {
+        if (!object(options)) invalid('options must be an object.');
+      }) &&
+      object(options)
+    ) {
+      set.rule('options', () => keys(options, ['includeRows'], 'options'));
+      set.rule('options.includeRows', () => {
+        if (
+          options.includeRows !== undefined &&
+          (!Array.isArray(options.includeRows) ||
+            options.includeRows.some((v: unknown) => !['GRAND_TOTAL', 'EMPTY_METRICS'].includes(String(v))) ||
+            (entity === 'searchterms' && options.includeRows.length > 0))
+        )
+          invalid('Unsupported includeRows option for this report.');
+      });
+    }
   }
+  set.done();
 }
 /** App search (GET search/apps) takes only its documented URL selectors, bounded. */
 function searchQuery(query: JsonObject) {
-  keys(query, ['query', 'returnOwnedApps', 'limit', 'offset'], 'app search');
-  if (query.query !== undefined && (typeof query.query !== 'string' || !query.query.trim() || query.query.length > 100))
-    invalid('query must be a nonempty app name or ID of at most 100 characters.');
-  if (query.returnOwnedApps !== undefined && !['true', 'false', true, false].includes(query.returnOwnedApps))
-    invalid('returnOwnedApps must be true or false.');
+  const set = violationSet('INVALID_APPLE_REQUEST', [], true);
+  set.rule('query', () => keys(query, ['query', 'returnOwnedApps', 'limit', 'offset'], 'app search'));
+  set.rule('query.query', () => {
+    if (
+      query.query !== undefined &&
+      (typeof query.query !== 'string' || !query.query.trim() || query.query.length > 100)
+    )
+      invalid('query must be a nonempty app name or ID of at most 100 characters.');
+  });
+  set.rule('query.returnOwnedApps', () => {
+    if (query.returnOwnedApps !== undefined && !['true', 'false', true, false].includes(query.returnOwnedApps))
+      invalid('returnOwnedApps must be true or false.');
+  });
   const integer = (value: unknown, minimum: number, maximum: number) =>
     value === undefined || (/^\d{1,7}$/.test(String(value)) && Number(value) >= minimum && Number(value) <= maximum);
-  if (!integer(query.limit, 1, 1000)) invalid('limit must be an integer from 1 to 1000.');
-  if (!integer(query.offset, 0, 1000000)) invalid('offset must be an integer from 0 to 1000000.');
+  set.rule('query.limit', () => {
+    if (!integer(query.limit, 1, 1000)) invalid('limit must be an integer from 1 to 1000.');
+  });
+  set.rule('query.offset', () => {
+    if (!integer(query.offset, 0, 1000000)) invalid('offset must be an integer from 0 to 1000000.');
+  });
+  set.done();
 }
 /** Final validation happens after generic alias merging so hidden scope changes cannot slip through. */
 export function validateApplePlan(plan: CompiledRequest): CompiledRequest {

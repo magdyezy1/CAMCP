@@ -8,6 +8,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {pinnedJson} from './pinned-json.js';
 import {restateView} from './plain-update.js';
+import {violationSet} from './violation-set.js';
 
 const prefix = '/tagmanager/v2/';
 const workspacePattern = 'accounts/[A-Za-z0-9_-]+/containers/[A-Za-z0-9_-]+/workspaces/[A-Za-z0-9_-]+';
@@ -106,59 +107,85 @@ function walkReferences(value: unknown, visit: (id: string, kind: Kind | undefin
     : value;
 }
 function validateChange(c: Change, w: string, bulk: boolean, restated = false): void {
-  if (!['added', 'updated', 'deleted', ...(bulk ? [] : ['none'])].includes(c.status))
-    invalid('Use an explicit added, updated or deleted changeStatus (none is also valid for conflict resolution).');
+  // The resource bindings are the account scope: they run first and are never collected (r25-violations-waves-3c).
+  bindings(c.row, w);
+  // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
+  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY'], true);
+  // The status is a guard for the rules that read it (added, left, deleted).
+  const statused = set.rule('changeStatus', () => {
+    if (!['added', 'updated', 'deleted', ...(bulk ? [] : ['none'])].includes(c.status))
+      invalid('Use an explicit added, updated or deleted changeStatus (none is also valid for conflict resolution).');
+  });
   // r25-update-shapes-rest: a whole-entity replacement may leave out what the entity already holds; the review puts it back from the live read
   // (`restateWorkspaceChanges`) and the complete entity is checked after the fill, so the completeness checks below wait for it.
   const left = !restated && (c.status === 'updated' || c.status === 'none');
-  validateDiscoveryBody(gtmWorkspaceEntities[c.kind].model, schemas(), c.row);
-  bindings(c.row, w);
-  if (c.row.tagManagerUrl !== undefined || c.row.uniqueTriggerId !== undefined)
-    invalid('Provider-generated links and trigger metadata are output-only.');
+  set.rule('entity', () => validateDiscoveryBody(gtmWorkspaceEntities[c.kind].model, schemas(), c.row));
+  set.rule('entity', () => {
+    if (c.row.tagManagerUrl !== undefined || c.row.uniqueTriggerId !== undefined)
+      invalid('Provider-generated links and trigger metadata are output-only.');
+  });
+  if (!statused) return set.done();
   const added = bulk && c.status === 'added',
     builtin = c.kind === 'builtInVariable';
-  if (builtin) {
-    if (!schemas().BuiltInVariable.properties.type.enum.includes(c.id) || c.id === 'builtInVariableTypeUnspecified')
-      invalid('Select a documented built-in variable type.');
-  } else if (added ? !/^new_\d+$/.test(c.id) : !/^\d+$/.test(c.id))
-    invalid('Bulk creates need new_N IDs; existing entities need their native numeric IDs.');
-  if (
-    c.row.path !== undefined &&
-    (added || c.row.path !== w + '/' + gtmWorkspaceEntities[c.kind].collection + '/' + c.id)
-  )
-    invalid('Entity path must identify the existing entity in this workspace; omit paths on creates.');
+  // The path is compared with the entity's ID: it is judged only when the ID held.
+  const identified = set.rule('entity', () => {
+    if (builtin) {
+      if (!schemas().BuiltInVariable.properties.type.enum.includes(c.id) || c.id === 'builtInVariableTypeUnspecified')
+        invalid('Select a documented built-in variable type.');
+    } else if (added ? !/^new_\d+$/.test(c.id) : !/^\d+$/.test(c.id))
+      invalid('Bulk creates need new_N IDs; existing entities need their native numeric IDs.');
+  });
+  if (identified)
+    set.rule('entity.path', () => {
+      if (
+        c.row.path !== undefined &&
+        (added || c.row.path !== w + '/' + gtmWorkspaceEntities[c.kind].collection + '/' + c.id)
+      )
+        invalid('Entity path must identify the existing entity in this workspace; omit paths on creates.');
+    });
   if (c.status !== 'deleted') {
     const named = (k: string) => left && c.row[k] === undefined;
-    if (
-      !['builtInVariable', 'gtagConfig'].includes(c.kind) &&
-      !named('name') &&
-      (typeof c.row.name !== 'string' || !c.row.name.trim())
-    )
-      invalid('Provide a complete named entity configuration.');
-    if (
-      ['tag', 'variable', 'trigger', 'client', 'transformation', 'gtagConfig'].includes(c.kind) &&
-      !named('type') &&
-      (typeof c.row.type !== 'string' || !c.row.type)
-    )
-      invalid('Provide the native entity type.');
-    if (
-      c.kind === 'customTemplate' &&
-      !named('templateData') &&
-      (typeof c.row.templateData !== 'string' || !c.row.templateData)
-    )
-      invalid('Custom templates require explicit templateData.');
+    set.rule('entity.name', () => {
+      if (
+        !['builtInVariable', 'gtagConfig'].includes(c.kind) &&
+        !named('name') &&
+        (typeof c.row.name !== 'string' || !c.row.name.trim())
+      )
+        invalid('Provide a complete named entity configuration.');
+    });
+    set.rule('entity.type', () => {
+      if (
+        ['tag', 'variable', 'trigger', 'client', 'transformation', 'gtagConfig'].includes(c.kind) &&
+        !named('type') &&
+        (typeof c.row.type !== 'string' || !c.row.type)
+      )
+        invalid('Provide the native entity type.');
+    });
+    set.rule('entity.templateData', () => {
+      if (
+        c.kind === 'customTemplate' &&
+        !named('templateData') &&
+        (typeof c.row.templateData !== 'string' || !c.row.templateData)
+      )
+        invalid('Custom templates require explicit templateData.');
+    });
   }
-  if (
-    c.status === 'deleted' &&
-    Object.keys(c.row).some(
-      k =>
-        ![gtmWorkspaceEntities[c.kind].id, 'path', 'accountId', 'containerId', 'workspaceId', 'fingerprint'].includes(
-          k,
-        ),
+  set.rule('entity', () => {
+    if (
+      c.status === 'deleted' &&
+      Object.keys(c.row).some(
+        k =>
+          ![gtmWorkspaceEntities[c.kind].id, 'path', 'accountId', 'containerId', 'workspaceId', 'fingerprint'].includes(
+            k,
+          ),
+      )
     )
-  )
-    invalid('Deletion selects identity and fingerprint only; it cannot also edit fields.');
-  if (added && c.row.fingerprint !== undefined) invalid('A new entity has no existing fingerprint.');
+      invalid('Deletion selects identity and fingerprint only; it cannot also edit fields.');
+  });
+  set.rule('entity.fingerprint', () => {
+    if (added && c.row.fingerprint !== undefined) invalid('A new entity has no existing fingerprint.');
+  });
+  set.done();
 }
 export function assertGtmWorkspace(p: CompiledRequest): void {
   const action = gtmWorkspaceKind(p);
@@ -166,50 +193,94 @@ export function assertGtmWorkspace(p: CompiledRequest): void {
   const w = root(p);
   if (w.split('/')[1] !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'Selected account and workspace path must agree.');
-  if (
-    Object.keys(p.query).some(k => action !== 'RESOLVE_WORKSPACE_CONFLICT' || k !== 'fingerprint') ||
-    (p.query.fingerprint !== undefined && (typeof p.query.fingerprint !== 'string' || !p.query.fingerprint))
-  )
-    invalid('Only conflict resolution accepts its native entity fingerprint.');
+  // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
+  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY'], true);
+  set.rule('query', () => {
+    if (
+      Object.keys(p.query).some(k => action !== 'RESOLVE_WORKSPACE_CONFLICT' || k !== 'fingerprint') ||
+      (p.query.fingerprint !== undefined && (typeof p.query.fingerprint !== 'string' || !p.query.fingerprint))
+    )
+      invalid('Only conflict resolution accepts its native entity fingerprint.');
+  });
   if (action === 'SYNC_WORKSPACE' || action === 'QUICK_PREVIEW') {
-    if (!empty(p.body)) invalid('Workspace sync and preview accept an empty body.');
-    return;
+    set.rule('body', () => {
+      if (!empty(p.body)) invalid('Workspace sync and preview accept an empty body.');
+    });
+    return set.done();
   }
-  if (!obj(p.body)) invalid('Provide the native workspace request body.');
+  const body = p.body;
+  // The body shape and the change list are guards: the entities are read only from a body that held.
   if (
-    action === 'BULK_UPDATE_WORKSPACE' &&
-    (!Array.isArray(p.body.changes) ||
-      !p.body.changes.length ||
-      p.body.changes.length > 100 ||
-      Object.keys(p.body).some(k => k !== 'changes'))
+    !set.rule('body', () => {
+      if (!obj(body)) invalid('Provide the native workspace request body.');
+    }) ||
+    !obj(body)
   )
-    invalid('A bulk update requires 1–100 explicitly reviewed Entity changes.');
-  const edits = changes(p),
-    seen = new Set<string>(),
+    return set.done();
+  const bulk = action === 'BULK_UPDATE_WORKSPACE';
+  if (
+    bulk &&
+    !set.rule('changes', () => {
+      if (
+        !Array.isArray(body.changes) ||
+        !body.changes.length ||
+        body.changes.length > 100 ||
+        Object.keys(body).some(k => k !== 'changes')
+      )
+        invalid('A bulk update requires 1–100 explicitly reviewed Entity changes.');
+    })
+  )
+    return set.done();
+  // Every entity is read before any is validated, as before: an entity that cannot be read has no change to validate.
+  const edits: Change[] = [];
+  let held = true;
+  (bulk ? (body.changes as unknown[]) : [body]).forEach((value, i) => {
+    held =
+      set.rule(bulk ? 'changes[' + i + ']' : 'body', () => {
+        edits.push(parseChange(value));
+      }) && held;
+  });
+  const seen = new Set<string>(),
     temporary = new Map<string, Kind>(),
     names = new Set<string>();
-  for (const edit of edits) {
-    validateChange(edit, w, action === 'BULK_UPDATE_WORKSPACE', p.readRestated === true);
-    const key = edit.kind + '/' + edit.id;
-    if (seen.has(key)) invalid('Only one change per entity is allowed.');
-    seen.add(key);
-    if (edit.status === 'added' && edit.kind !== 'builtInVariable') {
-      if (temporary.has(edit.id)) invalid('Temporary IDs must be unique across the whole batch.');
-      temporary.set(edit.id, edit.kind);
-      const label = edit.kind + '/' + (edit.row.name ?? edit.row.type);
-      if (names.has(label))
-        invalid(
-          'Created entities require distinct names per type (Google tag configs require distinct types) so unordered receipts can be reconciled.',
-        );
-      names.add(label);
-    }
-  }
-  for (const edit of edits)
-    walkReferences(edit.row, (id, kind) => {
-      if (!kind || temporary.get(id) !== kind)
-        invalid('A temporary reference must resolve to a matching entity created in this same batch.');
-      return id;
+  edits.forEach((edit, i) => {
+    const at = bulk ? 'changes[' + i + ']' : 'body';
+    // Every rule of an entity is judged, none skipped by another's refusal.
+    const valid = set.rule(at, () => validateChange(edit, w, bulk, p.readRestated === true));
+    const single = set.rule(at, () => {
+      const key = edit.kind + '/' + edit.id;
+      if (seen.has(key)) invalid('Only one change per entity is allowed.');
+      seen.add(key);
     });
+    held = valid && single && held;
+    if (edit.status === 'added' && edit.kind !== 'builtInVariable') {
+      const unique = set.rule(at, () => {
+        if (temporary.has(edit.id)) invalid('Temporary IDs must be unique across the whole batch.');
+        temporary.set(edit.id, edit.kind);
+      });
+      const named = set.rule(at, () => {
+        const label = edit.kind + '/' + (edit.row.name ?? edit.row.type);
+        if (names.has(label))
+          invalid(
+            'Created entities require distinct names per type (Google tag configs require distinct types) so unordered receipts can be reconciled.',
+          );
+        names.add(label);
+      });
+      held = unique && named && held;
+    }
+  });
+  // A temporary reference resolves against every entity created in the batch: it is judged only when all of them held.
+  if (held)
+    edits.forEach((edit, i) =>
+      set.rule(bulk ? 'changes[' + i + ']' : 'body', () =>
+        walkReferences(edit.row, (id, kind) => {
+          if (!kind || temporary.get(id) !== kind)
+            invalid('A temporary reference must resolve to a matching entity created in this same batch.');
+          return id;
+        }),
+      ),
+    );
+  set.done();
 }
 function read(p: CompiledRequest, path: string): CompiledRequest {
   return readOf(

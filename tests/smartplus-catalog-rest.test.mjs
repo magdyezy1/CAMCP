@@ -87,12 +87,12 @@ test('catalog campaign rules are a violation set: every broken rule, the depende
     () => assertTiktokSmartPlusCampaign(plan, campaign({catalog_enabled: 'yes', catalog_type: 'ECOMMERCE'})),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') && !fieldsOf(e).includes('catalog_type'),
   );
-  // an objective that is no catalog objective: its catalog_type rule does not run
+  // an objective that is no campaign objective: its catalog_type rule does not run (r25-smartplus-catalog-3b: APP_PROMOTION is a catalog objective now)
   assert.throws(
     () =>
       assertTiktokSmartPlusCampaign(
         plan,
-        campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', catalog_type: 'ECOMMERCE'}),
+        campaign({objective_type: 'NOT_AN_OBJECTIVE', app_promotion_type: 'APP_INSTALL', catalog_type: 'ECOMMERCE'}),
       ),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') && !fieldsOf(e).includes('catalog_type'),
   );
@@ -123,7 +123,8 @@ const leadGroup = extra => ({
   schedule_type: 'SCHEDULE_FROM_NOW',
   schedule_start_time: '2026-10-01 00:00:00',
   placement_type: 'PLACEMENT_TYPE_NORMAL',
-  placements: ['PLACEMENT_TIKTOK', 'PLACEMENT_GLOBAL_APP_BUNDLE'],
+  // the guide's own placement (review S3-6, 2026-12-05); another one is sent with a note (tests/smartplus-catalog-3a.test.mjs)
+  placements: ['PLACEMENT_TIKTOK'],
   catalog_id: '7100',
   catalog_authorized_bc_id: '7200',
   ...extra,
@@ -159,12 +160,12 @@ test('lead generic ad group: an Instant Form, Website or Direct Message ad group
     const check = catalogAdgroupCheck(body, leadRow(), [catalogState()], (field, message) => {
       throw new Error(field + ': ' + message);
     });
-    assert.match(check.catalog_ads, /does not yet create catalog ads.*r25-smartplus-catalog-3/);
+    // r25-smartplus-catalog-3a: the ads of these ad groups are built, so the review no longer says they are not
+    assert.equal(check.catalog_ads, undefined);
   }
   assert.equal(
     catalogAdgroupCheck(leadGroup({}), leadRow(), [catalogState()], () => assert.fail('refused')).catalog_ads,
     undefined,
-    'the Instant Form ad group has ads built',
   );
 });
 const leadWebsite = extra =>
@@ -425,19 +426,15 @@ test('a catalog on a phone, instant messaging or multi destination lead ad group
       catalogAdgroupCheck(documented, leadRow(), [catalogState()], () => assert.fail('refused')).catalog_warning,
       undefined,
     );
-  // not found for it, and the refusal does not claim that it is
+  // not found for it, and, since r25-smartplus-catalog-3a (review S3, owner: never refuse what the platform accepts), sent with the same warning instead of refused
   const without = body({
     promotion_type: 'LEAD_GEN_CLICK_TO_CALL',
     catalog_id: undefined,
     catalog_authorized_bc_id: undefined,
   });
-  assert.throws(
-    () =>
-      catalogAdgroupCheck(without, leadRow(), [], (field, message) => {
-        throw new Error(field + ': ' + message);
-      }),
-    e => /does not find the catalog of this lead destination/.test(e.message) && !/fills them in/.test(e.message),
-  );
+  const unnamed = catalogAdgroupCheck(without, leadRow(), [], () => assert.fail('refused'));
+  assert.match(unnamed.catalog_warning, /documents a catalog only for Instant Form, Website and TikTok Direct Message/);
+  assert.match(unnamed.catalog_warning, /does not find one for this destination/);
   const plan = createPlan(without);
   assert.equal(
     await resolveTiktokAttached(
@@ -473,13 +470,11 @@ const prereqNo = (args, field) =>
     e => e.field === field,
     JSON.stringify(args.ac),
   );
-test('lead generic ad: posts or uploads bound to the catalog; the generic catalog creatives are not built', () => {
+test('lead generic ad: posts or uploads bound to the catalog; catalog creatives name their identity in the carousel (r25-smartplus-catalog-3a)', () => {
   assert.doesNotThrow(() => prereq({ac: {product_specific_type: 'ALL', catalog_creative_toggle: false}}));
   assert.doesNotThrow(() => prereq({ac: {product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1', 'p2']}}));
-  prereqNo(
-    {ac: {product_specific_type: 'ALL', catalog_creative_toggle: true}},
-    'ad_configuration.catalog_creative_toggle',
-  );
+  // toggle true with a sales-shaped creative list (no identity in the carousel) is not a lead generic creative: refused as the wrong kind
+  prereqNo({ac: {product_specific_type: 'ALL', catalog_creative_toggle: true}}, 'creative_list');
   prereqNo({ac: {}}, 'ad_configuration.product_specific_type');
   // the campaign must be a lead generic one: a sales campaign's lead group, or a Search one, is not
   prereqNo({ac: {product_specific_type: 'ALL'}, row: leadRow({catalog_type: 'ECOMMERCE'})}, 'adgroup_id');

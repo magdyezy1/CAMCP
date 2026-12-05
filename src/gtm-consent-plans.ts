@@ -8,6 +8,7 @@ import {MirrorError} from './errors.js';
 import {pinnedJson} from './pinned-json.js';
 import {validateDiscoveryBody} from './discovery-body.js';
 import {storedLogin} from './connection-authority.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'gtm_native_action',
   workflow = 'gtm-consent-add-v1';
@@ -45,35 +46,55 @@ function selection(input: JsonObject) {
   if (input.gateway !== gateway || !id(input.account_id) || !id(input.connection_id))
     bad('Choose the exact Tag Manager account and login.');
   const r = input.requirements ?? {};
-  validate(r, ['container_id', 'workspace_id', 'tag_ids', 'required_types', 'custom_types_acknowledged']);
-  if (!id(r.container_id) || !id(r.workspace_id)) bad('Choose the exact container and workspace.');
+  // r25-violations-waves-3c: the requirements' rules together. The account and login above are the selection and stay first and alone; the
+  // requirements' shape and size are a guard, and the rules that read the consent types run only when the types held.
+  const set = violationSet('INVALID_ARGUMENT', ['CONSENT_CUSTOM_TYPES_UNACKNOWLEDGED'], true);
   if (
-    !Array.isArray(r.tag_ids) ||
-    r.tag_ids.length < 1 ||
-    r.tag_ids.length > 10 ||
-    r.tag_ids.some((v: unknown) => !id(v)) ||
-    new Set(r.tag_ids).size !== r.tag_ids.length
+    !set.rule('requirements', () =>
+      validate(r, ['container_id', 'workspace_id', 'tag_ids', 'required_types', 'custom_types_acknowledged']),
+    )
   )
-    bad('Choose 1–10 distinct exact tag IDs.');
-  if (
-    !Array.isArray(r.required_types) ||
-    r.required_types.length < 1 ||
-    r.required_types.length > 20 ||
-    r.required_types.some((v: unknown) => typeof v !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(v)) ||
-    new Set(r.required_types).size !== r.required_types.length
-  )
-    bad('Choose 1–20 distinct literal additional-consent types. Variables and duplicate types are refused.');
+    return set.done() as never;
+  set.rule('container_id', () => {
+    if (!id(r.container_id) || !id(r.workspace_id)) bad('Choose the exact container and workspace.');
+  });
+  set.rule('tag_ids', () => {
+    if (
+      !Array.isArray(r.tag_ids) ||
+      r.tag_ids.length < 1 ||
+      r.tag_ids.length > 10 ||
+      r.tag_ids.some((v: unknown) => !id(v)) ||
+      new Set(r.tag_ids).size !== r.tag_ids.length
+    )
+      bad('Choose 1–10 distinct exact tag IDs.');
+  });
+  const typed = set.rule('required_types', () => {
+    if (
+      !Array.isArray(r.required_types) ||
+      r.required_types.length < 1 ||
+      r.required_types.length > 20 ||
+      r.required_types.some((v: unknown) => typeof v !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(v)) ||
+      new Set(r.required_types).size !== r.required_types.length
+    )
+      bad('Choose 1–20 distinct literal additional-consent types. Variables and duplicate types are refused.');
+  });
+  const acknowledged = set.rule('custom_types_acknowledged', () => {
+    if (r.custom_types_acknowledged !== undefined && typeof r.custom_types_acknowledged !== 'boolean')
+      bad('custom_types_acknowledged is an explicit boolean.');
+  });
   // MSR-01: a type Google does not document (a typo such as analytic_storage) is never granted at runtime, so the
   // tag would stop firing once published. Each preview must acknowledge every non-standard type it adds.
-  const custom = gtmNonStandardConsentTypes(r.required_types);
-  if (r.custom_types_acknowledged !== undefined && typeof r.custom_types_acknowledged !== 'boolean')
-    bad('custom_types_acknowledged is an explicit boolean.');
-  if (custom.length && r.custom_types_acknowledged !== true)
-    bad(
-      'Some consent types are not documented Google consent types. Check their spelling, or acknowledge that your consent platform grants them.',
-      'CONSENT_CUSTOM_TYPES_UNACKNOWLEDGED',
-      {custom_types: custom},
-    );
+  const custom = typed ? gtmNonStandardConsentTypes(r.required_types) : [];
+  if (typed && acknowledged)
+    set.rule('custom_types_acknowledged', () => {
+      if (custom.length && r.custom_types_acknowledged !== true)
+        bad(
+          'Some consent types are not documented Google consent types. Check their spelling, or acknowledge that your consent platform grants them.',
+          'CONSENT_CUSTOM_TYPES_UNACKNOWLEDGED',
+          {custom_types: custom},
+        );
+    });
+  set.done();
   return {
     gateway,
     account_id: input.account_id,
@@ -273,26 +294,38 @@ function draft(binding: JsonObject, previewId: string) {
   };
 }
 function previewCurrent(store: Store, actor: Actor, p: JsonObject, input: JsonObject) {
-  if (
-    ['gateway', 'account_id', 'connection_id'].some(
-      key => input[key] !== undefined && input[key] !== p.binding.scope[key],
-    ) ||
-    input.requirements !== undefined
-  )
-    bad(
-      'Save the original preview ID and hash. Changed scope or requirements need a new preview.',
-      'CONSENT_PREVIEW_CHANGED',
-    );
-  if (
-    p.user_id !== actor.userId ||
-    p.actor_role !== actor.role ||
-    p.session_id !== (store.sessionIdentity(actor) ?? null) ||
-    p.preview_hash !== input.preview_hash ||
-    p.preview_hash !== fingerprint(p.binding)
-  )
-    bad("Choose this session's exact consent preview.", 'CONSENT_PREVIEW_CHANGED');
-  if (authorization(store, actor, p.binding.scope) !== p.binding.authorization_signature)
-    bad('The selected login or read access changed. Read a new consent preview.', 'CONSENT_PREVIEW_CHANGED');
+  // r25-violations-waves-3c: the three rules of a saved preview together, each with its own sentence.
+  const set = violationSet('CONSENT_PREVIEW_CHANGED', [], true);
+  const unchanged = set.rule('requirements', () => {
+    if (
+      ['gateway', 'account_id', 'connection_id'].some(
+        key => input[key] !== undefined && input[key] !== p.binding.scope[key],
+      ) ||
+      input.requirements !== undefined
+    )
+      bad(
+        'Save the original preview ID and hash. Changed scope or requirements need a new preview.',
+        'CONSENT_PREVIEW_CHANGED',
+      );
+  });
+  const own = set.rule('preview_hash', () => {
+    if (
+      p.user_id !== actor.userId ||
+      p.actor_role !== actor.role ||
+      p.session_id !== (store.sessionIdentity(actor) ?? null) ||
+      p.preview_hash !== input.preview_hash ||
+      p.preview_hash !== fingerprint(p.binding)
+    )
+      bad("Choose this session's exact consent preview.", 'CONSENT_PREVIEW_CHANGED');
+  });
+  // The live access check reads the caller's login against the preview's scope: it runs only when the preview is the caller's own and
+  // unchanged, so no store read stands ahead of the two rules above.
+  if (unchanged && own)
+    set.rule('account_id', () => {
+      if (authorization(store, actor, p.binding.scope) !== p.binding.authorization_signature)
+        bad('The selected login or read access changed. Read a new consent preview.', 'CONSENT_PREVIEW_CHANGED');
+    });
+  set.done();
 }
 
 export async function previewConsentPlan(store: Store, call: ToolCall, actor: Actor, input: JsonObject) {

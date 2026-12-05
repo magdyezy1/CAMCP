@@ -11,6 +11,7 @@ import {
 } from './criteo-auction-line-items.js';
 import {criteoDocs, criteoRoute} from './criteo-version.js';
 import {defineFamily, fail} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Keywords and bid multipliers of Criteo auction line items on Retail Media API 2026-07 (unchanged from 2026-01), per
@@ -75,21 +76,36 @@ const rows = (p: CompiledRequest): JsonObject[] => {
 };
 const multipliersOf = (p: CompiledRequest): JsonObject => (p.body as JsonObject).data.attributes;
 
-function envelope(p: CompiledRequest, type: string, refuse: (message: string) => never): JsonObject {
-  if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    refuse('Use one numeric Criteo account without query or header overrides.');
+function envelope(p: CompiledRequest, type: string, code: string): JsonObject {
+  const refuse = (message: string): never => fail(code, message);
+  const set = violationSet(code, [], true);
+  set.rule('request', () => {
+    if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      refuse('Use one numeric Criteo account without query or header overrides.');
+  });
   const b = p.body;
-  if (
-    !obj(b) ||
-    Object.keys(b).some(k => k !== 'data') ||
-    !obj(b.data) ||
-    Object.keys(b.data).some(k => !['id', 'type', 'attributes'].includes(k)) ||
-    !obj(b.data.attributes)
-  )
-    refuse('Provide the native body {data: {type, attributes}}.');
-  if (b.data.id !== undefined && b.data.id !== lineOf(p)) refuse('data.id must be the line item of the path.');
-  if (b.data.type !== undefined && b.data.type !== type) refuse('data.type is ' + type + ' when given.');
-  return b.data.attributes;
+  // The body shape is a guard: the id, the type and the attributes are read only from a body that held.
+  const shaped = set.rule('body', () => {
+    if (
+      !obj(b) ||
+      Object.keys(b).some(k => k !== 'data') ||
+      !obj(b.data) ||
+      Object.keys(b.data).some(k => !['id', 'type', 'attributes'].includes(k)) ||
+      !obj(b.data.attributes)
+    )
+      refuse('Provide the native body {data: {type, attributes}}.');
+  });
+  if (shaped && obj(b) && obj(b.data)) {
+    const data = b.data;
+    set.rule('data.id', () => {
+      if (data.id !== undefined && data.id !== lineOf(p)) refuse('data.id must be the line item of the path.');
+    });
+    set.rule('data.type', () => {
+      if (data.type !== undefined && data.type !== type) refuse('data.type is ' + type + ' when given.');
+    });
+  }
+  set.done();
+  return (b as JsonObject).data.attributes;
 }
 export function assertCriteoKeywords(p: CompiledRequest): void {
   const kind = criteoKeywordKind(p);
@@ -97,7 +113,7 @@ export function assertCriteoKeywords(p: CompiledRequest): void {
   const a = envelope(
     p,
     kind === 'keywords' ? 'RetailMediaKeywordAddRemove' : 'RetailMediaKeywordsSetBid',
-    invalidKeywords,
+    'INVALID_CRITEO_KEYWORDS',
   );
   if (
     Object.keys(a).some(k => k !== 'keywords') ||
@@ -132,7 +148,7 @@ export function assertCriteoKeywords(p: CompiledRequest): void {
 }
 export function assertCriteoBidMultipliers(p: CompiledRequest): void {
   if (!criteoBidMultiplierKind(p)) return;
-  const a = envelope(p, 'LineItemBidMultipliersV2', invalidMultipliers);
+  const a = envelope(p, 'LineItemBidMultipliersV2', 'INVALID_CRITEO_BID_MULTIPLIERS');
   if (a.id !== undefined && a.id !== lineOf(p)) invalidMultipliers('attributes.id must be the line item of the path.');
   const unknown = Object.keys(a).filter(k => k !== 'id' && !criteoBidMultiplierPages.includes(k));
   if (unknown.length) invalidMultipliers('Unknown page types: ' + unknown.join(', ') + '.');

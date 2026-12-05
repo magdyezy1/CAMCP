@@ -64,6 +64,7 @@ import {tiktokSmartPlusCampaignProjection} from './tiktok-smart-plus-campaigns.j
 import {tiktokSmartPlusAdgroupProjection} from './tiktok-smart-plus-adgroups.js';
 import {stable} from './security.js';
 import {errorInteger, errorObject} from './provider-error-core.js';
+import {tiktokBilling} from './provider-billing.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import {tiktokPreviewPlan, tiktokPreviewRoute, tiktokPreviewVariantPath} from './tiktok-preview-reads.js';
 import {tiktokCommentScope} from './tiktok-ad-comments.js';
@@ -130,7 +131,12 @@ import {
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokNameLookup} from './tiktok-name-lookup.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
-import {resolveTiktokAttached, tiktokAttachedAdmits, tiktokQualifiedRefusal} from './tiktok-attached.js';
+import {
+  resolveTiktokAttached,
+  tiktokAttachedAdmits,
+  tiktokInspectProbe,
+  tiktokQualifiedRefusal,
+} from './tiktok-attached.js';
 import {catalogCreateRoute, locationCurrencyRoute, withCatalogCountry} from './tiktok-catalog-regions.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
@@ -395,6 +401,13 @@ function tiktokStateTarget(read: CompiledRequest, _result: TransportResult, data
     sameIds([info.identity_id], [read.query.identity_id]);
     return;
   }
+  // The advertiser's whole app list (a Smart+ app ad group and an iOS 14 campaign read it) answers `data.apps`, not a list
+  // (live 2026-12-01: {code: 0, data: {apps: []}}); r25-hotfix-app-list: it was refused through the service.
+  if (read.path === '/v1.3/app/list/') {
+    if (data.code !== 0 || !Array.isArray(data.data?.apps))
+      fail('STATE_READ_FAILED', 'TikTok app list must confirm success and contain apps.');
+    return;
+  }
   if (
     validateTiktokConversionState(read, data, sameIds) ||
     validateTiktokSavedAudienceState(read, data, sameIds) ||
@@ -629,6 +642,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
   // in the Business Center and the currency of a catalog request, then in the attachments (r25-auto-tiktok): the two touch no request alike.
   resourceBindings: Object.freeze({
     ...tiktokCatalogBindingHooks,
+    inspectProbe: tiktokInspectProbe,
     async resolve(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
       const center = await resolveTiktokCatalogRequest(plan, stage),
         attached = await resolveTiktokAttached(plan, stage);
@@ -782,6 +796,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     errors: Object.freeze({
       code: (body: unknown) => errorInteger(errorObject(body).code),
       classify: classifyTikTokError,
+      billing: tiktokBilling,
       // G9: a refusal's code is all TikTok gives structurally (its parameter errors name a field only in free text, which
       // is never parsed here); its message is third-party text, kept in details.provider_message.
       tokens: (body: unknown) => {
@@ -922,7 +937,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // TikTok create. TikTok's create pages say a different request_id is how a second object of the same name is created, and that a
     // key de-duplicates only within 10 seconds, so a key that is new for every review would switch off TikTok's own same-name
     // refusal across reviews and add nothing within a review, which is sent once. A key the caller supplies is frozen and sent as it
-    // is. Whether AMCP sends one waits for the live check LV-10 (see WriteReviewHooks.dedupeBody).
+    // is. Whether AMCP sends one waits for the live check LV-10 (see WriteReviewHooks.dedupeBody). The one exception is a Smart+ campaign
+    // or ad group create, where TikTok makes the key required: its resolve fills one, derived from the review's ID (src/tiktok-attached.ts).
     prerequisites(plan: CompiledRequest, values: unknown[]) {
       // An ad update in TikTok's own shape changes the ads of the ad group it names (R2.5 M4, L1-03).
       tiktokAdUpdatePrerequisites(plan, values);

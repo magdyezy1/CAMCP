@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {accountConflict} from './account-id.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Registering uploaded custom bidding scripts and rules on Display & Video 360 API v4, per the pinned Discovery document
@@ -57,8 +58,7 @@ const advertiserOf = (p: CompiledRequest) => String(p.query.advertiserId);
 export function assertDV360BiddingFile(p: CompiledRequest): void {
   const kind = dv360BiddingFileKind(p);
   if (!kind) return;
-  if (!id(algorithmOf(p))) invalid('The path names a custom bidding algorithm ID.');
-  if (Object.keys(p.headers ?? {}).length) invalid('Custom bidding file registrations take no header overrides.');
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
   if (Object.keys(p.query).some(k => k !== 'advertiserId') || !id(p.query.advertiserId))
     fail(
       'ACCOUNT_SCOPE_MISMATCH',
@@ -73,31 +73,50 @@ export function assertDV360BiddingFile(p: CompiledRequest): void {
       accountConflict(p.query.advertiserId),
       403,
     );
+  const set = violationSet('INVALID_DV360_CUSTOM_BIDDING_FILE', [], true);
+  const pathed = set.rule('path', () => {
+    if (!id(algorithmOf(p))) invalid('The path names a custom bidding algorithm ID.');
+  });
+  set.rule('headers', () => {
+    if (Object.keys(p.headers ?? {}).length) invalid('Custom bidding file registrations take no header overrides.');
+  });
   const b = p.body,
     f = field(kind),
     ref = obj(b) ? b[f] : undefined;
-  if (!obj(b) || Object.keys(b).some(k => k !== f) || !obj(ref) || Object.keys(ref).some(k => k !== 'resourceName'))
-    invalid(
-      'Send {' +
-        f +
-        ': {resourceName}} with the reference returned by ' +
-        (kind === 'script' ? 'uploadScript' : 'uploadRules') +
-        '; other fields are output only.',
-    );
+  // The body shape is a guard: the reference is read only from a body that held.
   if (
-    typeof ref.resourceName !== 'string' ||
-    !new RegExp('^customBiddingAlgorithms/' + algorithmOf(p) + '/' + refKind(kind) + '/[A-Za-z0-9_.-]{1,256}$').test(
-      ref.resourceName,
-    )
+    !set.rule(f, () => {
+      if (!obj(b) || Object.keys(b).some(k => k !== f) || !obj(ref) || Object.keys(ref).some(k => k !== 'resourceName'))
+        invalid(
+          'Send {' +
+            f +
+            ': {resourceName}} with the reference returned by ' +
+            (kind === 'script' ? 'uploadScript' : 'uploadRules') +
+            '; other fields are output only.',
+        );
+    }) ||
+    !obj(ref)
   )
-    invalid(
-      f +
-        '.resourceName is customBiddingAlgorithms/' +
-        algorithmOf(p) +
-        '/' +
-        refKind(kind) +
-        '/{ref_id}, the uploaded file of this algorithm.',
-    );
+    return set.done();
+  // The reference is compared with the algorithm of the path: it is judged only when the path held.
+  if (!pathed) return set.done();
+  set.rule(f + '.resourceName', () => {
+    if (
+      typeof ref.resourceName !== 'string' ||
+      !new RegExp('^customBiddingAlgorithms/' + algorithmOf(p) + '/' + refKind(kind) + '/[A-Za-z0-9_.-]{1,256}$').test(
+        ref.resourceName,
+      )
+    )
+      invalid(
+        f +
+          '.resourceName is customBiddingAlgorithms/' +
+          algorithmOf(p) +
+          '/' +
+          refKind(kind) +
+          '/{ref_id}, the uploaded file of this algorithm.',
+      );
+  });
+  set.done();
 }
 export function assertDV360BiddingFileScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))

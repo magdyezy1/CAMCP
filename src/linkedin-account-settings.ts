@@ -2,6 +2,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn ad account name and notification settings, per "Create and Manage Ad Accounts" (li-lms-2026-09, checked
@@ -45,44 +46,67 @@ export function assertLinkedInAccountSettings(p: CompiledRequest): void {
   if (!linkedinAccountSettingsKind(p)) return;
   if (!/^[1-9][0-9]{0,19}$/.test(p.accountId ?? '') || p.path.split('/')[3] !== p.accountId)
     invalid('The path names the selected sponsored account.');
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (p.headers['X-RestLi-Method']?.toUpperCase() !== 'PARTIAL_UPDATE')
-    invalid('An account update is a PARTIAL_UPDATE (restli_method).');
-  if (Object.keys(p.query).length) invalid('Account updates take no query parameters.');
+  // r25-violations-waves-3b: the account path above stays first and alone; the rest answer at once.
+  const rules = violationSet('INVALID_LINKEDIN_ACCOUNT_SETTING', [], true);
+  rules.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  rules.rule('headers', () => {
+    if (p.headers['X-RestLi-Method']?.toUpperCase() !== 'PARTIAL_UPDATE')
+      invalid('An account update is a PARTIAL_UPDATE (restli_method).');
+  });
+  rules.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Account updates take no query parameters.');
+  });
   const b = p.body;
+  // The patch shape guards every rule below, which read the patch.
   if (
-    !object(b) ||
-    Object.keys(b).join() !== 'patch' ||
-    !object(b.patch) ||
-    Object.keys(b.patch).join() !== '$set' ||
-    !object(b.patch.$set)
+    !rules.rule('body', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).join() !== 'patch' ||
+        !object(b.patch) ||
+        Object.keys(b.patch).join() !== '$set' ||
+        !object(b.patch.$set)
+      )
+        invalid('Send {patch: {$set: {...}}} with name and/or notification switches.');
+    })
   )
-    invalid('Send {patch: {$set: {...}}} with name and/or notification switches.');
+    return rules.done();
   const set = setOf(p),
     extra = Object.keys(set).filter(k => !editable.includes(k));
-  if (!Object.keys(set).length || extra.length)
-    invalid(
-      'An account update sets name and the notifiedOn switches' +
-        (extra.length ? ', not ' + extra.join(', ') : '') +
-        '. Status (deletion, cancellation), reference and the immutable currency, type and test fields stay out.',
-    );
-  if (
-    set.name !== undefined &&
-    (typeof set.name !== 'string' ||
-      !set.name.trim() ||
-      set.name !== set.name.trim() ||
-      [...set.name].length > nameMax ||
-      /[\u0000-\u001f\u007f]/.test(set.name))
-  )
-    invalid('name has 1–' + nameMax + ' characters without leading or trailing spaces.');
-  for (const k of switches) if (set[k] !== undefined && typeof set[k] !== 'boolean') invalid(k + ' is true or false.');
+  rules.rule('patch', () => {
+    if (!Object.keys(set).length || extra.length)
+      invalid(
+        'An account update sets name and the notifiedOn switches' +
+          (extra.length ? ', not ' + extra.join(', ') : '') +
+          '. Status (deletion, cancellation), reference and the immutable currency, type and test fields stay out.',
+      );
+  });
+  if (set.name !== undefined)
+    rules.rule('name', () => {
+      if (
+        typeof set.name !== 'string' ||
+        !set.name.trim() ||
+        set.name !== set.name.trim() ||
+        [...set.name].length > nameMax ||
+        /[\u0000-\u001f\u007f]/.test(set.name)
+      )
+        invalid('name has 1–' + nameMax + ' characters without leading or trailing spaces.');
+    });
+  for (const k of switches)
+    if (set[k] !== undefined)
+      rules.rule(k, () => {
+        if (typeof set[k] !== 'boolean') invalid(k + ' is true or false.');
+      });
+  rules.done();
 }
 export function assertLinkedInAccountSettingsScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

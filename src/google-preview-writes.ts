@@ -5,6 +5,7 @@ import {changedComparableFields} from './review-state-core.js';
 import {googleAdsReviewVolatile} from './google-review-volatile.js';
 import {redact, stable, sha256} from './security.js';
 import {checkHashes} from './verification-core.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers, googleAdsVersion} from './google-version.js';
@@ -63,39 +64,85 @@ export function googlePreviewKind(p: CompiledRequest): boolean {
 }
 /** The previews a request names. Google Ads v25 takes {operation: {shareablePreviews: [{assetGroup | adGroupAd,
  * previewType}]}} (actions/generate_shareable_previews.proto; tests/fixtures/google-preview-v25.json). */
-function targets(p: CompiledRequest): Target[] {
+function targets(p: CompiledRequest, set?: ReturnType<typeof violationSet>): Target[] {
+  // r25-violations-waves-3a: with a violation set (the request's review) every preview is judged and the ones that held are returned;
+  // without one (the reads and the state) the first refusal stands, as before.
+  const rule = (field: string, check: () => void): boolean => (set ? set.rule(field, check) : (check(), true));
   const body = googleJson(p.body);
-  if (!object(body) || !object(body.operation)) fail('Supply the native operation with its shareablePreviews list.');
-  only(body, ['operation']);
-  only(body.operation, ['shareablePreviews']);
+  if (
+    !rule(
+      'operation',
+      () =>
+        (!object(body) || !object(body.operation)) &&
+        fail('Supply the native operation with its shareablePreviews list.'),
+    )
+  )
+    return [];
+  rule('operation', () => only(body, ['operation']));
+  rule('operation', () => only(body.operation, ['shareablePreviews']));
   const list = body.operation.shareablePreviews;
-  if (!Array.isArray(list) || !list.length || list.length > 25) fail('Review 1–25 distinct previews per request.');
-  const out: Target[] = list.map((r: unknown) => {
-    if (!object(r)) fail('Each preview must be an object.');
-    only(r, ['assetGroup', 'adGroupAd', 'previewType']);
-    if (r.assetGroup !== undefined) {
-      if (r.adGroupAd !== undefined || r.previewType !== 'UI_PREVIEW')
-        fail('An asset group preview names previewType UI_PREVIEW and no adGroupAd.');
-      return {kind: 'asset_group', name: resource(p, r.assetGroup, 'assetGroups'), previewType: 'UI_PREVIEW'};
+  if (
+    !rule(
+      'operation.shareablePreviews',
+      () =>
+        (!Array.isArray(list) || !list.length || list.length > 25) &&
+        fail('Review 1–25 distinct previews per request.'),
+    )
+  )
+    return [];
+  const out: Target[] = [];
+  (list as unknown[]).forEach((r: unknown, i: number) => {
+    const at = 'operation.shareablePreviews[' + i + ']';
+    if (!rule(at, () => !object(r) && fail('Each preview must be an object.'))) return;
+    const preview = r as JsonObject;
+    rule(at, () => only(preview, ['assetGroup', 'adGroupAd', 'previewType']));
+    let target: Target | undefined;
+    if (preview.assetGroup !== undefined) {
+      const typed = rule(at + '.previewType', () => {
+        if (preview.adGroupAd !== undefined || preview.previewType !== 'UI_PREVIEW')
+          fail('An asset group preview names previewType UI_PREVIEW and no adGroupAd.');
+      });
+      const name = got(rule, at + '.assetGroup', () => resource(p, preview.assetGroup, 'assetGroups'));
+      if (typed && name !== undefined) target = {kind: 'asset_group', name, previewType: 'UI_PREVIEW'};
+    } else {
+      const typed = rule(at + '.previewType', () => {
+        if (preview.previewType !== 'YOUTUBE_LIVE_PREVIEW')
+          fail('An adGroupAd preview names previewType YOUTUBE_LIVE_PREVIEW.');
+      });
+      const name = got(rule, at + '.adGroupAd', () =>
+        resource(p, preview.adGroupAd, 'adGroupAds', '[1-9][0-9]*~[1-9][0-9]*'),
+      );
+      if (typed && name !== undefined) target = {kind: 'ad_group_ad', name, previewType: 'YOUTUBE_LIVE_PREVIEW'};
     }
-    if (r.previewType !== 'YOUTUBE_LIVE_PREVIEW') fail('An adGroupAd preview names previewType YOUTUBE_LIVE_PREVIEW.');
-    return {
-      kind: 'ad_group_ad',
-      name: resource(p, r.adGroupAd, 'adGroupAds', '[1-9][0-9]*~[1-9][0-9]*'),
-      previewType: 'YOUTUBE_LIVE_PREVIEW',
-    };
+    if (target) out.push(target);
   });
-  if (new Set(out.map(r => r.name)).size !== out.length) fail('Each preview target may occur only once.');
+  // The repeat rule reads the previews that held.
+  rule('operation.shareablePreviews', () => {
+    if (new Set(out.map(r => r.name)).size !== out.length) fail('Each preview target may occur only once.');
+  });
+  return out;
+}
+/** One rule that returns a value: the value when the rule held, undefined when it was recorded as broken. */
+function got<T>(rule: (field: string, check: () => void) => boolean, field: string, fn: () => T): T | undefined {
+  let out: T | undefined;
+  rule(field, () => {
+    out = fn();
+  });
   return out;
 }
 export function assertGooglePreview(p: CompiledRequest): void {
-  if (
-    p.path !== googleAdsCustomers + cid(p) + ':generateShareablePreviews' ||
-    Object.keys(p.query).length ||
-    Object.keys(p.headers).length
-  )
-    fail('Use the fixed customer RPC without query or header overrides.');
-  targets(p);
+  // r25-violations-waves-3a: the route, the previews and the repeats are judged at once.
+  const set = violationSet('INVALID_PREVIEW_REQUEST', [], true);
+  set.rule('path', () => {
+    if (
+      p.path !== googleAdsCustomers + cid(p) + ':generateShareablePreviews' ||
+      Object.keys(p.query).length ||
+      Object.keys(p.headers).length
+    )
+      fail('Use the fixed customer RPC without query or header overrides.');
+  });
+  targets(p, set);
+  set.done();
 }
 const campaignFields = ['resource_name', 'id', 'name', 'status', 'advertising_channel_type'];
 const groupFields = [

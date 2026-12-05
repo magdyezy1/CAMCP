@@ -4,6 +4,7 @@ import {defineFamily, familyErrors, type ReasonFirstRefusal, stateReadOf} from '
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
+import {violationSet} from './violation-set.js';
 
 type Kind = 'create' | 'rename' | 'delete' | 'attach';
 const kinds: Record<string, Kind> = {
@@ -44,22 +45,31 @@ export function assertMetaLabel(p: CompiledRequest) {
   if (!kind) return;
   if (!id(account(p.accountId)) || Object.keys(p.headers).length || Object.keys(p.query).length)
     fail('Select one Meta account without header or query overrides.');
+  // r25-violations-waves-3b: the account selection above stays first and alone; the body rules are judged at once.
+  const set = violationSet('META_LABEL_INVALID', [], true);
   const b = p.body ?? {};
-  if (!object(b)) fail('Supply a native label object.');
-  only(b, kind === 'delete' ? [] : kind === 'attach' ? ['adlabels'] : ['name']);
-  if (kind === 'create' || kind === 'rename') {
-    if (typeof b.name !== 'string' || !b.name.trim() || [...b.name].length > 1000 || /[\u0000-\u001f]/.test(b.name))
-      fail('Supply a nonempty label name within the 1000-character AMCP limit.');
+  if (!object(b)) {
+    set.rule('body', () => fail('Supply a native label object.'));
+    return set.done();
   }
-  if (
-    kind === 'attach' &&
-    (!Array.isArray(b.adlabels) ||
-      !b.adlabels.length ||
-      b.adlabels.length > 25 ||
-      b.adlabels.some((v: unknown) => !object(v) || Object.keys(v).length !== 1 || !id(v.id)) ||
-      new Set(b.adlabels.map((v: JsonObject) => v.id)).size !== b.adlabels.length)
-  )
-    fail('Attach 1–25 existing, distinct label IDs using adlabels: [{id}].');
+  set.rule('body', () => only(b, kind === 'delete' ? [] : kind === 'attach' ? ['adlabels'] : ['name']));
+  if (kind === 'create' || kind === 'rename')
+    set.rule('name', () => {
+      if (typeof b.name !== 'string' || !b.name.trim() || [...b.name].length > 1000 || /[\u0000-\u001f]/.test(b.name))
+        fail('Supply a nonempty label name within the 1000-character AMCP limit.');
+    });
+  if (kind === 'attach')
+    set.rule('adlabels', () => {
+      if (
+        !Array.isArray(b.adlabels) ||
+        !b.adlabels.length ||
+        b.adlabels.length > 25 ||
+        b.adlabels.some((v: unknown) => !object(v) || Object.keys(v).length !== 1 || !id(v.id)) ||
+        new Set(b.adlabels.map((v: JsonObject) => v.id)).size !== b.adlabels.length
+      )
+        fail('Attach 1–25 existing, distinct label IDs using adlabels: [{id}].');
+    });
+  set.done();
 }
 export function assertMetaLabelScope(c: Connection, write = false) {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))
