@@ -131,7 +131,12 @@ import {
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokNameLookup} from './tiktok-name-lookup.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
-import {resolveTiktokAttached, tiktokAttachedAdmits, tiktokQualifiedRefusal} from './tiktok-attached.js';
+import {
+  resolveTiktokAttached,
+  tiktokAttachedAdmits,
+  tiktokInspectProbe,
+  tiktokQualifiedRefusal,
+} from './tiktok-attached.js';
 import {catalogCreateRoute, locationCurrencyRoute, withCatalogCountry} from './tiktok-catalog-regions.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
@@ -630,6 +635,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
   // in the Business Center and the currency of a catalog request, then in the attachments (r25-auto-tiktok): the two touch no request alike.
   resourceBindings: Object.freeze({
     ...tiktokCatalogBindingHooks,
+    inspectProbe: tiktokInspectProbe,
     async resolve(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
       const center = await resolveTiktokCatalogRequest(plan, stage),
         attached = await resolveTiktokAttached(plan, stage);
@@ -924,7 +930,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // TikTok create. TikTok's create pages say a different request_id is how a second object of the same name is created, and that a
     // key de-duplicates only within 10 seconds, so a key that is new for every review would switch off TikTok's own same-name
     // refusal across reviews and add nothing within a review, which is sent once. A key the caller supplies is frozen and sent as it
-    // is. Whether AMCP sends one waits for the live check LV-10 (see WriteReviewHooks.dedupeBody).
+    // is. Whether AMCP sends one waits for the live check LV-10 (see WriteReviewHooks.dedupeBody). The one exception is a Smart+ campaign
+    // or ad group create, where TikTok makes the key required: its resolve fills one, derived from the review's ID (src/tiktok-attached.ts).
     prerequisites(plan: CompiledRequest, values: unknown[]) {
       // An ad update in TikTok's own shape changes the ads of the ad group it names (R2.5 M4, L1-03).
       tiktokAdUpdatePrerequisites(plan, values);

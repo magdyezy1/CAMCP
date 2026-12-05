@@ -290,7 +290,8 @@ test('Search opens no other shape: every other rule of the campaign contract sti
     ['a catalog campaign', campaign({catalog_enabled: true}), 'is_search_campaign'],
     // r25-active-campaigns (owner 2026-12-02): 'an enabled campaign' was a row here; ENABLE is allowed now and has its own test below.
     ['no operation status', without(campaign(), 'operation_status'), 'operation_status'],
-    ['no request_id', without(campaign(), 'request_id'), 'request_id'],
+    // r25-request-id-fill: a missing request_id is filled by AMCP now (tests/tiktok-request-id.test.mjs); a bad one of the caller is still refused.
+    ['a request_id that is not a 64-bit integer', campaign({request_id: 'abc'}), 'request_id'],
     [
       'goal-based budget increase',
       campaign({budget_auto_adjust_strategy: 'AUTO_BUDGET_INCREASE'}),
