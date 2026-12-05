@@ -1,4 +1,4 @@
-﻿import {AsyncLocalStorage} from 'node:async_hooks';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {sha256, stable} from './security.js';
 import {assertCatalogRetirementTarget} from './catalog-retirement.js';

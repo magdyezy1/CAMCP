@@ -1,4 +1,4 @@
-﻿import {test} from 'node:test';
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {assertSnapProductFeed} from '../dist/src/snapchat-product-feeds.js';
@@ -725,6 +725,8 @@ test('X catalog ingestion: the request rules answer together with their own code
     e.details.violations.map(v => v.code),
     ['INVALID_X_CATALOG_IMPORT', 'CATALOG_IMPORT_LIMIT', 'INVALID_X_CATALOG_IMPORT'],
   );
+  // The import-limit sentence keeps its en dash, byte for byte.
+  assert.equal(e.details.violations[1].message, 'Import 1–50 products per reviewed plan.');
   const a = {
     retailer_id: 'r1',
     name: 'N',

@@ -1,4 +1,4 @@
-﻿import {MirrorError} from './errors.js';
+import {MirrorError} from './errors.js';
 import {bad, fingerprint, validate} from './workspace-core.js';
 import type {JsonObject} from './types.js';
 import {violationSet} from './violation-set.js';
@@ -34,7 +34,7 @@ export function xCatalogIngestion(input: JsonObject) {
   });
   const listed = set.rule('products', () => {
     if (!Array.isArray(input.products) || !input.products.length || input.products.length > 50)
-      bad('Import 1â€“50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
+      bad('Import 1–50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
   });
   set.rule('allow_upsert', () => {
     if (input.allow_upsert !== true)
