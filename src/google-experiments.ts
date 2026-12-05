@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * System-managed experiments, Google Ads API v23 (pinned Discovery document: ExperimentService.MutateExperiments,
@@ -131,155 +132,281 @@ function oneOf(op: unknown, at: string, verb: string | undefined, action: string
   if (kinds[0] !== 'update' && op.updateMask !== undefined) invalid(at + ': only an update takes updateMask.');
   return kinds[0]!;
 }
-function experimentOps(p: CompiledRequest, ops: JsonObject[], verb: string | undefined): void {
+type VSet = ReturnType<typeof violationSet>;
+/** One rule that returns a value: the value when the rule held, undefined when it was recorded as broken. */
+function got<T>(set: VSet, field: string, fn: () => T): T | undefined {
+  let out: T | undefined;
+  set.rule(field, () => {
+    out = fn();
+  });
+  return out;
+}
+// r25-violations-waves-3a: every operation is judged and every field of it; an operation whose shape was refused stops the rules that read
+// it (and the duplicate rules read only what held); a size limit stops the walk.
+function experimentOps(p: CompiledRequest, ops: JsonObject[], verb: string | undefined, set: VSet): void {
   const seen = new Set<string>(),
     names = new Set<string>();
   ops.forEach((op, i) => {
     const at = 'operations[' + i + ']',
-      k = oneOf(op, at, verb, p.action);
+      k = got(set, at, () => oneOf(op, at, verb, p.action));
+    if (!k) return;
     if (k === 'create') {
       const c = op.create;
       if (
-        !object(c) ||
-        Object.keys(c).some(
-          f => !['name', 'type', 'suffix', 'status', 'description', 'startDate', 'endDate', 'syncEnabled'].includes(f),
-        )
+        !set.rule(at + '.create', () => {
+          if (
+            !object(c) ||
+            Object.keys(c).some(
+              f =>
+                !['name', 'type', 'suffix', 'status', 'description', 'startDate', 'endDate', 'syncEnabled'].includes(f),
+            )
+          )
+            invalid(
+              at +
+                '.create takes name, type, suffix, status, description, startDate, endDate and syncEnabled; goals and output-only fields are not written.',
+            );
+        })
       )
-        invalid(
-          at +
-            '.create takes name, type, suffix, status, description, startDate, endDate and syncEnabled; goals and output-only fields are not written.',
-        );
-      text(c.name, at + '.create.name', 1024);
-      if (!Object.hasOwn(channels, c.type))
-        invalid(at + '.create.type is one of ' + Object.keys(channels).join(', ') + ' (system-managed experiments).');
-      text(c.suffix, at + '.create.suffix', 255);
-      if (c.status !== 'SETUP')
-        invalid(at + '.create.status is SETUP; the experiment starts through a reviewed schedule.');
-      if (c.description !== undefined) text(c.description, at + '.create.description', 2048);
-      const start = c.startDate === undefined ? undefined : day(c.startDate, at + '.create.startDate'),
-        end = c.endDate === undefined ? undefined : day(c.endDate, at + '.create.endDate');
-      if (start && end && end < start) invalid(at + ': the end date is before the start date.');
-      if (c.syncEnabled !== undefined && typeof c.syncEnabled !== 'boolean')
-        invalid(at + '.create.syncEnabled is a boolean.');
-      if (c.syncEnabled === true && !syncTypes.includes(c.type))
-        invalid(
-          at + ': sync with the base campaign is available for ' + syncTypes.join(' and ') + ' experiments only.',
-        );
-      if (names.has(c.name)) invalid('Two operations use the experiment name "' + c.name + '".');
-      names.add(c.name);
+        return;
+      const cc = c as JsonObject;
+      const named1 = set.rule(at + '.create.name', () => text(cc.name, at + '.create.name', 1024));
+      const typed = set.rule(at + '.create.type', () => {
+        if (!Object.hasOwn(channels, cc.type))
+          invalid(at + '.create.type is one of ' + Object.keys(channels).join(', ') + ' (system-managed experiments).');
+      });
+      set.rule(at + '.create.suffix', () => text(cc.suffix, at + '.create.suffix', 255));
+      set.rule(at + '.create.status', () => {
+        if (cc.status !== 'SETUP')
+          invalid(at + '.create.status is SETUP; the experiment starts through a reviewed schedule.');
+      });
+      if (cc.description !== undefined)
+        set.rule(at + '.create.description', () => text(cc.description, at + '.create.description', 2048));
+      const start =
+          cc.startDate === undefined
+            ? undefined
+            : got(set, at + '.create.startDate', () => day(cc.startDate, at + '.create.startDate')),
+        end =
+          cc.endDate === undefined
+            ? undefined
+            : got(set, at + '.create.endDate', () => day(cc.endDate, at + '.create.endDate'));
+      set.rule(at, () => {
+        if (start && end && end < start) invalid(at + ': the end date is before the start date.');
+      });
+      const flagged = set.rule(at + '.create.syncEnabled', () => {
+        if (cc.syncEnabled !== undefined && typeof cc.syncEnabled !== 'boolean')
+          invalid(at + '.create.syncEnabled is a boolean.');
+      });
+      // The sync rule reads the type and the flag, so it waits for both.
+      if (typed && flagged)
+        set.rule(at, () => {
+          if (cc.syncEnabled === true && !syncTypes.includes(cc.type))
+            invalid(
+              at + ': sync with the base campaign is available for ' + syncTypes.join(' and ') + ' experiments only.',
+            );
+        });
+      if (named1) {
+        set.rule(at + '.create.name', () => {
+          if (names.has(cc.name)) invalid('Two operations use the experiment name "' + cc.name + '".');
+        });
+        names.add(cc.name);
+      }
       return;
     }
-    const r = named(
-      experimentPattern(p),
-      k === 'update' ? op.update?.resourceName : op.remove,
-      at + (k === 'update' ? '.update.resourceName' : '.remove'),
-      'customers/{customer}/experiments/{experiment}',
+    const r = got(set, at + (k === 'update' ? '.update.resourceName' : '.remove'), () =>
+      named(
+        experimentPattern(p),
+        k === 'update' ? op.update?.resourceName : op.remove,
+        at + (k === 'update' ? '.update.resourceName' : '.remove'),
+        'customers/{customer}/experiments/{experiment}',
+      ),
     );
-    if (seen.has(r)) invalid('Each experiment appears once.');
+    if (r === undefined) return;
+    set.rule(at, () => {
+      if (seen.has(r)) invalid('Each experiment appears once.');
+    });
     seen.add(r);
     if (k === 'remove') return;
     const u = op.update as JsonObject,
       mask = maskOf(op.updateMask);
-    if (!mask.length || mask.some(f => !experimentFields.includes(f)) || new Set(mask).size !== mask.length)
-      invalid(
-        at +
-          '.updateMask lists fields among ' +
-          experimentFields.join(', ') +
-          '; status changes go through schedule, end, promote and graduate.',
-      );
+    if (
+      !set.rule(at + '.updateMask', () => {
+        if (!mask.length || mask.some(f => !experimentFields.includes(f)) || new Set(mask).size !== mask.length)
+          invalid(
+            at +
+              '.updateMask lists fields among ' +
+              experimentFields.join(', ') +
+              '; status changes go through schedule, end, promote and graduate.',
+          );
+      })
+    )
+      return;
     const extra = Object.keys(u).filter(f => f !== 'resourceName' && !mask.includes(f)),
       absent = mask.filter(f => u[f] === undefined);
-    if (extra.length || absent.length)
-      invalid(
-        at +
-          '.update carries exactly the fields in updateMask' +
-          (extra.length ? '; not masked: ' + extra.join(', ') : '') +
-          (absent.length ? '; missing: ' + absent.join(', ') : '') +
-          '.',
-      );
-    if (mask.includes('name')) {
-      text(u.name, at + '.update.name', 1024);
-      if (names.has(u.name)) invalid('Two operations use the experiment name "' + u.name + '".');
+    // The value rules read the masked fields, so they wait for the mask and the body to agree.
+    if (
+      !set.rule(at + '.update', () => {
+        if (extra.length || absent.length)
+          invalid(
+            at +
+              '.update carries exactly the fields in updateMask' +
+              (extra.length ? '; not masked: ' + extra.join(', ') : '') +
+              (absent.length ? '; missing: ' + absent.join(', ') : '') +
+              '.',
+          );
+      })
+    )
+      return;
+    if (mask.includes('name') && set.rule(at + '.update.name', () => text(u.name, at + '.update.name', 1024))) {
+      set.rule(at + '.update.name', () => {
+        if (names.has(u.name)) invalid('Two operations use the experiment name "' + u.name + '".');
+      });
       names.add(u.name);
     }
-    if (mask.includes('description')) text(u.description, at + '.update.description', 2048);
-    if (mask.includes('suffix')) text(u.suffix, at + '.update.suffix', 255);
-    if (mask.includes('startDate')) day(u.startDate, at + '.update.startDate');
-    if (mask.includes('endDate')) day(u.endDate, at + '.update.endDate');
+    if (mask.includes('description'))
+      set.rule(at + '.update.description', () => text(u.description, at + '.update.description', 2048));
+    if (mask.includes('suffix')) set.rule(at + '.update.suffix', () => text(u.suffix, at + '.update.suffix', 255));
+    if (mask.includes('startDate'))
+      set.rule(at + '.update.startDate', () => void day(u.startDate, at + '.update.startDate'));
+    if (mask.includes('endDate')) set.rule(at + '.update.endDate', () => void day(u.endDate, at + '.update.endDate'));
   });
 }
-function armOps(p: CompiledRequest, ops: JsonObject[], verb: string | undefined): void {
-  const kinds = ops.map((op, i) => oneOf(op, 'operations[' + i + ']', verb, p.action));
-  if (kinds.includes('create') && kinds.some(k => k !== 'create'))
-    invalid('Create the arms of an experiment in one request of creates only: all arms are created together.');
+function armOps(p: CompiledRequest, ops: JsonObject[], verb: string | undefined, set: VSet): void {
+  const kinds = ops.map((op, i) =>
+    got(set, 'operations[' + i + ']', () => oneOf(op, 'operations[' + i + ']', verb, p.action)),
+  );
+  // The rules of the arms read every operation's kind, so they wait for all of them.
+  if (kinds.some(k => !k)) return;
+  if (
+    !set.rule('operations', () => {
+      if (kinds.includes('create') && kinds.some(k => k !== 'create'))
+        invalid('Create the arms of an experiment in one request of creates only: all arms are created together.');
+    })
+  )
+    return;
   if (kinds[0] === 'create') {
     let experiment: string | undefined,
       controls = 0,
       sum = 0;
     const names = new Set<string>();
-    if (ops.length < 2 || ops.length > maxArms)
-      invalid(
-        'An experiment has one control arm and 1–' + (maxArms - 1) + ' treatment arms, all created in one request.',
-      );
+    if (
+      !set.rule('operations', () => {
+        if (ops.length < 2 || ops.length > maxArms)
+          invalid(
+            'An experiment has one control arm and 1–' + (maxArms - 1) + ' treatment arms, all created in one request.',
+          );
+      })
+    )
+      return;
+    const before = set.found.length;
     ops.forEach((op, i) => {
       const at = 'operations[' + i + '].create',
         c = op.create;
       if (
-        !object(c) ||
-        Object.keys(c).some(f => !['experiment', 'name', 'control', 'trafficSplit', 'campaigns'].includes(f))
+        !set.rule(at, () => {
+          if (
+            !object(c) ||
+            Object.keys(c).some(f => !['experiment', 'name', 'control', 'trafficSplit', 'campaigns'].includes(f))
+          )
+            invalid(at + ' takes experiment, name, control, trafficSplit and campaigns.');
+        })
       )
-        invalid(at + ' takes experiment, name, control, trafficSplit and campaigns.');
-      const e = named(
-        experimentPattern(p),
-        c.experiment,
-        at + '.experiment',
-        'customers/{customer}/experiments/{experiment}',
+        return;
+      const cc = c as JsonObject;
+      const e = got(set, at + '.experiment', () =>
+        named(experimentPattern(p), cc.experiment, at + '.experiment', 'customers/{customer}/experiments/{experiment}'),
       );
-      if (experiment && e !== experiment) invalid('Create the arms of one experiment per request.');
-      experiment = e;
-      text(c.name, at + '.name', 1024);
-      if (names.has(c.name)) invalid('Arm names are unique within an experiment.');
-      names.add(c.name);
-      if (typeof c.control !== 'boolean')
-        invalid(at + '.control is true for the control arm and false for a treatment arm.');
-      sum += split(c.trafficSplit, at + '.trafficSplit');
-      if (c.control) {
+      if (e !== undefined) {
+        set.rule(at + '.experiment', () => {
+          if (experiment && e !== experiment) invalid('Create the arms of one experiment per request.');
+        });
+        experiment = e;
+      }
+      if (set.rule(at + '.name', () => text(cc.name, at + '.name', 1024))) {
+        set.rule(at + '.name', () => {
+          if (names.has(cc.name)) invalid('Arm names are unique within an experiment.');
+        });
+        names.add(cc.name);
+      }
+      const flagged = set.rule(at + '.control', () => {
+        if (typeof cc.control !== 'boolean')
+          invalid(at + '.control is true for the control arm and false for a treatment arm.');
+      });
+      const share = got(set, at + '.trafficSplit', () => split(cc.trafficSplit, at + '.trafficSplit'));
+      if (share !== undefined) sum += share;
+      if (!flagged) return;
+      if (cc.control) {
         controls++;
-        if (!Array.isArray(c.campaigns) || c.campaigns.length !== 1)
-          invalid(at + '.campaigns names exactly one campaign, the base campaign of the experiment.');
-        named(campaignPattern(p), c.campaigns[0], at + '.campaigns[0]', 'customers/{customer}/campaigns/{campaign}');
-      } else if (c.campaigns !== undefined && !(Array.isArray(c.campaigns) && !c.campaigns.length))
-        invalid(at + ': a treatment arm names no campaigns; Google creates its in-design campaign.');
+        if (
+          set.rule(at + '.campaigns', () => {
+            if (!Array.isArray(cc.campaigns) || cc.campaigns.length !== 1)
+              invalid(at + '.campaigns names exactly one campaign, the base campaign of the experiment.');
+          })
+        )
+          set.rule(at + '.campaigns[0]', () =>
+            named(
+              campaignPattern(p),
+              (cc.campaigns as unknown[])[0],
+              at + '.campaigns[0]',
+              'customers/{customer}/campaigns/{campaign}',
+            ),
+          );
+      } else
+        set.rule(at + '.campaigns', () => {
+          if (cc.campaigns !== undefined && !(Array.isArray(cc.campaigns) && !cc.campaigns.length))
+            invalid(at + ': a treatment arm names no campaigns; Google creates its in-design campaign.');
+        });
     });
-    if (controls !== 1) invalid('Exactly one arm is the control arm.');
-    if (sum !== 100) invalid('The traffic splits of the arms sum to 100 (here ' + sum + ').');
+    // The control count and the sum read every arm, so they wait for the arms to hold.
+    if (set.found.length !== before) return;
+    set.rule('operations', () => {
+      if (controls !== 1) invalid('Exactly one arm is the control arm.');
+    });
+    set.rule('operations', () => {
+      if (sum !== 100) invalid('The traffic splits of the arms sum to 100 (here ' + sum + ').');
+    });
     return;
   }
   const seen = new Set<string>();
   ops.forEach((op, i) => {
     const at = 'operations[' + i + ']',
       k = kinds[i]!;
-    const r = named(
-      armPattern(p),
-      k === 'update' ? op.update?.resourceName : op.remove,
-      at + (k === 'update' ? '.update.resourceName' : '.remove'),
-      'customers/{customer}/experimentArms/{trial}~{arm}',
+    const r = got(set, at + (k === 'update' ? '.update.resourceName' : '.remove'), () =>
+      named(
+        armPattern(p),
+        k === 'update' ? op.update?.resourceName : op.remove,
+        at + (k === 'update' ? '.update.resourceName' : '.remove'),
+        'customers/{customer}/experimentArms/{trial}~{arm}',
+      ),
     );
-    if (seen.has(r)) invalid('Each arm appears once.');
+    if (r === undefined) return;
+    set.rule(at, () => {
+      if (seen.has(r)) invalid('Each arm appears once.');
+    });
     seen.add(r);
     if (k === 'remove') return;
     const u = op.update as JsonObject,
       mask = maskOf(op.updateMask);
-    if (!mask.length || mask.some(f => !armFields.includes(f)) || new Set(mask).size !== mask.length)
-      invalid(
-        at +
-          '.updateMask lists name and/or trafficSplit; the control flag, campaigns and experiment of an arm do not change.',
-      );
+    if (
+      !set.rule(at + '.updateMask', () => {
+        if (!mask.length || mask.some(f => !armFields.includes(f)) || new Set(mask).size !== mask.length)
+          invalid(
+            at +
+              '.updateMask lists name and/or trafficSplit; the control flag, campaigns and experiment of an arm do not change.',
+          );
+      })
+    )
+      return;
     const extra = Object.keys(u).filter(f => f !== 'resourceName' && !mask.includes(f)),
       absent = mask.filter(f => u[f] === undefined);
-    if (extra.length || absent.length) invalid(at + '.update carries exactly the fields in updateMask.');
-    if (mask.includes('name')) text(u.name, at + '.update.name', 1024);
-    if (mask.includes('trafficSplit')) split(u.trafficSplit, at + '.update.trafficSplit');
+    if (
+      !set.rule(at + '.update', () => {
+        if (extra.length || absent.length) invalid(at + '.update carries exactly the fields in updateMask.');
+      })
+    )
+      return;
+    if (mask.includes('name')) set.rule(at + '.update.name', () => text(u.name, at + '.update.name', 1024));
+    if (mask.includes('trafficSplit'))
+      set.rule(at + '.update.trafficSplit', () => void split(u.trafficSplit, at + '.update.trafficSplit'));
   });
 }
 export function assertGoogleExperiments(p: CompiledRequest): void {
@@ -287,61 +414,107 @@ export function assertGoogleExperiments(p: CompiledRequest): void {
   if (!kind) return;
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Experiment reviews take no query or header overrides.');
+  // r25-violations-waves-3a: every broken rule at once, in the old order; the body shape and the operation list are guards.
+  const set = violationSet('INVALID_GOOGLE_EXPERIMENT', [], true);
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Experiment reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
   if (lifecycle.includes(kind)) {
-    named(experimentPattern(p), target(p), 'The experiment', 'customers/{customer}/experiments/{experiment}');
+    set.rule('experiment', () =>
+      named(experimentPattern(p), target(p), 'The experiment', 'customers/{customer}/experiments/{experiment}'),
+    );
     const verb = legacy[p.action];
-    if (verb && verb[0] !== kind) invalid(p.action + ' does not ' + kind + ' experiments.');
-    if (b !== undefined && b !== null && !object(b)) invalid('Send an object body.');
+    // The body is judged by the verb of the path, so it waits for an action that fits that verb.
+    const fits = set.rule('action', () => {
+      if (verb && verb[0] !== kind) invalid(p.action + ' does not ' + kind + ' experiments.');
+    });
+    if (!fits) return set.done();
+    const shaped = set.rule('body', () => {
+      if (b !== undefined && b !== null && !object(b)) invalid('Send an object body.');
+    });
+    if (!shaped) return set.done();
     const body = object(b) ? b : {};
-    if (body.validateOnly !== undefined && body.validateOnly !== false)
-      invalid('validateOnly must be false; inspect the review instead.');
+    set.rule('validateOnly', () => {
+      if (body.validateOnly !== undefined && body.validateOnly !== false)
+        invalid('validateOnly must be false; inspect the review instead.');
+    });
     if (kind !== 'graduate') {
-      if (Object.keys(body).some(k => k !== 'validateOnly'))
-        invalid('Scheduling, ending and promoting take no body besides validateOnly false.');
-      return;
+      set.rule('body', () => {
+        if (Object.keys(body).some(k => k !== 'validateOnly'))
+          invalid('Scheduling, ending and promoting take no body besides validateOnly false.');
+      });
+      return set.done();
     }
-    if (Object.keys(body).some(k => !['campaignBudgetMappings', 'validateOnly'].includes(k)))
-      invalid('Graduation takes campaignBudgetMappings only.');
+    set.rule('body', () => {
+      if (Object.keys(body).some(k => !['campaignBudgetMappings', 'validateOnly'].includes(k)))
+        invalid('Graduation takes campaignBudgetMappings only.');
+    });
     const m = body.campaignBudgetMappings;
+    // The two resource rules read the one mapping, so they wait for it.
     if (
-      !Array.isArray(m) ||
-      m.length !== 1 ||
-      !object(m[0]) ||
-      Object.keys(m[0]).some(k => !['experimentCampaign', 'campaignBudget'].includes(k))
-    )
-      invalid(
-        'campaignBudgetMappings is one {experimentCampaign, campaignBudget}: the experiment campaign that graduates and the new budget it keeps.',
+      set.rule('campaignBudgetMappings', () => {
+        if (
+          !Array.isArray(m) ||
+          m.length !== 1 ||
+          !object(m[0]) ||
+          Object.keys(m[0]).some(k => !['experimentCampaign', 'campaignBudget'].includes(k))
+        )
+          invalid(
+            'campaignBudgetMappings is one {experimentCampaign, campaignBudget}: the experiment campaign that graduates and the new budget it keeps.',
+          );
+      })
+    ) {
+      set.rule('campaignBudgetMappings[0].experimentCampaign', () =>
+        named(
+          campaignPattern(p),
+          m[0].experimentCampaign,
+          'campaignBudgetMappings[0].experimentCampaign',
+          'customers/{customer}/campaigns/{campaign}',
+        ),
       );
-    named(
-      campaignPattern(p),
-      m[0].experimentCampaign,
-      'campaignBudgetMappings[0].experimentCampaign',
-      'customers/{customer}/campaigns/{campaign}',
-    );
-    named(
-      budgetPattern(p),
-      m[0].campaignBudget,
-      'campaignBudgetMappings[0].campaignBudget',
-      'customers/{customer}/campaignBudgets/{budget}',
-    );
-    return;
+      set.rule('campaignBudgetMappings[0].campaignBudget', () =>
+        named(
+          budgetPattern(p),
+          m[0].campaignBudget,
+          'campaignBudgetMappings[0].campaignBudget',
+          'customers/{customer}/campaignBudgets/{budget}',
+        ),
+      );
+    }
+    return set.done();
   }
-  if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
-    invalid('Send {operations} only.');
-  if (b.partialFailure !== undefined && b.partialFailure !== false)
-    invalid('partialFailure must be false: every operation is applied, or none.');
-  if (b.validateOnly !== undefined && b.validateOnly !== false)
-    invalid('validateOnly must be false; inspect the review instead.');
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
-    invalid('Send 1–' + maxOperations + ' operations.');
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
+        invalid('Send {operations} only.');
+    })
+  )
+    return set.done();
+  set.rule('partialFailure', () => {
+    if (b.partialFailure !== undefined && b.partialFailure !== false)
+      invalid('partialFailure must be false: every operation is applied, or none.');
+  });
+  set.rule('validateOnly', () => {
+    if (b.validateOnly !== undefined && b.validateOnly !== false)
+      invalid('validateOnly must be false; inspect the review instead.');
+  });
+  const listed = set.rule('operations', () => {
+    if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
+      invalid('Send 1–' + maxOperations + ' operations.');
+  });
   const verb = legacy[p.action];
-  if (verb && verb[0] !== kind)
-    invalid(p.action + ' does not write ' + (kind === 'arms' ? 'experiment arms' : 'experiments') + '.');
-  if (kind === 'experiments') experimentOps(p, b.operations as JsonObject[], verb?.[1]);
-  else armOps(p, b.operations as JsonObject[], verb?.[1]);
+  set.rule('action', () => {
+    if (verb && verb[0] !== kind)
+      invalid(p.action + ' does not write ' + (kind === 'arms' ? 'experiment arms' : 'experiments') + '.');
+  });
+  // The operations are walked only when the list is the right size, and when the action fits the kind.
+  if (listed && (!verb || verb[0] === kind)) {
+    if (kind === 'experiments') experimentOps(p, b.operations as JsonObject[], verb?.[1], set);
+    else armOps(p, b.operations as JsonObject[], verb?.[1], set);
+  }
+  set.done();
 }
 
 const quote = (v: string[]) => v.map(n => "'" + n + "'").join(', ');

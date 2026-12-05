@@ -853,7 +853,9 @@ test('S2-3 Google listing group build: a mixed-kind target list does not read it
   );
   assert.match(a.message, /never both/);
   const b = alone(
-    caught(build('AMCP_COPY_LISTING_GROUPS', {targets: mixed, source: {asset_group_id: '3'}})),
+    // S4-1 of the 2a review: the source is an ad group, so the pre-fix kind (the first target's, an asset group) differs from its kind, and
+    // only the fix keeps "The source and the targets are of one kind" out of the answer.
+    caught(build('AMCP_COPY_LISTING_GROUPS', {targets: mixed, source: {ad_group_id: '3'}})),
     'INVALID_ARGUMENT',
     'payload.targets',
   );
