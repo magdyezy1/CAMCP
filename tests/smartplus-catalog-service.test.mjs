@@ -152,7 +152,10 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
     if (method === 'GET' && path === '/v1.3/bc/asset/advertiser/assigned/')
       return ok({...page(state.assigned ? [{advertiser_id: account}] : [])});
     // r25-smartplus-catalog-3b: the advertiser's apps (an app promotion catalog ad group names one) and the library reads of an upload beside the carousel.
-    if (method === 'GET' && path === '/v1.3/app/list/') return ok({apps: state.apps ?? []});
+    if (method === 'GET' && path === '/v1.3/app/list/') {
+      state.appReads = (state.appReads ?? 0) + 1;
+      return ok(state.appsAnswer?.(state.appReads) ?? {apps: state.apps ?? []});
+    }
     if (method === 'GET' && path === '/v1.3/file/video/ad/search/')
       return ok(page(JSON.parse(q('filtering')).video_ids.map(id => ({video_id: id, id}))));
     if (method === 'GET' && path === '/v1.3/file/image/ad/search/')
@@ -722,7 +725,7 @@ const appCatalogGroup = extra =>
     targeting_spec: {location_ids: ['102358']},
     ...extra,
   });
-test('an app online-to-offline ad group is read against its campaign and an ONLINE_TO_OFFLINE catalog, prepared and executed once; product_source is required', async () => {
+test('an app online-to-offline ad group is read against its campaign and an ONLINE_TO_OFFLINE catalog, prepared and executed once; an omitted product_source is filled', async () => {
   const f = fixture();
   try {
     asAppPromotion(f);
@@ -734,15 +737,30 @@ test('an app online-to-offline ad group is read against its campaign and an ONLI
     assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
     assert.equal(f.writes.length, 1);
     assert.equal(f.writes[0].b.product_source, 'CATALOG');
-    // without product_source, with a catalog of another type, or in a sales campaign: refused with nothing more written
+    // Without product_source: the campaign row proves it, so it is filled and said, never asked for (the refusal is the review's when that read failed).
     const none = await prepareGroup(f, appCatalogGroup({product_source: undefined}));
-    assertRefused(none, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', {writes: () => f.writes.length - 1});
-    assert.equal(none.error.details.field, 'product_source');
+    assert.equal(none.success, true, JSON.stringify(none.error ?? none).slice(0, 700));
+    assert.equal(none.data.request.body.product_source, 'CATALOG');
+    assert.match(JSON.stringify(none.data), /product_source CATALOG, set automatically/);
+    // A catalog of another type: refused with nothing more written.
     f.state.catalogKind = 'ECOM';
     const kind = await prepareGroup(f, appCatalogGroup());
     assertRefused(kind, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', {writes: () => f.writes.length - 1});
     assert.equal(kind.error.details.field, 'catalog_id');
     assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+test('the app list is read as TikTok answers it (data.apps); an answer without apps is a failed read with nothing written', async () => {
+  const f = fixture();
+  try {
+    asAppPromotion(f);
+    // The discovery reads the list twice before the review's own read: only the review's read answers without apps.
+    f.state.appsAnswer = n => (n > 2 ? {list: []} : undefined);
+    assertRefused(await prepareGroup(f, appCatalogGroup()), 'STATE_READ_FAILED', {writes: () => f.writes.length});
+    assert.equal(f.state.appReads, 3);
+    assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
   }

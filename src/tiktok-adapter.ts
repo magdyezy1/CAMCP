@@ -396,6 +396,13 @@ function tiktokStateTarget(read: CompiledRequest, _result: TransportResult, data
     sameIds([info.identity_id], [read.query.identity_id]);
     return;
   }
+  // The advertiser's whole app list (a Smart+ app ad group and an iOS 14 campaign read it) answers `data.apps`, not a list
+  // (live 2026-12-01: {code: 0, data: {apps: []}}); r25-smartplus-catalog-3b found it refused through the service.
+  if (read.path === '/v1.3/app/list/') {
+    if (data.code !== 0 || !Array.isArray(data.data?.apps))
+      fail('STATE_READ_FAILED', 'TikTok app list must confirm success and contain apps.');
+    return;
+  }
   if (
     validateTiktokConversionState(read, data, sameIds) ||
     validateTiktokSavedAudienceState(read, data, sameIds) ||
