@@ -488,7 +488,12 @@ const appListRoute = '/v1.3/app/list/',
  *   `app_data_source`, for an app TikTok marks eligible: the one pair the app offers (several sources or data sources: a choice of only those).
  * A value the caller gave is never touched.
  */
-async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: string): Promise<JsonObject[]> {
+async function appRows(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  dropped?: {n: number},
+): Promise<JsonObject[]> {
   const env = await answer(stage, listRead(plan, advertiser, 'tiktok_app_list_get', appListRoute, {})),
     apps = env && obj(env.data) && Array.isArray(env.data.apps) ? env.data.apps : undefined;
   if (!apps)
@@ -498,7 +503,9 @@ async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: s
         '), so AMCP cannot find the app. Try again.',
       {account_id: advertiser},
     );
-  return apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
+  const kept = apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
+  if (dropped) dropped.n = apps.length - kept.length;
+  return kept;
 }
 /** The one app the advertiser lists for a platform (several: a choice of only those; none: what TikTok lacks). */
 async function onlyApp(
@@ -810,11 +817,16 @@ async function fillCatalog(
  * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
  */
 const incompleteWhy = (
-  lookup: {state: string; reasons?: readonly string[]},
+  lookup: {state: string; reasons?: readonly string[]; where?: readonly string[]},
   typed: string | undefined,
 ): string | undefined => {
   if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
-  const bc = typed !== undefined ? ' (Business Center ' + typed + ')' : '';
+  const bc =
+    typed !== undefined
+      ? ' (Business Center ' + typed + ')'
+      : lookup.where?.length
+        ? ' (Business Center ' + lookup.where.slice(0, 5).join(', ') + ')'
+        : '';
   return lookup.reasons.includes('ASSET_SYNC_LIMIT')
     ? 'TikTok’s catalog lists for this login are longer than one read covers' +
         bc +
@@ -1036,10 +1048,13 @@ async function fillAppConfig(
   said: string[],
 ): Promise<void> {
   if (b.app_config !== undefined || next.app_config !== undefined) return;
+  // A website and app ad group takes the goals CONVERT or VALUE (the guide); with a typed catalog_id and another goal this adds no read beyond 3a's (review S1-1).
+  if (b.catalog_id !== undefined && !['CONVERT', 'VALUE'].includes(String(b.optimization_goal))) return;
   if (!shapeHolds(plan, next, {app_config: [{app_id: '1'}]})) return;
   const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
   if (!campaign || campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.sales_destination !== 'WEB_AND_APP') return;
-  const apps = await appRows(plan, stage, advertiser),
+  const dropped = {n: 0},
+    apps = await appRows(plan, stage, advertiser, dropped),
     listed = apps.map(a => ({
       id: String(a.app_id),
       platform: typeof a.platform === 'string' ? a.platform.replace(/[^A-Z]/g, '') : undefined,
@@ -1057,24 +1072,34 @@ async function fillAppConfig(
         '). Add the app in TikTok Events Manager, then try again; or send app_config yourself.',
       {account_id: advertiser, field: 'app_config'},
     );
-  if (listed.length === 1) {
-    next.app_config = [{app_id: listed[0]!.id}];
-    said.push(foundAutomatically('TikTok app (app_config)', {id: listed[0]!.id, proof: appListRoute}));
+  const [only] = listed;
+  // Never filled from a list that was not read whole: a row without a usable app_id was dropped (review S2-3), so the readable apps are a choice.
+  if (only && listed.length === 1 && dropped.n === 0) {
+    next.app_config = [{app_id: only.id}];
+    said.push(foundAutomatically('TikTok app (app_config)', {id: only.id, proof: appListRoute}));
     return;
   }
-  // One app of each platform may be sent together: that is one more choice, "both" (ids joined by "+"); several of a platform are a choice of each alone.
+  // app_config holds an Android app, an iOS app, or both: each app alone, and every Android x iOS pair ("+" joins the two IDs).
   const android = listed.filter(a => a.platform === 'ANDROID'),
     ios = listed.filter(a => a.platform === 'IOS'),
-    both = listed.length === 2 && android.length === 1 && ios.length === 1;
+    pairs = android.flatMap(a => ios.map(i => ({id: a.id + '+' + i.id, name: 'both apps (Android ' + a.id + ' and iOS ' + i.id + ')'}))),
+    each = listed.map(a => ({
+      id: a.id,
+      ...(a.name || a.platform ? {name: (a.name ? a.name + ' ' : '') + (a.platform ? '(' + a.platform + ')' : '')} : {}),
+    }));
   const choice = choiceRefusal(
     {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_config'},
-    [
-      ...listed.map(a => ({id: a.id, ...(a.name ? {name: a.name} : {}), ...(a.platform ? {name: (a.name ? a.name + ' ' : '') + '(' + a.platform + ')'} : {})})),
-      ...(both ? [{id: android[0]!.id + '+' + ios[0]!.id, name: 'both apps (the Android and the iOS app)'}] : []),
-    ],
+    [...each, ...pairs],
     id => stage.callWith('payload.app_config', id.split('+').map(app_id => ({app_id}))),
   );
-  throw new MirrorError(choice.code, lead + choice.message, choice.details, choice.status);
+  // The count is of the apps, not of the pairs (the choice counts every candidate it lists).
+  const message = choice.message.replace(/This account has \d+ /, 'This account has ' + listed.length + ' ');
+  throw new MirrorError(
+    choice.code,
+    lead + (dropped.n ? dropped.n + ' app(s) of the list have no usable app ID and are left out. ' : '') + message,
+    choice.details,
+    choice.status,
+  );
 }
 async function fillApp(
   plan: CompiledRequest,

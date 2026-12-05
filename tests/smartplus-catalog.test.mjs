@@ -501,7 +501,7 @@ test('catalog ad group fill: an advertiser with no catalog hears what TikTok lis
   await assert.rejects(
     fill(webGroup(noCatalogIds), {catalogs: []}),
     x =>
-      x.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' &&
+      x.code === 'RESOURCE_SCOPE_REQUIRED' &&
       x.details.field === 'catalog_id' &&
       /need catalog_id and catalog_authorized_bc_id/.test(x.message) &&
       /TikTok lists no catalog of that kind for this advertiser/.test(x.message) &&

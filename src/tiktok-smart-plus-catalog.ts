@@ -258,7 +258,7 @@ export function assertCatalogAdgroup(
     if (b.promotion_type !== 'WEBSITE')
       invalid(
         'app_config',
-        'app_config belongs to the WEBSITE ad group of a website and app (WEB_AND_APP) catalog campaign: promotion_type is WEBSITE.',
+        'app_config belongs to the WEBSITE ad group of a website and app (WEB_AND_APP) campaign: promotion_type is WEBSITE.',
       );
     // No "goes with a catalog" refusal (S3-10, the F3 pattern; and the non-catalog WEB_AND_APP guide, create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization,
     // read 2026-12-06, takes app_config without a catalog): the campaign row says whether the ad group is a website and app one, and `catalogAdgroupCheck` and
@@ -1250,29 +1250,29 @@ export function checkCatalogConfiguration(
           'product_display_field_list lists one or two of ' + productDisplayFields.join(', ') + '.',
         );
     });
-  if (lead && c.product_info_enabled === 'CATALOG' && obj(c.product_info))
+  // The product information of the catalog mode, wherever the identity sits (the website and app guide's generic catalog sends CUSTOMIZED_USER in ad_configuration with
+  // GENERIC_* tags and product cards; r25-smartplus-catalog-4, review S1-2). The kind of tags and cards the catalog takes is the state's (`productInformation`, by catalog_type).
+  if (c.product_info_enabled === 'CATALOG' && obj(c.product_info))
     rule(found, () => {
       const info = c.product_info as JsonObject,
         tags = info.catalog_tag_list,
-        // An e-commerce catalog's ad with its identity in the carousel (the website and app guide, r25-smartplus-catalog-4, review S2-4 of 3a) lists the e-commerce tags and cards;
-        // which kind of tags the catalog takes is the state's (`productInformation`).
         ecommerceKind = Array.isArray(tags) && tags.length > 0 && tags.every(t => has(t, ecommerceTags)),
-        other = Object.keys(info).find(k => k !== 'catalog_tag_list' && !(ecommerceKind && k === 'product_card_type'));
+        other = Object.keys(info).find(k => k !== 'catalog_tag_list' && k !== 'product_card_type');
       if (other)
         invalid(
           at + 'product_info.' + (/^[a-z_]{1,64}$/.test(other) ? other : 'key'),
-          'The generic catalog version of product information takes catalog_tag_list only.',
+          'The catalog version of product information takes catalog_tag_list and product_card_type only.',
+        );
+      if (info.product_card_type !== undefined && !uniqueOf(info.product_card_type, cardTypes, 1, cardTypes.length))
+        invalid(
+          at + 'product_info.product_card_type',
+          'product_card_type lists at least one of ' + cardTypes.join(', ') + '.',
         );
       if (ecommerceKind) {
         if (!uniqueOf(tags, ecommerceTags, 1, 4))
           invalid(
             at + 'product_info.catalog_tag_list',
             'catalog_tag_list lists up to four of ' + ecommerceTags.join(', ') + ' for an e-commerce catalog.',
-          );
-        if (info.product_card_type !== undefined && !uniqueOf(info.product_card_type, cardTypes, 1, cardTypes.length))
-          invalid(
-            at + 'product_info.product_card_type',
-            'product_card_type lists at least one of ' + cardTypes.join(', ') + '.',
           );
       } else if (
         tags !== undefined &&
@@ -1290,28 +1290,6 @@ export function checkCatalogConfiguration(
           'catalog_tag_list lists up to two GENERIC_* tags of the catalog (GENERIC_RATING, GENERIC_PRICE and so on); three only when GENERIC_PRICE and GENERIC_SALE_PRICE are both listed.',
         );
     });
-  // product_info in the catalog mode: the catalog tags and the card types the table lists (available-product-information-settings-in-upgraded-smart-campaigns).
-  rule(found, () => {
-    if (!lead && c.product_info_enabled === 'CATALOG' && obj(c.product_info)) {
-      const info = c.product_info,
-        other = Object.keys(info).find(k => k !== 'catalog_tag_list' && k !== 'product_card_type');
-      if (other)
-        invalid(
-          at + 'product_info.' + (/^[a-z_]{1,64}$/.test(other) ? other : 'key'),
-          'The catalog version of product information takes catalog_tag_list and product_card_type only.',
-        );
-      if (info.catalog_tag_list !== undefined && !uniqueOf(info.catalog_tag_list, ecommerceTags, 1, 4))
-        invalid(
-          at + 'product_info.catalog_tag_list',
-          'catalog_tag_list lists up to four of ' + ecommerceTags.join(', ') + ' for an e-commerce catalog.',
-        );
-      if (info.product_card_type !== undefined && !uniqueOf(info.product_card_type, cardTypes, 1, cardTypes.length))
-        invalid(
-          at + 'product_info.product_card_type',
-          'product_card_type lists at least one of ' + cardTypes.join(', ') + '.',
-        );
-    }
-  });
 }
 
 // ---- Edits of a catalog ad ----------------------------------------------------------------------------------------------------
@@ -1432,31 +1410,28 @@ function catalogCreativeInfoChange(
     info = obj(value) ? value : undefined;
   if (!info || Object.keys(info).some(k => !['catalog_media_settings', 'catalog_template_video_id', 'catalog_carousel_settings'].includes(k)))
     return fixable('catalog_creative_info holds catalog_media_settings, catalog_template_video_id and catalog_carousel_settings only.');
+  // Only what the caller changed is judged: the merged value also holds the read's own sub-keys (`restateConfiguration`), which are never re-judged (a value the read
+  // returned is never refused), and the update page's two limits on the carousel ("specified during ad creation") are TikTok's to answer: the read does not prove how
+  // the ad was created (its defaults "vary based on your account eligibility"), so they are not refused here (review S2-4).
+  const changed = (k: string) => JSON.stringify(info[k]) !== JSON.stringify(held[k]);
   const media = info.catalog_media_settings,
     template = info.catalog_template_video_id,
     carousel = info.catalog_carousel_settings;
-  if (media !== undefined && !uniqueOf(media, mediaSettings, 1, 3))
-    return fixable('catalog_media_settings lists one to three of VIDEO, IMAGE and TEMPLATE_VIDEO.');
-  const heldCarousel = Array.isArray(held.catalog_carousel_settings) ? held.catalog_carousel_settings : [],
-    heldMedia = Array.isArray(held.catalog_media_settings) ? held.catalog_media_settings : [];
-  // "cannot subsequently update catalog_carousel_settings to an empty list": only an ad that holds a carousel list (a list the read does not return is never guessed).
-  if (Array.isArray(carousel) && carousel.length === 0 && heldCarousel.length)
+  // The page: you cannot update catalog_media_settings to an empty list.
+  if (Array.isArray(media) && media.length === 0 && changed('catalog_media_settings'))
     return notQualified(
-      'catalog_carousel_settings cannot be updated to an empty list: TikTok’s update page says "you cannot subsequently update catalog_carousel_settings to an empty list" (update-an-upgraded-smart-ad, read 2026-12-05).',
-      [{kind: 'api_limit', text: 'API limit: TikTok’s update does not empty the carousel settings of an ad that holds some.'}],
+      'catalog_media_settings cannot be updated to an empty list (update-an-upgraded-smart-ad, read 2026-12-05).',
+      [{kind: 'api_limit', text: 'API limit: TikTok’s update does not empty the media settings of an ad.'}],
     );
-  // "you cannot update catalog_media_settings to remove the value IMAGE" if catalog_carousel_settings was specified at creation: the read shows whether it holds some.
-  if (Array.isArray(media) && heldMedia.includes('IMAGE') && !media.includes('IMAGE') && heldCarousel.length)
-    return notQualified(
-      'catalog_media_settings cannot drop IMAGE: TikTok’s update page says that when catalog_carousel_settings was specified at creation you cannot update catalog_media_settings to remove the value IMAGE (update-an-upgraded-smart-ad, read 2026-12-05), and this ad holds catalog_carousel_settings.',
-      [{kind: 'api_limit', text: 'API limit: TikTok’s update does not remove IMAGE from the media settings of an ad that holds carousel settings.'}],
-    );
-  // The value rules, after the page's limits (a list that cannot change is no body error to fix).
-  if (template !== undefined && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
+  // MULTI_SHOW is in the update page's enum (a read may return it); up to four values.
+  if (changed('catalog_media_settings') && !uniqueOf(media, [...mediaSettings, 'MULTI_SHOW'], 1, 4))
+    return fixable('catalog_media_settings lists one to four of VIDEO, IMAGE, TEMPLATE_VIDEO and MULTI_SHOW.');
+  if ((changed('catalog_template_video_id') || (template !== undefined && changed('catalog_media_settings'))) && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
     return fixable(
       'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',
     );
-  if (carousel !== undefined && (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE'))))
+  // (the pairing is judged when the media changed too: a carousel that stays needs IMAGE; `restateConfiguration` already drops the one a dropped IMAGE leaves behind)
+  if ((changed('catalog_carousel_settings') || (carousel !== undefined && changed('catalog_media_settings'))) && (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE'))))
     return fixable(
       'catalog_carousel_settings lists one to three of IMAGE_CAROUSEL, COLLAGE_CAROUSEL and SINGLE_IMAGE, and goes with IMAGE in catalog_media_settings.',
     );
@@ -1519,8 +1494,11 @@ const approvedOf = (state: unknown[]): number | undefined => {
 const knownSales = (campaign: JsonObject) =>
   has(campaign.catalog_type, catalogCampaignTypes[String(campaign.sales_destination)] ?? []);
 /** The product information of a catalog ad by the campaign's catalog (the table of available-product-information-settings-in-upgraded-smart-campaigns). */
-function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Invalid, leadCreatives = false): void {
-  const mode = ac.product_info_enabled,
+function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Invalid, leadCreativesIn = false): void {
+  // The kind of product information follows the campaign's catalog_type wherever the identity sits: a lead generic ad, and a website and app ad (the guide's generic
+  // catalog sends CUSTOMIZED_USER in ad_configuration; r25-smartplus-catalog-4, review S1-2). The other destinations keep the table's rules.
+  const leadCreatives = leadCreativesIn || (campaign.sales_destination === 'WEB_AND_APP' && ac.catalog_creative_toggle === true),
+    mode = ac.product_info_enabled,
     // A website and app campaign's ads are website ads too (the guide's ad has a landing page), so product cards are left to TikTok there.
     web = campaign.sales_destination !== 'APP',
     ecommerce = campaign.catalog_type === 'ECOMMERCE';
@@ -1559,10 +1537,21 @@ function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Inval
           String(campaign.catalog_type).replace(/[^A-Z_]/g, '') +
           ' catalog’s product information lists GENERIC_* tags (up to two; three with GENERIC_PRICE and GENERIC_SALE_PRICE), not the e-commerce ones.',
       );
-    if (!ecommerce && ac.product_info.product_card_type !== undefined)
+    // A generic catalog's product cards: ["PRODUCT_CARD"] or ["PRODUCT_CARD", "CAROUSEL_LABEL"] (the website and app guide, read 2026-12-05).
+    const cards = ac.product_info.product_card_type;
+    if (
+      !ecommerce &&
+      cards !== undefined &&
+      !(
+        Array.isArray(cards) &&
+        cards.includes('PRODUCT_CARD') &&
+        cards.length <= 2 &&
+        cards.every(t => t === 'PRODUCT_CARD' || t === 'CAROUSEL_LABEL')
+      )
+    )
       invalid(
         'ad_configuration.product_info.product_card_type',
-        'Product cards belong to e-commerce catalogs; this catalog’s product information takes catalog_tag_list only.',
+        'A generic catalog’s product cards are ["PRODUCT_CARD"] or ["PRODUCT_CARD", "CAROUSEL_LABEL"].',
       );
   }
   if (obj(ac.product_info) && !web && ac.product_info.product_card_type !== undefined)

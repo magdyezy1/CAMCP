@@ -549,14 +549,19 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
     catalog_carousel_settings: ['COLLAGE_CAROUSEL'],
   });
   assert.deepEqual(changedKeyViolations(creatives, merged), []);
-  // "cannot subsequently update catalog_carousel_settings to an empty list": an api_limit, only for an ad that holds a carousel list
-  const emptied = changedKeyViolations(creatives, {
-    ...creatives,
-    catalog_creative_info: {catalog_media_settings: ['IMAGE'], catalog_carousel_settings: []},
-  });
-  assert.equal(emptied[0].alternatives[0].kind, 'api_limit');
-  assert.equal(emptied[0].field, 'ad_configuration.catalog_creative_info');
-  // removing IMAGE is an api_limit only when carousel settings are held (the page's condition); without them it is a clean change
+  // r25-smartplus-catalog-4 (review S2-4/S2-5): the carousel limits ("specified during ad creation") are TikTok's to answer; an empty media list is the page's limit
+  const emptiedMedia = changedKeyViolations(creatives, {...creatives, catalog_creative_info: {catalog_media_settings: []}});
+  assert.equal(emptiedMedia[0].alternatives[0].kind, 'api_limit');
+  assert.equal(emptiedMedia[0].field, 'ad_configuration.catalog_creative_info');
+  // review S1-3: a read's unset sub-keys are not restated and a caller who drops TEMPLATE_VIDEO or IMAGE keeps no template or carousel
+  const withUnset = {catalog_media_settings: ['VIDEO', 'TEMPLATE_VIDEO'], catalog_template_video_id: '123', catalog_carousel_settings: []};
+  const dropTemplate = restateConfiguration(
+    {...creatives, catalog_creative_info: withUnset},
+    {catalog_creative_info: {catalog_media_settings: ['VIDEO']}},
+    {ad: '1', push: false},
+  ).config;
+  assert.deepEqual(dropTemplate.catalog_creative_info, {catalog_media_settings: ['VIDEO']});
+  assert.deepEqual(changedKeyViolations({...creatives, catalog_creative_info: withUnset}, dropTemplate), []);
   const noImage = {
     ...creatives,
     catalog_creative_info: {catalog_media_settings: ['VIDEO'], catalog_carousel_settings: ['IMAGE_CAROUSEL']},
@@ -572,11 +577,13 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
     ...creatives,
     catalog_creative_info: {catalog_media_settings: ['IMAGE', 'VIDEO'], catalog_carousel_settings: ['IMAGE_CAROUSEL']},
   };
-  const dropped = changedKeyViolations(heldCarousel, {
-    ...heldCarousel,
-    catalog_creative_info: {catalog_media_settings: ['VIDEO']},
-  });
-  assert.ok(dropped.length);
+  // dropping IMAGE with a carousel held: the carousel is not restated (S1-3), TikTok answers the page's limit
+  const dropped = restateConfiguration(
+    heldCarousel,
+    {catalog_creative_info: {catalog_media_settings: ['VIDEO']}},
+    {ad: '1', push: false},
+  ).config;
+  assert.deepEqual(dropped.catalog_creative_info, {catalog_media_settings: ['VIDEO']});
   // an ad whose read holds no catalog creatives is not given any: a switch of kind, refused with the fix (a new ad)
   const switchOn = changedKeyViolations(all, {...all, catalog_creative_info: {catalog_media_settings: ['IMAGE']}});
   assert.match(switchOn[0].alternatives[0].text, /Create a new ad/);
