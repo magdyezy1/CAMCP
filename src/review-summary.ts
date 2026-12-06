@@ -62,11 +62,13 @@ export {exactAmount};
 // accountRecord and holds, which find the account a review read and what it holds, are src/write-effects.ts's since r25-field3-livefix (item 3): the
 // effects skip the account's record when they pick the target they name, as the summary does.
 /** The account a review read, as name and currency. */
-function accountOf(state: unknown[]): {name?: string; currency?: string} {
-  const record = accountRecord(state);
-  if (!record) return {};
-  const name = record.descriptiveName ?? record.descriptive_name ?? record.name,
-    currency = record.currency ?? record.currencyCode ?? record.currency_code;
+function accountOf(state: unknown[], reads?: readonly unknown[]): {name?: string; currency?: string} {
+  // The name only from a row that is no parent's (r25-gate49-findings B1); the currency may still come from one, as before.
+  const record = accountRecord(state, reads),
+    held = record ?? accountRecord(state);
+  if (!held) return {};
+  const name = record && (record.descriptiveName ?? record.descriptive_name ?? record.name),
+    currency = held.currency ?? held.currencyCode ?? held.currency_code;
   return {
     ...(typeof name === 'string' && name.length <= 200 ? {name} : {}),
     ...(typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? {currency} : {}),
@@ -292,11 +294,12 @@ export function reviewSummary(
   plan: CompiledRequest,
   state: unknown[],
   stored?: {name?: string; currency?: string},
+  reads?: readonly unknown[],
 ): JsonObject {
   const {operation, entity, count, plural} = operationOf(plan),
     // What the review read of the account first; what the account's last live read stored where the review's reads name none (a Google budget's
     // review reads no customer, so "in account currency" was said of an account known to be in USD).
-    account = {...stored, ...accountOf(state)},
+    account = {...stored, ...accountOf(state, reads)},
     unit = budgetUnits[plan.gateway],
     // A current status is named only for a single existing target: the first record read is not every target's, and the
     // account's read, which most reviews make first, is no target at all unless the request writes the account itself (a

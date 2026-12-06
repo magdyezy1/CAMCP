@@ -107,7 +107,12 @@ export function xServingTargetingEdit(plan: CompiledRequest, state: readonly unk
   const kind = xTargetingKind(plan);
   // A deletion's state is the criterion and then its line item (xTargetingDeleteParentRead).
   const parentActive = (s: unknown) => object(s) && object(s.data) && s.data.entity_status === 'ACTIVE';
-  if (kind === 'delete' && state.slice(1).some(parentActive))
+  const parent = kind === 'delete' ? state.slice(1).find(parentActive) : undefined;
+  // r25-gate49-findings B3: an ACTIVE line item whose end_time has passed serves nothing; the flag stays (the owner can extend it), the reason says so.
+  const end = object(parent) && object(parent.data) ? Date.parse(String(parent.data.end_time ?? '')) : NaN;
+  if (parent && end < Date.now())
+    return 'This removes a targeting criterion of a line item that is ACTIVE but has ended (its end_time has passed), so it serves nothing now. Removing the criterion widens who it can reach (X: a line item with no criteria targets all users worldwide) only if it is extended. Review before_state and provide spend_change_confirmed=true.';
+  if (parent)
     return 'This removes a targeting criterion of a line item that is ACTIVE, which widens who it can reach (X: a line item with no criteria targets all users worldwide) and is served at once. Review before_state and provide spend_change_confirmed=true.';
   const serving = batch
     ? object(first) && Array.isArray(first.lines) && first.lines.some(l => object(l) && l.entity_status === 'ACTIVE')

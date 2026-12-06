@@ -225,6 +225,8 @@ export const xHooks: ProviderHooks = Object.freeze({
     servingEdit: xServingTargetingEdit,
     // A criterion to delete reads the line item it names, so a removal on an ACTIVE line item asks for the same flag.
     dependentReads: xTargetingDeleteParentRead,
+    // A criterion's delete widens the audience; it stops no delivery (r25-gate49-findings B2).
+    widensOnDelete: (plan: CompiledRequest) => xTargetingKind(plan) === 'delete',
     // The one create of a campaign reads the funding instrument it names as a batch's Create does, at prepare and again at execute (r25-auto-finish, item 6).
     prerequisites: xCampaignCreatePrerequisites,
     snapshots: (plan: CompiledRequest, read: StateReadBuilder) =>

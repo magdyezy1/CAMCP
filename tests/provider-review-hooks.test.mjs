@@ -194,6 +194,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'prerequisites',
       'servingEdit',
       'snapshots',
+      // r25-gate49-findings B2: deleting a targeting criterion widens delivery and stops none.
+      'widensOnDelete',
     ],
     // The spending policy's: a creative's activation field.
     linkedin_native_action: ['accountPath', 'activationRule', 'bulk', 'confirms', 'operation'],
@@ -201,7 +203,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     dv360_native_action: ['accountPath', 'bulk', 'confirms', 'moneyFields', 'operation'],
     // The spending policy's (r25-mf-caps, review F6): the bid objects whose null inherits the bid above them.
     // r25-name-uniqueness (2026-12-04): 'nameLookup', a campaign or ad group name read before it is sent (src/microsoft-name-lookup.ts).
-    microsoft_ads_native_action: ['bulk', 'emptyErrors', 'moneyFields', 'nameLookup', 'writeGrant'],
+    // r25-gate49-findings B2: 'widensOnDelete', a criteria delete removes a limit.
+    microsoft_ads_native_action: ['bulk', 'emptyErrors', 'moneyFields', 'nameLookup', 'widensOnDelete', 'writeGrant'],
     // r25-bulk-edits: Criteo's only write hook is its table (its line item PUT is restated by the review's own family).
     criteo_native_action: ['bulk'],
     // The spending policy's: a shared budget's current value.

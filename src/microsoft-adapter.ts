@@ -33,6 +33,7 @@ import {noPreviewRoute} from './ad-preview-kit.js';
 import {microsoftAccountState} from './microsoft-account-state.js';
 import {microsoftBulk} from './microsoft-bulk-edits.js';
 import {microsoftNameLookup} from './microsoft-name-lookup.js';
+import {microsoftCriterionWrite} from './microsoft-campaign-criteria.js';
 
 /**
  * Wave 4c (transport and catalog): Microsoft's part of the catalog registry (src/catalog.ts). Its tool and catalog are
@@ -256,6 +257,9 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
     // A campaign or ad group create or rename whose name another holds is refused before it is sent (r25-name-uniqueness, 2026-12-04;
     // src/microsoft-name-lookup.ts cites the pages).
     nameLookup: microsoftNameLookup,
+    // Deleting a location, radius, age, gender, device or day-time criterion removes a limit: it widens delivery and stops none
+    // (r25-gate49-findings B2). The spend confirmation is the criteria family's own and is unchanged.
+    widensOnDelete: (plan: CompiledRequest) => plan.method === 'DELETE' && microsoftCriterionWrite(plan),
     // The owner's spending policy: an ad group's CpcBid and a keyword's Bid set to null inherit the bid above them, they clear no cap.
     moneyFields: () => microsoftMoneyFields,
     // Batch errors can align with request items using null success slots: those top-level lists hold no error. The

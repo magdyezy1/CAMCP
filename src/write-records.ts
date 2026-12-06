@@ -875,6 +875,7 @@ export function writeStatus(store: Store, actor: Actor, reviewId: unknown): Json
             plan,
             Array.isArray(review.state) ? review.state : [],
             storedAccountOf(store, actor, plan.gateway, plan.accountId, review.connection_id),
+            Array.isArray(review.reads) ? review.reads : undefined,
           ),
         }
       : {action: review.prepare_input?.arguments?.action ?? null, records: review.records ?? null, parts}),
