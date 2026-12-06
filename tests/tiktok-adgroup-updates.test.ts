@@ -93,7 +93,7 @@ const filled = (r: JsonObject, body: JsonObject = {adgroup_name: 'New name'}) =>
   tiktokAdgroupUpdateImpact(plan, read(row(r)));
   return plan.body as JsonObject;
 };
-test('only the bid field of the ad groupâ€™s strategy is restated, per strategy', () => {
+test('only the bid field of the ad group’s strategy is restated, per strategy', () => {
   // A custom cost-per-click bid: the price, never the conversion price beside it.
   let body = filled({bid_price: 2, conversion_bid_price: 3});
   assert.equal(body.bid_price, 2);
