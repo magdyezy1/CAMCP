@@ -17,7 +17,7 @@ import {tiktokInstantFormFollowUps, tiktokInstantFormRead} from '../dist/src/tik
 import {placeActionSafe} from '../dist/src/google-place-action-links.js';
 import {metaAdSetAudienceChoice} from '../dist/src/meta-contracts.js';
 import {metaCreativeCreate} from '../dist/src/meta-creative-state.js';
-import {validateXTargetingState} from '../dist/src/x-targeting-writes.js';
+import {validateXTargetingState, xTargetingDeleteParentRead} from '../dist/src/x-targeting-writes.js';
 import {xCampaignCreatePrerequisites} from '../dist/src/x-entity-batches.js';
 import {stateRead} from '../dist/src/write-snapshots.js';
 
@@ -188,6 +188,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'accountPath',
       'bulk',
       'confirms',
+      // r25-targetclear-global: a targeting criterion to delete reads the line item it names (src/x-targeting-writes.ts), so a removal on an ACTIVE one asks for the flag.
+      'dependentReads',
       'parentChecks',
       'prerequisites',
       'servingEdit',
@@ -250,6 +252,7 @@ test('the hooks are the providers’ own checks, unchanged', () => {
   assert.equal(writes('meta_native_action').ownState.claims, metaCreativeCreate);
   assert.equal(writes('meta_native_action').parentChecks, metaAdSetAudienceChoice);
   assert.equal(writes('x_ads_native_action').parentChecks, validateXTargetingState);
+  assert.equal(writes('x_ads_native_action').dependentReads, xTargetingDeleteParentRead);
   assert.equal(writes('x_ads_native_action').prerequisites, xCampaignCreatePrerequisites);
   // The optional-state rule every family's AMCP_STATE_OPTIONAL reads use is the lifecycle's, re-exported where it was.
   assert.equal(measurementOptionalMissing, optionalMissingState);
