@@ -1166,8 +1166,16 @@ test('a Business Center the login has no access to is skipped; any other failed 
   );
 });
 test('r25-tiktok-error-truths F2: a Business Center that cannot hold catalogs is skipped and reported, not a failed read; a real failure still is', async () => {
-  const asset = {id: '7100', providerId: '7100', name: 'Shop', parentId: tt, containerId: '7200', proof: '/v1.3/bc/asset/get/'};
-  const refusal = 'asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT';
+  const asset = {
+    id: '7100',
+    providerId: '7100',
+    name: 'Shop',
+    parentId: tt,
+    containerId: '7200',
+    proof: '/v1.3/bc/asset/get/',
+  };
+  const refusal =
+    'asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT';
   const skip = {container: '7299', code: '40002', message: refusal};
   const q = {kind: 'catalogs', account_id: tt};
   const group = extra => ({groups: [{kind: 'catalogs', complete: true, assets: [asset], skipped: [skip], ...extra}]});
@@ -1218,7 +1226,7 @@ test('r25-tiktok-error-truths F2: a Business Center that cannot hold catalogs is
     }),
     e =>
       /Business Center 7298/.test(e.message) &&
-      /could not be read to the end \(PLATFORM_ERROR\)/.test(e.message) &&
+      /could not be read to the end \(Business Center 7298\) \(PLATFORM_ERROR\)/.test(e.message) &&
       // 50000 is TikTok's own outage: a later Sync can fix it, so the Sync sentence stays
       /Sync the login in Connections and try again/.test(e.message) &&
       e.details.failed_business_centers?.[0]?.code === '50000' &&

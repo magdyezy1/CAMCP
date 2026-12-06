@@ -8,7 +8,7 @@ import {normalizeAccount} from './account-id.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {violationSet} from './violation-set.js';
 import {tiktokManualCutoffCopy} from './tiktok-manual-cutoff.js';
-import {tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
+import {tiktokAllowlistOnlyRefusal, tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
 import {tiktokAudienceGetPath} from './tiktok-paths.js';
 import type {TransportResult} from './transport.js';
 
@@ -28,7 +28,7 @@ import type {TransportResult} from './transport.js';
  * ignored) or CUSTOM (only `adgroup_list`, with per-ad-group and per-ad overrides). The answer is `data.task_id` (empty, and nothing created,
  * when `adgroup_error_list` is not empty). The check read answers `task_status` RUNNING, SUCCESS or FAILURE, and on SUCCESS a `task_result`
  * with the new `campaign_id`, one entry per new ad group and per ad, each with its error list ("check task_result to confirm whether the copy
- * actually succeeded"). Both creates are allowlist-only: an advertiser that is not on the list gets TikTok's 40118 (one of M2's definitive
+ * actually succeeded"). Both creates are allowlist-only: an advertiser that is not on the list gets TikTok's 40118, or 40002 "<Feature> is an allowlist-only feature" (definitive
  * codes: recorded rejected, nothing created). AMCP never refuses on the allowlist; the review says it and the refusal's remedy names it.
  * Rate limits: 1 QPS and 30 QPM per app (create). The manual page's own banner puts it under the 2027-01-01 cut-off for non-Search Sales, App
  * Promotion and Lead Generation sources (src/tiktok-manual-cutoff.ts: tiktokManualCutoffCopy).
@@ -240,9 +240,9 @@ export const tiktokCopyRoutes = [routes.manual, routes.smart];
 /** Both creates require request_id (the pages): the paths src/tiktok-attached.ts fills a missing one for (r25-request-id-fill's mechanism). */
 export const tiktokCopyRequestIdRoutes: readonly string[] = tiktokCopyRoutes.map(r => r.create);
 export const tiktokCopyAllowlistNotice =
-  'TikTok’s asynchronous campaign copy is allowlist-only: an advertiser that is not on its allowlist is refused with code 40118 and nothing is created.';
+  'TikTok’s asynchronous campaign copy is allowlist-only: an advertiser not on its allowlist is refused with code 40118 or 40002; nothing is created.';
 export const tiktokCopyAllowlistRefusal =
-  'TikTok refused this copy with code 40118: the advertiser is not on its allowlist for the asynchronous campaign copy, and nothing was created. Ask TikTok to allowlist this advertiser for the asynchronous campaign copy.';
+  'TikTok refused this copy with code 40118 or 40002: the advertiser is not on its allowlist for the asynchronous campaign copy, and nothing was created. Ask TikTok to allowlist this advertiser for the asynchronous campaign copy.';
 
 export const tiktokCopyRoute = (p: CompiledRequest): CopyRoute | undefined =>
   p.gateway === gateway && p.method === 'POST' ? tiktokCopyRoutes.find(r => r.create === p.path) : undefined;
@@ -989,7 +989,10 @@ function copyFamily(route: CopyRoute): ReviewedFamily {
     outcome: (plan, result) => tiktokCopyOutcome(obj(result.data) ? result.data : {}),
     rejectionIsNonApplied: (plan, status, answer) => tiktokCopyRejectionIsNonApplied(plan, status, answer),
     safeError: e =>
-      e instanceof MirrorError && e.details?.provider_code === 40118
+      // 40118, or 40002 with TikTok's "<Feature> is an allowlist-only feature" (live on production, r25-tiktok-error-truths F3).
+      e instanceof MirrorError &&
+      (e.details?.provider_code === 40118 ||
+        (e.details?.provider_code === 40002 && tiktokAllowlistOnlyRefusal(e.details?.provider_message)))
         ? new MirrorError(
             e.code,
             e.message,

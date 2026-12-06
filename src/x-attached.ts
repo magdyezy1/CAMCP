@@ -115,9 +115,13 @@ function fundingInstrument(plan: CompiledRequest, stage: ResolveStage): JsonObje
   );
   // Required by X: nothing found is a refusal that says why (the batch's shape check would refuse it too, without saying what X lacks).
   if (!('candidate' in got))
-    throw new MirrorError('INVALID_X_ENTITY_BATCH', attachedMissing(got.state, 'X funding instrument', fundingLacks, got.reasons), {
-      field: 'funding_instrument_id',
-    });
+    throw new MirrorError(
+      'INVALID_X_ENTITY_BATCH',
+      attachedMissing(got.state, 'X funding instrument', fundingLacks, got.reasons),
+      {
+        field: 'funding_instrument_id',
+      },
+    );
   plan.body = fill(ops, left, 'funding_instrument_id', got.candidate.id);
   return {
     funding_instrument: named(got.candidate),
@@ -183,9 +187,13 @@ function promotableUser(plan: CompiledRequest, stage: ResolveStage): JsonObject 
     id => stage.callWith('payload.user_id', id),
   );
   if (!('candidate' in got))
-    throw new MirrorError('INVALID_X_CATALOG', attachedMissing(got.state, 'X promotable user', userLacks, got.reasons), {
-      field: 'user_id',
-    });
+    throw new MirrorError(
+      'INVALID_X_CATALOG',
+      attachedMissing(got.state, 'X promotable user', userLacks, got.reasons),
+      {
+        field: 'user_id',
+      },
+    );
   const user = userOf(got.candidate)!;
   plan.body = {...body, user_id: user};
   return {

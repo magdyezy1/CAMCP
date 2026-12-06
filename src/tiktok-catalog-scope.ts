@@ -244,7 +244,12 @@ export const bcAssetPath = '/v1.3/bc/asset/get/';
  * "value is <X>" and "correct is <list>" and requires X to be the type asked and absent from the list; any other 40002 is a failure as before.
  */
 export function assetTypeNotHeld(code: unknown, message: unknown, asked: unknown): boolean {
-  if (Number(code) !== 40002 || typeof message !== 'string' || typeof asked !== 'string' || !/asset_type/i.test(message))
+  if (
+    Number(code) !== 40002 ||
+    typeof message !== 'string' ||
+    typeof asked !== 'string' ||
+    !/asset_type/i.test(message)
+  )
     return false;
   const m = /value is ([A-Za-z_]+)\s*,\s*correct is ([A-Za-z_]+(?:\s*,\s*[A-Za-z_]+)*)/i.exec(message);
   if (!m) return false;

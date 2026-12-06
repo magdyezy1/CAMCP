@@ -164,18 +164,18 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
       ),
     ];
   const failures = mine.slice(0, 5).map(d => {
-      const p = object(d.provider) ? d.provider : {},
-        container = clip(d.parent_id, 32),
-        code = clip(p.code ?? d.code, 64),
-        message = clip(p.message ?? d.message, 200);
-      return {
-        ...(container ? {container} : {}),
-        ...(code ? {code} : {}),
-        ...(message ? {message} : {}),
-        // A temporary failure (a throttle, TikTok's own outage, a timeout) is met differently by a later read (r25-tiktok-error-truths S1-1).
-        ...(d.retryable === true ? {retryable: true} : {}),
-      };
-    });
+    const p = object(d.provider) ? d.provider : {},
+      container = clip(d.parent_id, 32),
+      code = clip(p.code ?? d.code, 64),
+      message = clip(p.message ?? d.message, 200);
+    return {
+      ...(container ? {container} : {}),
+      ...(code ? {code} : {}),
+      ...(message ? {message} : {}),
+      // A temporary failure (a throttle, TikTok's own outage, a timeout) is met differently by a later read (r25-tiktok-error-truths S1-1).
+      ...(d.retryable === true ? {retryable: true} : {}),
+    };
+  });
   return {
     candidates,
     state: 'incomplete',
@@ -267,10 +267,13 @@ export function chooseCandidate(
   what: Parameters<typeof choiceRefusal>[0],
   shown: (c: AttachedCandidate) => {id: string; name?: string},
   nextCall: (shownId: string) => JsonObject,
-): {candidate: AttachedCandidate} | {state: AttachedState} {
+): {candidate: AttachedCandidate} | {state: AttachedState; reasons?: readonly string[]} {
   const rows = lookup.candidates.filter(usable);
   if (rows.length > 1) throw choiceRefusal(what, rows.map(shown), nextCall);
-  return rows.length === 1 && lookup.state === 'read' ? {candidate: rows[0]!} : {state: lookup.state};
+  // `reasons` (why an incomplete list is) lets the refusal say no Sync helps for a read limit (r25-tiktok-error-truths S2-5).
+  return rows.length === 1 && lookup.state === 'read'
+    ? {candidate: rows[0]!}
+    : {state: lookup.state, ...(lookup.reasons?.length ? {reasons: lookup.reasons} : {})};
 }
 
 /**

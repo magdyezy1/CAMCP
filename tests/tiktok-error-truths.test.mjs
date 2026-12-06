@@ -60,11 +60,15 @@ test('F1: a throttled write is never a definite rejection, like 40100; a paramet
   assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40100, message: 'x', data: {}}), false);
   assert.equal(tiktokRejectionIsNonApplied(plan, 200, {...qps, data: {}}), false);
   assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: 'OVER_QPS_LIMIT', data: {}}), false);
-  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: 'Your budget must be $50 or more.', data: {}}), true);
+  assert.equal(
+    tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: 'Your budget must be $50 or more.', data: {}}),
+    true,
+  );
   assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, data: {}}), true);
 });
 
-const refusal = 'asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT';
+const refusal =
+  'asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT';
 test('F2: the asset_type refusal is read from its own words: the asked type must be the one refused and absent from the allowed list', () => {
   assert.equal(assetTypeNotHeld(40002, refusal, 'CATALOG'), true);
   assert.equal(assetTypeNotHeld('40002', refusal, 'CATALOG'), true);
@@ -107,7 +111,12 @@ function fixture(centers) {
       q = Object.fromEntries(u.searchParams);
     sent.push({path, query: q});
     if (path === '/v1.3/bc/get/')
-      return json(pageOf(Object.keys(centers).map(bc_id => ({bc_info: {bc_id, name: 'BC ' + bc_id}})), q));
+      return json(
+        pageOf(
+          Object.keys(centers).map(bc_id => ({bc_info: {bc_id, name: 'BC ' + bc_id}})),
+          q,
+        ),
+      );
     if (path === '/v1.3/bc/asset/get/') {
       const c = centers[q.bc_id];
       if (c === 'refuses')
@@ -119,10 +128,7 @@ function fixture(centers) {
       if (c === 'denied') return json({code: 40001, message: 'No permission', request_id: 'synthetic'});
       if (c === 'broken') return json({code: 40000, message: 'synthetic failure', request_id: 'synthetic'});
       return json(
-        pageOf(
-          q.asset_type === 'CATALOG' ? c.map(asset_id => ({asset_id, asset_name: 'Shop'})) : [{asset_id: tt}],
-          q,
-        ),
+        pageOf(q.asset_type === 'CATALOG' ? c.map(asset_id => ({asset_id, asset_name: 'Shop'})) : [{asset_id: tt}], q),
       );
     }
     if (path === '/v1.3/bc/asset/advertiser/assigned/') return json(pageOf([{advertiser_id: tt}], q));
@@ -139,13 +145,19 @@ test('F2: one Business Center refuses the asset type and one holds a catalog: th
     const group = await sync(f, 'catalogs');
     assert.equal(group.complete, true, JSON.stringify(group.diagnostics));
     assert.equal(group.diagnostics, undefined);
-    assert.deepEqual(group.assets.map(a => [a.id, a.containerId, a.parentId]), [['7100', '9002', tt]]);
+    assert.deepEqual(
+      group.assets.map(a => [a.id, a.containerId, a.parentId]),
+      [['7100', '9002', tt]],
+    );
     assert.deepEqual(group.skipped, [{container: '9001', code: '40002', message: refusal}]);
     const lookup = attachedFrom({groups: [group]}, 'tiktok_native_action', q);
     assert.equal(lookup.state, 'read');
     assert.equal(lookup.failures, undefined);
     assert.deepEqual(lookup.skipped, group.skipped);
-    assert.deepEqual(lookup.candidates.map(c => c.id), ['7100']);
+    assert.deepEqual(
+      lookup.candidates.map(c => c.id),
+      ['7100'],
+    );
   } finally {
     f.store.close();
   }
@@ -169,7 +181,10 @@ test('F2: a real failure and a denied Business Center are what they were: failed
   try {
     const group = await sync(broken, 'catalogs');
     assert.equal(group.complete, false);
-    assert.deepEqual(group.diagnostics.map(d => d.parent_id), ['9002']);
+    assert.deepEqual(
+      group.diagnostics.map(d => d.parent_id),
+      ['9002'],
+    );
     assert.equal(group.skipped.length, 1);
     const lookup = attachedFrom({groups: [group]}, 'tiktok_native_action', q);
     assert.equal(lookup.state, 'incomplete');
@@ -196,7 +211,11 @@ test('S2-5: the Meta throttle codes of the Graph API Rate Limiting page are thro
     const input = readOnly => ({gateway: 'meta_native_action', status: 400, headers, body, readOnly});
     const read = classifyProviderError(input(true)),
       write = classifyProviderError(input(false));
-    assert.deepEqual([read.code, read.layer, read.retryable], ['PLATFORM_RATE_LIMIT', 'rate_limit', true], String(code));
+    assert.deepEqual(
+      [read.code, read.layer, read.retryable],
+      ['PLATFORM_RATE_LIMIT', 'rate_limit', true],
+      String(code),
+    );
     assert.deepEqual([write.code, write.retryable], ['PLATFORM_RATE_LIMIT', false], String(code));
   }
   // a neighbour that is no documented throttle stays generic
@@ -255,7 +274,12 @@ test('F3: 40002 "<Feature> is an allowlist-only feature" is an access refusal, n
     assert.equal(classify({code: 40002, message}, true).code, 'PLATFORM_ERROR', message);
   assert.equal(classify(qps, true).code, 'PLATFORM_RATE_LIMIT');
   // a write refused so is still recorded rejected (nothing applied), and a copy of the same sentence under another code is no access refusal
-  const plan = {gateway: 'tiktok_native_action', method: 'POST', readOnly: false, path: '/v1.3/smart_plus/campaign/copy_task/create/'};
+  const plan = {
+    gateway: 'tiktok_native_action',
+    method: 'POST',
+    readOnly: false,
+    path: '/v1.3/smart_plus/campaign/copy_task/create/',
+  };
   assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: allowlistOnly, data: {}}), true);
   assert.equal(classify({code: 40000, message: allowlistOnly}, true).layer === 'app_eligibility', false);
   // the advice: no parameter is at fault, preparing again will not help, and the TikTok representative is named
@@ -278,7 +302,11 @@ test('F3: 40002 "<Feature> is an allowlist-only feature" is an access refusal, n
   // the same refusal of another message keeps the generic advice of its code
   assert.doesNotMatch(
     errorRemedy(
-      new MirrorError('PROVIDER_ACCESS_DENIED', 'x', {layer: 'app_eligibility', provider_code: 40118, provider_message: 'x'}),
+      new MirrorError('PROVIDER_ACCESS_DENIED', 'x', {
+        layer: 'app_eligibility',
+        provider_code: 40118,
+        provider_message: 'x',
+      }),
     ).action,
     /No parameter of the request is at fault/,
   );
@@ -316,7 +344,11 @@ test('S2-3: a member limited to an access set learns no Business Center ID of th
     },
     {accessToken: 'synthetic'},
   );
-  const diagnostic = {code: 'PLATFORM_ERROR', parent_id: '9002', provider: {code: '40000', message: 'synthetic failure'}};
+  const diagnostic = {
+    code: 'PLATFORM_ERROR',
+    parent_id: '9002',
+    provider: {code: '40000', message: 'synthetic failure'},
+  };
   store.putDocument(tenant, 'website_assets', 'login', {
     groups: [
       {
@@ -366,7 +398,10 @@ test('F2: the Business Center attachments (ADVERTISER assets) skip a Business Ce
   try {
     const group = await sync(f, 'business_center_links');
     assert.equal(group.complete, true, JSON.stringify(group.diagnostics));
-    assert.deepEqual(group.assets.map(a => a.id + ' on ' + a.parentId), ['9002 on ' + tt]);
+    assert.deepEqual(
+      group.assets.map(a => a.id + ' on ' + a.parentId),
+      ['9002 on ' + tt],
+    );
     assert.equal(group.skipped[0].container, '9001');
   } finally {
     f.store.close();

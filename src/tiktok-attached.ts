@@ -291,7 +291,9 @@ async function admitStore(
       );
     const only = usable[0];
     if (!only || lookup.state !== 'read')
-      throw refusal(attachedMissing(lookup.state, 'TikTok Shop store', tiktokStoreLacks, lookup.reasons), {account_id: advertiser});
+      throw refusal(attachedMissing(lookup.state, 'TikTok Shop store', tiktokStoreLacks, lookup.reasons), {
+        account_id: advertiser,
+      });
     const bc = bcOfStore(only)!;
     if (!(await storeHeld(plan, stage, advertiser, only, bc)))
       throw refusal(notConfirmed('store', only.id, only.proof), {account_id: advertiser});
@@ -859,9 +861,7 @@ const incompleteWhy = (
         : '';
   // Only TikTok's own numeric codes are said to be TikTok's: an AMCP code (ASSET_RESPONSE_INVALID) is not an answer of TikTok.
   const codes = [
-      ...new Set(
-        (lookup.failures ?? []).map(f => f.code).filter((c): c is string => !!c && /^[0-9]{1,9}$/.test(c)),
-      ),
+      ...new Set((lookup.failures ?? []).map(f => f.code).filter((c): c is string => !!c && /^[0-9]{1,9}$/.test(c))),
     ],
     answered = codes.length
       ? ' (TikTok answered ' + codes.join(', ') + '; its message is in details.failed_business_centers)'
