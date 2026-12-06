@@ -361,7 +361,10 @@ test('the campaign judges the targeting: RTA takes no audiences or suggestions, 
 
 test('a setting the ad group has that no table lists is not lost: the edit is refused, and a read of one not set is no obstacle', () => {
   const odd = group({targeting_spec: {location_ids: ['6252001'], mystery_setting: ['1']}});
-  refused(() => prerequisites({targeting_spec: {location_ids: ['6252001']}}, odd), 'mystery_setting');
+  assert.throws(
+    () => prerequisites({targeting_spec: {location_ids: ['6252001']}}, odd),
+    e => e.code === 'CAPABILITY_UNAVAILABLE' && e.message.includes('mystery_setting'),
+  );
   // TikTok's own echo (brand_safety_type) is restated as read, never changed.
   const echoed = group({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'STANDARD_INVENTORY'}});
   assert.doesNotThrow(() =>
@@ -509,4 +512,58 @@ test('the rules the ad group edit already had still hold beside the new ones', (
       ),
     'location_ids',
   );
+});
+
+// The live read of a Smart+ ad group AMCP created: TikTok adds vertical_sensitivity_id "0" (its default) to targeting_spec. It is the ad group's own setting, so it is
+// restated as read; a setting no table lists still refuses, but as AMCP's own limit (CAPABILITY_UNAVAILABLE, nothing sent, Ads Manager), not as a caller's mistake.
+const liveSpec = {
+  brand_safety_type: 'NO_BRAND_SAFETY',
+  gender: 'GENDER_UNLIMITED',
+  location_ids: ['102358'],
+  spending_power: 'ALL',
+  vertical_sensitivity_id: '0',
+};
+test('the live read with vertical_sensitivity_id "0" restates it, and the age edit prepares and keeps it', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = group({targeting_optimization_mode: 'MANUAL', targeting_spec: structuredClone(liveSpec)});
+    const partial = await f.prepare({adgroup_id: '300', targeting_spec: {age_groups: ['AGE_25_34', 'AGE_35_44']}});
+    assert.equal(
+      partial.error?.code,
+      'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE',
+      JSON.stringify(partial).slice(0, 400),
+    );
+    assert.doesNotMatch(partial.error.message, /does not know/);
+    assert.equal(partial.error.details.fix[0].value.vertical_sensitivity_id, '0');
+    const p = await f.prepare({
+      adgroup_id: '300',
+      targeting_spec: {...liveSpec, age_groups: ['AGE_25_34', 'AGE_35_44']},
+    });
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
+    assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
+    assert.equal(f.writes[0].targeting_spec.vertical_sensitivity_id, '0');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a setting no table lists refuses as AMCP’s own limit: it cannot restate it, nothing was sent, edit it in TikTok Ads Manager', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = group({
+      targeting_optimization_mode: 'MANUAL',
+      targeting_spec: {...structuredClone(liveSpec), mystery_setting: ['1']},
+    });
+    const r = await f.prepare({adgroup_id: '300', targeting_spec: {...liveSpec, age_groups: ['AGE_25_34']}});
+    assert.equal(r.error?.code, 'CAPABILITY_UNAVAILABLE', JSON.stringify(r).slice(0, 500));
+    assert.match(r.error.message, /mystery_setting/);
+    assert.match(r.error.message, /cannot restate/);
+    assert.match(r.error.message, /Nothing was sent/);
+    assert.match(r.error.message, /Ads Manager/);
+    assert.equal(r.error.remedy.category, 'contract', JSON.stringify(r.error).slice(0, 500));
+    assert.equal(r.error.remedy.owner, 'amcp');
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
 });

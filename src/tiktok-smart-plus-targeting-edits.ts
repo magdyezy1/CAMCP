@@ -38,7 +38,8 @@ const manualExtra = [
 ];
 // A placement-level control listed under neither mode ("It only takes effect when TikTok Ad Network placement is selected") and returned inside targeting_spec:
 // kept and restated under both modes, since dropping it would let ads serve on apps the advertiser blocked.
-const modeFree = ['blocked_pangle_app_ids'];
+// vertical_sensitivity_id is TikTok's brand-safety default ("0" on an ad group AMCP created, seen on a live read): restated as read, and sent as given when the caller names it.
+const modeFree = ['blocked_pangle_app_ids', 'vertical_sensitivity_id'];
 // Read back by TikTok and listed by no update table: restated only as read, never changed (the response example's targeting_spec carries brand_safety_type).
 const echoed = ['brand_safety_type', 'app_targeting_type'];
 const editKeys = (mode: string, suggest: boolean, catalog: boolean): string[] => [
@@ -251,13 +252,20 @@ export function targetingEditPrerequisites(
   // A setting TikTok returns that no table lists cannot be restated, so an edit that restates the targeting would lose it.
   const lost = Object.keys(cur).filter(k => !known.has(k) && filled(cur[k]) && /^[a-z][a-z0-9_]{0,63}$/.test(k));
   if (lost.length && (sent || mode !== curMode))
-    invalid(
-      'targeting_spec',
+    // AMCP's own limit, not the caller's mistake: a capability refusal (contract, AMCP), so no advice to correct the argument.
+    throw new MirrorError(
+      'CAPABILITY_UNAVAILABLE',
       'Ad group ' +
         id +
-        ' has targeting settings this edit does not know (' +
+        ' has targeting settings AMCP cannot restate yet (' +
         lost.join(', ') +
-        '), which a restated targeting would lose. Edit its targeting where they were set.',
+        '), and a restated targeting would lose them. Nothing was sent. Edit its targeting in TikTok Ads Manager.',
+      {
+        field: 'targeting_spec',
+        unrestatable: lost,
+        alternatives: [{provider_interface: 'TikTok Ads Manager', meaning: 'Edit the ad group’s targeting there.'}],
+        submission: 'not_sent',
+      },
     );
   const kept: JsonObject = {};
   for (const k of allowed) if (filled(cur[k])) kept[k] = cur[k];
