@@ -816,6 +816,24 @@ test('catalog ad: product information CATALOG takes catalog tags and card types;
     'INVALID_TIKTOK_SMART_PLUS_AD',
     'ad_configuration.product_info.catalog_tag_list',
   );
+  // the old first refusal of an e-commerce ad with a bad tag list (3b86d0f0): the e-commerce message, and the tags judged before the cards
+  for (const tags of [['PRICE', 'BOGUS'], []])
+    assert.throws(
+      () => {
+        const body = catalogAd({
+          product_info_enabled: 'CATALOG',
+          product_info: {catalog_tag_list: tags, product_card_type: ['PRODUCT_CARD', 'PRODUCT_CARD']},
+        });
+        assertTiktokSmartPlusAd(adCall(body), body);
+      },
+      e => {
+        const v = e.details.violations ?? [e.details];
+        return (
+          v[0].field === 'ad_configuration.product_info.catalog_tag_list' &&
+          /up to four of PRICE/.test(v[0].message ?? e.message)
+        );
+      },
+    );
   adNo(catalogAd({product_info_enabled: 'LOTS'}), 'ad_configuration.product_info_enabled');
   adOk(catalogAd({deeplink_utm_params: [{key: 'utm_source', value: 'tiktok'}]}));
   adNo(catalogAd({deeplink_utm_params: []}), 'ad_configuration.deeplink_utm_params');

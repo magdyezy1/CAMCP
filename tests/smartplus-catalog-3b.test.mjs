@@ -842,6 +842,7 @@ test('editing the ad-level pixel of an app catalog ad reads its campaign (r25-sm
     'the campaign is read',
   );
   assert.doesNotMatch(JSON.stringify(o2o.r.error ?? {}), /not yet in AMCP/);
+  assert.equal(o2o.r.success, true, JSON.stringify(o2o.r.error ?? {}).slice(0, 300));
   assert.equal(o2o.writes, 0);
   const sales = await run({objective_type: 'WEB_CONVERSIONS', sales_destination: 'APP', catalog_enabled: true});
   assert.ok(sales.r.error, 'Sales to an app admits no ad-level pixel');

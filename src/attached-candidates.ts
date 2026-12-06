@@ -120,7 +120,8 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
   // account, or none at all (the whole kind failed, or the run read fewer accounts than the login holds), leaves "exactly one" unproven.
   // A container (a Business Center) the login has no access to (PROVIDER_ACCESS_DENIED: TikTok's permission answer) holds nothing this login can use, so it is
   // skipped and does not leave the list unproven (r25-smartplus-catalog-4, live finding 2026-12-06); any other failure still does.
-  const noAccess = (d: JsonObject) => d.code === 'PROVIDER_ACCESS_DENIED' && typeof d.parent_id === 'string',
+  const noAccess = (d: JsonObject) =>
+      d.code === 'PROVIDER_ACCESS_DENIED' && d.container_denied === true && typeof d.parent_id === 'string',
     diagnostics = (Array.isArray(group.diagnostics) ? group.diagnostics.filter(object) : []).filter(d => !noAccess(d)),
     failed =
       group.complete !== true &&

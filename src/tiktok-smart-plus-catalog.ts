@@ -1269,20 +1269,20 @@ export function checkCatalogConfiguration(
     rule(found, () => {
       const info = c.product_info as JsonObject,
         tags = info.catalog_tag_list,
-        ecommerceKind = Array.isArray(tags) && tags.length > 0 && tags.every(t => has(t, ecommerceTags)),
+        listed = Array.isArray(tags) && tags.length > 0,
+        // Each path keeps its old default: the lead one is e-commerce only when every tag is an e-commerce tag, any other path is GENERIC only when every tag is a GENERIC_ one
+        // (so an e-commerce ad with a bad tag list hears the e-commerce message it always did).
+        ecommerceKind = lead
+          ? listed && (tags as unknown[]).every(t => has(t, ecommerceTags))
+          : !(listed && (tags as unknown[]).every(t => typeof t === 'string' && t.startsWith('GENERIC_'))),
         other = Object.keys(info).find(k => k !== 'catalog_tag_list' && k !== 'product_card_type');
       if (other)
         invalid(
           at + 'product_info.' + (/^[a-z_]{1,64}$/.test(other) ? other : 'key'),
           'The catalog version of product information takes catalog_tag_list and product_card_type only.',
         );
-      if (info.product_card_type !== undefined && !uniqueOf(info.product_card_type, cardTypes, 1, cardTypes.length))
-        invalid(
-          at + 'product_info.product_card_type',
-          'product_card_type lists at least one of ' + cardTypes.join(', ') + '.',
-        );
       if (ecommerceKind) {
-        if (!uniqueOf(tags, ecommerceTags, 1, 4))
+        if (tags !== undefined && !uniqueOf(tags, ecommerceTags, 1, 4))
           invalid(
             at + 'product_info.catalog_tag_list',
             'catalog_tag_list lists up to four of ' + ecommerceTags.join(', ') + ' for an e-commerce catalog.',
@@ -1301,6 +1301,12 @@ export function checkCatalogConfiguration(
         invalid(
           at + 'product_info.catalog_tag_list',
           'catalog_tag_list lists up to two GENERIC_* tags of the catalog (GENERIC_RATING, GENERIC_PRICE and so on); three only when GENERIC_PRICE and GENERIC_SALE_PRICE are both listed.',
+        );
+      // After the tags, as both old paths judged them first.
+      if (info.product_card_type !== undefined && !uniqueOf(info.product_card_type, cardTypes, 1, cardTypes.length))
+        invalid(
+          at + 'product_info.product_card_type',
+          'product_card_type lists at least one of ' + cardTypes.join(', ') + '.',
         );
     });
 }
@@ -1446,9 +1452,11 @@ function catalogCreativeInfoChange(
   // MULTI_SHOW is in the update page's enum (a read may return it); up to four values.
   if (changed('catalog_media_settings') && !uniqueOf(media, [...mediaSettings, 'MULTI_SHOW'], 1, 4))
     return fixable('catalog_media_settings lists one to four of VIDEO, IMAGE, TEMPLATE_VIDEO and MULTI_SHOW.');
+  // A value the read returned (restated, not changed) is judged by its pairing only, never by its value (a numeric ID, or a value AMCP does not know, is the read's).
   if (
     (changed('catalog_template_video_id') || (template !== undefined && changed('catalog_media_settings'))) &&
-    (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO')))
+    ((changed('catalog_template_video_id') && !idOk(template)) ||
+      !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO')))
   )
     return fixable(
       'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',
@@ -1456,7 +1464,8 @@ function catalogCreativeInfoChange(
   // (the pairing is judged when the media changed too: a carousel that stays needs IMAGE; `restateConfiguration` already drops the one a dropped IMAGE leaves behind)
   if (
     (changed('catalog_carousel_settings') || (carousel !== undefined && changed('catalog_media_settings'))) &&
-    (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE')))
+    ((changed('catalog_carousel_settings') && !uniqueOf(carousel, carouselSettings, 1, 3)) ||
+      !(Array.isArray(media) && media.includes('IMAGE')))
   )
     return fixable(
       'catalog_carousel_settings lists one to three of IMAGE_CAROUSEL, COLLAGE_CAROUSEL and SINGLE_IMAGE, and goes with IMAGE in catalog_media_settings.',

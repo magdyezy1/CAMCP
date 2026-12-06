@@ -612,6 +612,28 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
     {ad: '1', push: false},
   ).config;
   assert.deepEqual(dropped.catalog_creative_info, {catalog_media_settings: ['VIDEO']});
+  // S2-4: the page's two carousel limits are TikTok's to answer, so neither is an AMCP refusal
+  assert.deepEqual(changedKeyViolations(heldCarousel, dropped), []);
+  const otherCarousel = {
+    ...heldCarousel,
+    catalog_creative_info: {...heldCarousel.catalog_creative_info, catalog_carousel_settings: ['SINGLE_IMAGE']},
+  };
+  assert.ok(changedKeyViolations(heldCarousel, otherCarousel).every(v => v.alternatives?.[0]?.kind !== 'api_limit'));
+  // a restated template that is a number, and a carousel value AMCP does not know, are the read's: a media-only edit keeps judging pairings only
+  const odd = {
+    ...heldCarousel,
+    catalog_creative_info: {
+      catalog_media_settings: ['IMAGE', 'TEMPLATE_VIDEO'],
+      catalog_template_video_id: 123,
+      catalog_carousel_settings: ['NEW_KIND'],
+    },
+  };
+  const widened = restateConfiguration(
+    odd,
+    {catalog_creative_info: {catalog_media_settings: ['IMAGE', 'TEMPLATE_VIDEO', 'VIDEO']}},
+    {ad: '1', push: false},
+  ).config;
+  assert.deepEqual(changedKeyViolations(odd, widened), []);
   // an ad whose read holds no catalog creatives is not given any: a switch of kind, refused with the fix (a new ad)
   const switchOn = changedKeyViolations(all, {...all, catalog_creative_info: {catalog_media_settings: ['IMAGE']}});
   assert.match(switchOn[0].alternatives[0].text, /Create a new ad/);
@@ -1067,10 +1089,20 @@ test('a Business Center the login has no access to is skipped; any other failed 
   const q = {kind: 'catalogs', account_id: tt};
   const denied = {
     code: 'PROVIDER_ACCESS_DENIED',
+    container_denied: true,
     parent_id: '7299',
     provider: {code: '40001', message: 'No permission'},
   };
   assert.equal(attachedFrom(doc([denied]), 'tiktok_native_action', q).state, 'read');
+  // a denial that is not of the Business Center's own catalog list (a catalog's assignment read, or another provider's diagnostic) leaves the list incomplete,
+  // also when its parent_id is the container of a kept asset: never an automatic fill from it
+  const partly = {
+    code: 'PROVIDER_ACCESS_DENIED',
+    parent_id: '7200',
+    provider: {code: '40001', message: 'No permission'},
+  };
+  assert.equal(attachedFrom(doc([partly]), 'tiktok_native_action', q).state, 'incomplete');
+  assert.equal(attachedFrom(doc([{...partly, parent_id: '7299'}]), 'tiktok_native_action', q).state, 'incomplete');
   const broken = {code: 'PLATFORM_ERROR', parent_id: '7298', provider: {code: '50000', message: 'synthetic failure'}};
   const mixed = attachedFrom(doc([denied, broken]), 'tiktok_native_action', q);
   assert.equal(mixed.state, 'incomplete');

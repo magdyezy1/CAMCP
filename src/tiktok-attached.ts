@@ -730,7 +730,9 @@ async function fillCatalog(
   if (!campaign || !catalogFillCampaign(campaign, b)) return;
   const kinds = catalogKindsFor(campaign);
   // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
-  const why = incompleteWhy(lookup, typed);
+  const why = incompleteWhy(lookup, typed),
+    // What TikTok answered for each failed Business Center, in every refusal of an incomplete list (a live check shows it).
+    failedDetails = lookup.failures?.length ? {failed_business_centers: lookup.failures} : {};
   if (!lookup.candidates.length)
     // One code for every F2 refusal (review S3-3 of 3a): the fix is a catalog, a Sync or the typed IDs, not the body.
     throw refusal(
@@ -791,7 +793,9 @@ async function fillCatalog(
         };
       },
     );
-    throw why ? new MirrorError(choice.code, choice.message + ' ' + why, choice.details, choice.status) : choice;
+    throw why
+      ? new MirrorError(choice.code, choice.message + ' ' + why, {...choice.details, ...failedDetails}, choice.status)
+      : choice;
   }
   if (usable.length === 1 && lookup.state === 'read') {
     const only = usable[0]!;
@@ -805,9 +809,7 @@ async function fillCatalog(
       (why ?? attachedMissing(lookup.state, 'catalog', lacks)) +
       // A catalog whose read failed says why it cannot be used, beside the sentence of a list that was not read to its end (F2).
       (lookup.state !== 'read' && (unknown.length || listed) ? ' ' + lacks : ''),
-    {
-      account_id: advertiser,
-    },
+    {account_id: advertiser, ...failedDetails},
   );
 }
 /**
