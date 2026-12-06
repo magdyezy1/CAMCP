@@ -160,6 +160,7 @@ import {tiktokSmartPlusAdFamily} from './tiktok-smart-plus-ads.js';
 import {tiktokSmartPlusBudgetFamily} from './tiktok-smart-plus-budgets.js';
 import {tiktokSmartPlusCampaignUpdateFamily} from './tiktok-smart-plus-campaign-updates.js';
 import {tiktokSmartPlusCampaignFamily} from './tiktok-smart-plus-campaigns.js';
+import {tiktokCampaignCopyFamily, tiktokSmartPlusCampaignCopyFamily} from './tiktok-copy-tasks.js';
 import {tiktokSmartPlusDeletionFamily} from './tiktok-smart-plus-deletions.js';
 import {tiktokSmartPlusAppealFamily} from './tiktok-smart-plus-appeals.js';
 import {tiktokSmartPlusMaterialStatusFamily} from './tiktok-smart-plus-material-status.js';
@@ -357,6 +358,8 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     tiktokSmartPlusBudgetFamily, // tiktok_smart_plus_budgets
     tiktokSmartPlusCampaignUpdateFamily, // tiktok_smart_plus_campaign_edits
     tiktokSmartPlusCampaignFamily, // tiktok_smart_plus_campaigns
+    tiktokCampaignCopyFamily, // tiktok_campaign_copy_tasks
+    tiktokSmartPlusCampaignCopyFamily, // tiktok_smart_plus_campaign_copy_tasks
     tiktokSmartPlusDeletionFamily, // tiktok_smart_plus_deletions
     tiktokSmartPlusAppealFamily, // tiktok_smart_plus_appeals
     tiktokSmartPlusMaterialStatusFamily, // tiktok_smart_plus_material_status
