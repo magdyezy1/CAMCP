@@ -115,6 +115,43 @@ const known = new Set<string>(
 );
 const filled = (v: unknown) =>
   v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && !v.length);
+/**
+ * An explicit empty list clears a list setting ("no limit"): TikTok's update page (update-an-upgraded-smart-ad-group v1.3, read 2026-12-06) lists the values of each
+ * field and says nothing against an empty list or for omission, so AMCP's nonempty rule was its own and refused what the ad group holds the way back from.
+ * location_ids is required by the page except for a TRAVEL_ENTERTAINMENT campaign that keeps zipcode_ids (judged in the prerequisites, which read the campaign). An omission
+ * stays a refusal (the leave-out guard); only the empty list says "no limit". Sent as given: the read-back is the proof of whether TikTok clears or keeps the old value.
+ */
+export const clearedTargeting = (spec: JsonObject): string[] =>
+  Object.keys(spec).filter(k => Array.isArray(spec[k]) && !spec[k].length);
+const withoutCleared = (spec: JsonObject): JsonObject =>
+  Object.fromEntries(Object.entries(spec).filter(([k]) => !clearedTargeting(spec).includes(k)));
+const clearedText = 'cleared (no limit)';
+/**
+ * The read-back's evidence of each clear: a key the read leaves out, null or [] is cleared (live, 2026-12-06: TikTok's get has no key for a list setting with no value);
+ * only a nonempty value still held means TikTok kept it and the clear was not applied, and that value is shown. The check's status comes from the same rule
+ * (src/verification-reads.ts: an empty list sent equals nothing read).
+ */
+export function clearObserved(b: JsonObject, actual: unknown): JsonObject | undefined {
+  const names = obj(b.targeting_spec) ? clearedTargeting(b.targeting_spec) : [];
+  if (!names.length) return undefined;
+  const row = obj(actual) && obj(actual.targeting_spec) ? actual.targeting_spec : {},
+    notApplied: JsonObject = {},
+    applied: string[] = [];
+  for (const k of names)
+    if (filled(row[k])) notApplied[k] = {read: row[k]};
+    else applied.push(k);
+  return {
+    clear_check: {
+      applied,
+      not_applied: notApplied,
+      meaning: Object.keys(notApplied).length
+        ? 'TikTok kept the old value of ' +
+          Object.keys(notApplied).join(', ') +
+          ': the clear was not applied (the value it still holds is shown).'
+        : 'Each cleared setting reads back as no value.',
+    },
+  };
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const label = (mode: string, suggest: boolean) =>
   mode === 'MANUAL'
@@ -159,14 +196,16 @@ export function assertTargetingEditShape(b: JsonObject, invalid: Invalid): void 
   for (const k of readOnlyTargeting) if (spec[k] !== undefined) invalid('targeting_spec/' + k, readOnlyRefusal(k));
   // Catalog ad groups are told apart by their state, so the shape admits their keys and the review judges the rest.
   if (mode !== undefined) checkKeys(spec, mode as string, b.suggestion_audience_enabled === true, true, invalid);
-  validateTiktokTargeting(spec, invalid, {path: 'targeting_spec/', requireLocations: false});
+  // An explicit empty list clears its setting, so the value rules judge what is left.
+  const set = withoutCleared(spec);
+  validateTiktokTargeting(set, invalid, {path: 'targeting_spec/', requireLocations: false});
   if (
     spec.spc_audience_age !== undefined &&
     !['ALL', 'OVER_EIGHTEEN', 'OVER_TWENTY_FIVE'].includes(spec.spc_audience_age)
   )
     invalid('targeting_spec/spc_audience_age', 'spc_audience_age must be ALL, OVER_EIGHTEEN or OVER_TWENTY_FIVE.');
-  assertCatalogManualTargeting(spec, invalid);
-  assertShoppingRetargeting(spec, invalid);
+  assertCatalogManualTargeting(set, invalid);
+  assertShoppingRetargeting(set, invalid);
   for (const k of ['smart_interest_behavior_enabled', 'smart_audience_enabled'])
     if (spec[k] !== undefined && typeof spec[k] !== 'boolean') invalid('targeting_spec/' + k, k + ' is true or false.');
   const pangle = spec.blocked_pangle_app_ids;
@@ -214,7 +253,7 @@ function handBack(plan: CompiledRequest, names: string[], merged: JsonObject, mo
       names.length +
       ' targeting setting(s) this request leaves out (' +
       names.join(', ') +
-      '), and TikTok may take a targeting_spec as the whole targeting, so AMCP never sends part of one. Send the complete targeting (details.fix) as targeting_spec; details.next_call is that call. Nothing was sent.',
+      '), and TikTok may take a targeting_spec as the whole targeting, so AMCP never sends part of one. To remove a limit instead, send that setting as an empty list (no limit); location_ids stays required. Send the complete targeting (details.fix) as targeting_spec; details.next_call is that call. Nothing was sent.',
     {
       field: 'targeting_spec',
       fix_base: 'payload',
@@ -272,7 +311,21 @@ export function targetingEditPrerequisites(
     checkKeys(sent, mode, suggest, catalog, invalid, heldKeys);
     if (Array.isArray(sent.age_groups) && sent.age_groups.includes('AGE_13_17') && !tiktokSmartPlusAppAdgroup(g))
       invalid('targeting_spec/age_groups', 'Only app promotion ad groups may target 13 to 17 year olds.');
-    adgroupSettingsCampaignCheck({}, sent, campaign, invalid);
+    // The page (update-an-upgraded-smart-ad-group v1.3, read 2026-12-06): a TRAVEL_ENTERTAINMENT campaign sets location_ids or zipcode_ids or both; any other Smart+ campaign requires location_ids.
+    if (
+      Array.isArray(sent.location_ids) &&
+      !sent.location_ids.length &&
+      !(
+        campaign.catalog_type === 'TRAVEL_ENTERTAINMENT' &&
+        Array.isArray(sent.zipcode_ids) &&
+        sent.zipcode_ids.length > 0
+      )
+    )
+      invalid(
+        'targeting_spec/location_ids',
+        'location_ids cannot be cleared: TikTok’s Upgraded Smart+ ad group update requires location_ids (update-an-upgraded-smart-ad-group v1.3, read 2026-12-06), except for a TRAVEL_ENTERTAINMENT campaign that keeps zipcode_ids.',
+      );
+    adgroupSettingsCampaignCheck({}, withoutCleared(sent), campaign, invalid);
   }
   const rta = campaign.rta_id !== undefined && campaign.rta_id !== null && !['', '0'].includes(String(campaign.rta_id));
   if (rta) {
@@ -344,8 +397,11 @@ export function targetingEditChanges(b: JsonObject, g: JsonObject): JsonObject {
     ].sort(),
     before = tiktokTargetingProjection(cur, names),
     after = sent ? tiktokTargetingProjection(sent, names) : before,
+    clearing = sent ? clearedTargeting(sent) : [],
     fields: JsonObject = {},
     unchanged: string[] = [];
+  // A clear of a setting the ad group holds is shown as such; one of a setting it does not hold changes nothing.
+  for (const k of clearing) after[k] = filled(cur[k]) ? clearedText : (before[k] ?? null);
   for (const k of names)
     if (same(before[k] ?? null, after[k] ?? null)) unchanged.push(k);
     else fields[k] = {before: before[k] ?? null, after: after[k] ?? null};
@@ -358,6 +414,13 @@ export function targetingEditChanges(b: JsonObject, g: JsonObject): JsonObject {
     },
     fields,
     unchanged,
+    ...(clearing.some(k => filled(cur[k]))
+      ? {
+          cleared: clearing.filter(k => filled(cur[k])),
+          cleared_meaning:
+            'Cleared settings are sent as an empty list (no limit), which widens who the ad group reaches. TikTok’s update page does not say whether an empty list clears or is ignored, so the read-back decides: a value TikTok still holds is reported as a clear that was not applied.',
+        }
+      : {}),
     ...(Object.keys(readOnlyHeld(cur)).length
       ? {
           kept_by_tiktok: {

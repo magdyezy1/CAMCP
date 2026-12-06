@@ -32,6 +32,9 @@ export function differing(expected: any, actual: any, path = '', out: string[] =
     String(expected) === String(actual)
   )
     return out;
+  // An empty list that was sent is what a read that returns nothing for the field holds: TikTok's get leaves out a list setting that has no value (live, 2026-12-06),
+  // so a cleared setting reads back as absent. A value the read still holds differs, as before.
+  else if (Array.isArray(expected) && !expected.length && (actual === undefined || actual === null)) return out;
   else if (fingerprint(expected) !== fingerprint(actual ?? null)) out.push(path);
   return out;
 }
