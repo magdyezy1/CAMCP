@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {MirrorError} from './errors.js';
 import {tiktokEndCardAllowlistRefusal, usesEndCards} from './tiktok-smart-plus-end-cards.js';
+import {allowlistExtras, tiktokExtrasAllowlistRefusal} from './tiktok-smart-plus-creative-extras.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
@@ -170,10 +171,21 @@ export const tiktokAllowlistRefusalBoth =
 export function withAllowlistHint(e: unknown, plan?: CompiledRequest): unknown {
   if (!(e instanceof MirrorError) || e.details?.provider_code !== 40118) return e;
   const cards = usesEndCards(plan),
-    materials = !!plan && obj(plan.body) && keptMaterials(plan.body.creative_list).length > 0;
-  if (plan && !cards && !materials) return e;
-  const sentence =
-    cards && materials ? tiktokAllowlistRefusalBoth : cards ? tiktokEndCardAllowlistRefusal : tiktokAllowlistRefusal;
+    materials = !!plan && obj(plan.body) && keptMaterials(plan.body.creative_list).length > 0,
+    // r25-m4b-smartcreative: playables and a viewability or brand safety partner are allowlist-only too; a request that uses any of them names all it uses.
+    extras = allowlistExtras(plan);
+  if (plan && !cards && !materials && !extras.length) return e;
+  const sentence = extras.length
+    ? tiktokExtrasAllowlistRefusal([
+        ...(cards ? ['end_card_list (end cards)'] : []),
+        ...(materials ? ['a creative kept by its ad_material_id'] : []),
+        ...extras,
+      ])
+    : cards && materials
+      ? tiktokAllowlistRefusalBoth
+      : cards
+        ? tiktokEndCardAllowlistRefusal
+        : tiktokAllowlistRefusal;
   return new MirrorError(e.code, e.message, {...e.details, allowlist: sentence}, e.status, e.retryable);
 }
 

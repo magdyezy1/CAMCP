@@ -87,8 +87,30 @@ import {
   leadCreative,
   leadCreativeInfo,
 } from './tiktok-smart-plus-catalog.js';
+import {
+  checkAddOnState,
+  checkAutoDisclaimer,
+  checkCtaList,
+  checkCustomIdentity,
+  checkCustomIdentityState,
+  checkDisclaimer,
+  checkExtrasState,
+  checkPlayables,
+  checkAddOns,
+  checkTrackingExtras,
+  extrasImpact,
+  isCustomIdentityAd,
+  portfolioAsked,
+  projectExtras,
+} from './tiktok-smart-plus-creative-extras.js';
 
 /**
+ * r25-m4b-smartcreative (A4, A6, A10 except end cards, A13; "Create an Upgraded Smart+ Ad", read 2026-12-06): a non-Spark ad under a custom identity
+ * (`ad_configuration.identity_type` CUSTOMIZED_USER, uploads only, with its ad texts and optionally `call_to_action_list`), refused unless the ad group's
+ * own row says it does not deliver on the TikTok placement; add-ons (`interactive_add_on_list`), playables (`playable_list`), disclaimers
+ * (`disclaimer`, `auto_disclaimer_types`) and third-party tracking in `tracking_info`. Their rules and sentences are
+ * src/tiktok-smart-plus-creative-extras.ts, with the page evidence word for word.
+ *
  * r25-smartplus-catalog (create-an-upgraded-smart-ad, create-upgraded-smart-e-commerce-catalog-ads and create-upgraded-smart-catalog-ads-for-app, read 2026-12-04):
  * an ad of a catalog ad group (the ad group row carries a `catalog_id`) is created here too. Its products are chosen by `ad_configuration.product_specific_type`
  * (ALL, PRODUCT_SET with `product_set_id`, CUSTOMIZED_PRODUCTS with `product_ids` or `sku_ids`; UNSET without a catalog); its creatives are either posts or
@@ -171,6 +193,10 @@ const topKeys = [
   // (src/tiktok-smart-plus-end-cards.ts). It is allowlist-only at TikTok, which decides; `interactive_add_on_list`, which the page says
   // cannot go with it, stays outside the contract.
   'end_card_list',
+  // r25-m4b-smartcreative (A10; src/tiktok-smart-plus-creative-extras.ts): add-ons, playables (allowlist-only) and the disclaimer of an ad.
+  'interactive_add_on_list',
+  'playable_list',
+  'disclaimer',
   // r25-m4b-smartlead (src/tiktok-smart-plus-lead-ads.ts): the destination keys of the lead generation ads other than the Instant Form one.
   'auto_message_list',
   'multi_dest_list',
@@ -204,7 +230,14 @@ export const tiktokSmartPlusAdKind = (p: CompiledRequest) =>
  */
 export function tiktokSmartPlusAdDefaults(path: string, body: unknown): void {
   // A catalog carousel is no upload: its dark_post_status is the catalog creatives' own (r25-smartplus-catalog).
-  if (path !== tiktokSmartPlusAdPath || !obj(body) || listKind(body.creative_list) !== 'push' || catalogCreative(body))
+  // An ad under a custom identity publishes no post (dark_post_status is valid for Spark Ads Push only).
+  if (
+    path !== tiktokSmartPlusAdPath ||
+    !obj(body) ||
+    listKind(body.creative_list) !== 'push' ||
+    catalogCreative(body) ||
+    isCustomIdentityAd(body)
+  )
     return;
   if (obj(body.ad_configuration) && body.ad_configuration.dark_post_status === undefined)
     body.ad_configuration = {...body.ad_configuration, dark_post_status: 'ON'};
@@ -243,7 +276,8 @@ type Identity = {type: string; id: string; bc?: string; items: string[]; push: b
 /** One entry per identity named by the creatives, with the posts it must own and whether an upload is published under it. */
 function identities(list: JsonObject[]): Identity[] {
   const out = new Map<string, Identity>();
-  for (const c of infos(list)) {
+  // A creative of an ad under a custom identity names none (its identity is the ad's, in ad_configuration): it has no identity to read.
+  for (const c of infos(list).filter(c => typeof c.identity_type === 'string')) {
     const bc = c.identity_authorized_bc_id as string | undefined,
       key = c.identity_type + ':' + c.identity_id + ':' + (bc ?? '');
     const i = out.get(key) ?? {
@@ -292,8 +326,13 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
     // A post-based ad takes no ad texts (it uses the post's own); an upload takes them (r25-m4b-smartpush, A5).
     pull = listKind(body.creative_list) === 'pull',
     // `call_to_action_list` is allowed only as the one fixed call to action of a direct message or phone call ad (r25-m4b-smartlead).
+    // r25-m4b-smartcreative (A6): an ad under a custom identity (non-Spark) takes the standard list; Spark Ads on TikTok use the dynamic CTA only.
+    custom = isCustomIdentityAd(body),
     staticCta = leadCtaOnly(body.call_to_action_list) !== undefined,
-    allowed = [...(pull ? topKeys : [...topKeys, 'ad_text_list']), ...(staticCta ? ['call_to_action_list'] : [])];
+    allowed = [
+      ...(pull ? topKeys : [...topKeys, 'ad_text_list']),
+      ...(staticCta || custom ? ['call_to_action_list'] : []),
+    ];
   for (const extra of Object.keys(body).filter(k => !allowed.includes(k)))
     collect(found, () =>
       invalid(
@@ -344,8 +383,14 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   const leadCreatives = catalogCreative(body) && leadCreative(body.creative_list);
   if (leadCreatives) checkLeadCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
   else if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
-  else kind = checkSparkCreatives(body.creative_list, found);
+  else kind = checkSparkCreatives(body.creative_list, found, false, custom ? 'custom' : 'spark');
   checkAdTexts(body.ad_text_list, kind, found, true);
+  if (custom) checkCustomIdentity(body, found, collect, invalid);
+  if (custom && body.call_to_action_list !== undefined && !staticCta) checkCtaList(body.call_to_action_list, found, collect, invalid);
+  if (body.interactive_add_on_list !== undefined)
+    checkAddOns(body.interactive_add_on_list, body.end_card_list, found, collect, invalid);
+  if (body.playable_list !== undefined) checkPlayables(body.playable_list, found, collect, invalid);
+  if (body.disclaimer !== undefined) checkDisclaimer(body.disclaimer, found, collect, invalid);
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
   if (body.deeplink_list !== undefined) collect(found, () => assertDeeplinks(body.deeplink_list));
   if (body.custom_product_page_list !== undefined)
@@ -365,7 +410,16 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
         invalid('landing_page_url_list', 'An Instant Form ad takes page_list and no landing_page_url_list.');
     });
     collect(found, () => assertInstantFormPages(body.page_list));
-    checkAdConfiguration(body.ad_configuration, undefined, found, false, darkPost, staticCta, true, leadCreatives);
+    checkAdConfiguration(
+      body.ad_configuration,
+      undefined,
+      found,
+      false,
+      darkPost,
+      staticCta || custom,
+      true,
+      leadCreatives,
+    );
     collect(found, () => {
       if (obj(body.ad_configuration) && body.ad_configuration.utm_params !== undefined)
         invalid(
@@ -382,7 +436,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
       found,
       false,
       darkPost,
-      staticCta,
+      staticCta || custom,
       true,
       leadCreatives,
     );
@@ -480,7 +534,19 @@ export function assertInstantFormPages(pages: unknown): string {
  * combination of the appendix mixes them. Every rule of every creative is run, and each violation is recorded in `found` (r25-field-tiktok,
  * #6). Returns what the list is, for the rules that depend on it (the ad texts, the dark-post choice).
  */
-export function checkSparkCreatives(list: unknown, found: Violation[], keep = false): ListKind | undefined {
+/**
+ * `mode` (r25-m4b-smartcreative, A4): `spark` names an identity in each creative as always; `custom` is an ad under a custom identity, whose
+ * creatives are uploads that name none (the ad's is in ad_configuration; `aigc_disclosure_type` is theirs); `defer` is an edit, where the ad it
+ * edits says which (a creative that names no identity is judged against that ad in the prerequisites).
+ */
+export type CreativeMode = 'spark' | 'custom' | 'defer';
+const identityKeys = ['identity_type', 'identity_id', 'identity_authorized_bc_id'];
+export function checkSparkCreatives(
+  list: unknown,
+  found: Violation[],
+  keep = false,
+  mode: CreativeMode = 'spark',
+): ListKind | undefined {
   const listed = collect(found, () => {
     if (!Array.isArray(list) || !list.length || list.length > maxCreatives)
       invalid(
@@ -555,7 +621,13 @@ export function checkSparkCreatives(list: unknown, found: Violation[], keep = fa
           'A creative names an existing TikTok post (tiktok_item_id), an uploaded video with its cover (video_info and image_info), or carousel images with music (image_info and music_info).',
         ),
       );
-    for (const key of Object.keys(ci).filter(k => !keysOf[kind].includes(k)))
+    for (const key of Object.keys(ci).filter(
+      k =>
+        !keysOf[kind].includes(k) &&
+        // aigc_disclosure_type is "valid only when identity_type within ad_configuration is CUSTOMIZED_USER": a Spark creative has none; whether an edit's
+        // ad is such an ad is the prerequisites' to say. An identity key of a custom creative is refused above, with its own sentence.
+        !(k === 'aigc_disclosure_type' && kind !== 'pull' && mode !== 'spark'),
+    ))
       collect(found, () =>
         invalid(
           at + '.' + key,
@@ -584,6 +656,28 @@ export function checkSparkCreatives(list: unknown, found: Violation[], keep = fa
               : 'ad_format must be CAROUSEL_ADS for carousel images.',
           );
       });
+    // An ad under a custom identity names its identity once, in ad_configuration; an edit that names none leaves it to the ad (prerequisites).
+    const anonymous = mode === 'custom' || (mode === 'defer' && identityKeys.every(k => ci[k] === undefined));
+    if (mode === 'custom' && named === 'pull')
+      collect(found, () =>
+        invalid(
+          at + '.tiktok_item_id',
+          'An ad under a custom identity (non-Spark) is made of uploaded videos and carousels, never an existing TikTok post.',
+        ),
+      );
+    if (mode === 'custom')
+      for (const key of identityKeys.filter(k => ci[k] !== undefined))
+        collect(found, () =>
+          invalid(
+            at + '.' + key,
+            '"' + key + '" belongs to the ad’s ad_configuration under a custom identity: a creative of such an ad names no identity.',
+          ),
+        );
+    if (named && mode !== 'spark' && ci.aigc_disclosure_type !== undefined)
+      collect(found, () => {
+        if (!['SELF_DISCLOSURE', 'NOT_DECLARED'].includes(ci.aigc_disclosure_type as string))
+          invalid(at + '.aigc_disclosure_type', 'aigc_disclosure_type is SELF_DISCLOSURE or NOT_DECLARED.');
+      });
     if (!named) {
       // Nothing it names: the sentence above says so, and the rules of a post that follow are the identity's.
     } else if (named === 'pull') {
@@ -599,6 +693,7 @@ export function checkSparkCreatives(list: unknown, found: Violation[], keep = fa
         items.add(ci.tiktok_item_id as string);
       }
     } else checkUpload(ci, named, at, found, uploads);
+    if (!anonymous)
     collect(found, () => {
       if (typeof ci.identity_type !== 'string' || !identityTypes[kind].includes(ci.identity_type))
         invalid(
@@ -608,6 +703,7 @@ export function checkSparkCreatives(list: unknown, found: Violation[], keep = fa
             : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
         );
     });
+    if (!anonymous)
     collect(found, () => {
       if (typeof ci.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(ci.identity_id))
         invalid(
@@ -617,6 +713,7 @@ export function checkSparkCreatives(list: unknown, found: Violation[], keep = fa
             : 'identity_id must be the TikTok account identity the upload is published under.',
         );
     });
+    if (!anonymous)
     collect(found, () => {
       if (
         (ci.identity_type === 'BC_AUTH_TT') !== (ci.identity_authorized_bc_id !== undefined) ||
@@ -927,7 +1024,10 @@ export function checkAdConfiguration(
   // creatives from your catalog", valid only when catalog_enabled is true at the campaign level, default false. It is accepted at false
   // only, so that a body copied from a read passes and catalogs stay outside the contract.
   // A create's catalog keys have their own rules (r25-smartplus-catalog, src/tiktok-smart-plus-catalog.ts); an edit keeps the earlier ones.
-  if (creating) checkCatalogConfiguration(c, at, found, collect, invalid, leadCreatives);
+  if (creating) {
+    checkCatalogConfiguration(c, at, found, collect, invalid, leadCreatives);
+    checkAutoDisclaimer(c, at, found, collect, invalid);
+  }
   collect(found, () => {
     if (!creating && c.catalog_creative_toggle !== undefined && c.catalog_creative_toggle !== false)
       invalid(
@@ -956,6 +1056,12 @@ export function checkAdConfiguration(
             'tracking_pixel_id',
             'brand_safety_postbid_partner',
             'tracking_offline_event_set_ids',
+            // r25-m4b-smartcreative (A13): third-party tracking URLs and partners (src/tiktok-smart-plus-creative-extras.ts).
+            'impression_tracking_url',
+            'click_tracking_url',
+            'viewability_postbid_partner',
+            'viewability_vast_url',
+            'brand_safety_vast_url',
             ...(creating ? ['tracking_message_event_set_id'] : []),
           ].includes(k),
       ))
@@ -989,13 +1095,8 @@ export function checkAdConfiguration(
             'tracking_offline_event_set_ids lists 1 to 50 distinct numeric offline event set IDs.',
           );
       });
-      collect(found, () => {
-        if (t.brand_safety_postbid_partner !== undefined && t.brand_safety_postbid_partner !== 'UNSET')
-          invalid(
-            at + 'tracking_info.brand_safety_postbid_partner',
-            'Set brand_safety_postbid_partner to UNSET or leave it out: brand safety partners are outside the qualified Smart+ Spark Ad contract.',
-          );
-      });
+      // r25-m4b-smartcreative (A13): the partners (allowlist-only at TikTok, which decides) and the tracking URLs, https only.
+      checkTrackingExtras(t, at, found, collect, invalid);
     }
   }
   if (c.utm_params !== undefined) {
@@ -1076,7 +1177,13 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
       ),
       ...(assetReads(id, extra) as AssetRead[]),
     );
-  } else
+  } else if (isCustomIdentityAd(b))
+    // An ad under a custom identity: the one identity of ad_configuration (A4), and the library of its uploads.
+    reads.push(
+      catalogIdentityRead(id, b.ad_configuration as JsonObject),
+      ...(assetReads(id, b.creative_list) as AssetRead[]),
+    );
+  else
     reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   if (b.page_list !== undefined || multiInstantForm(b) !== undefined) reads.push(tiktokInstantFormRead(id));
   reads.push(...leadAdReads(id, b));
@@ -1088,7 +1195,8 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
       action: 'tiktok_creative_portfolio_get',
     });
   // The end cards the ad names (r25-m4b-endcards): each is read from the advertiser's own portfolio list, and none is read when the ad has none.
-  reads.push(...endCardReads(id, b.end_card_list));
+  // The add-on cards the ad names are read from the same list (r25-m4b-smartcreative, A10), by their IDs.
+  reads.push(...endCardReads(id, portfolioAsked(b)));
   // The pixel list, when the ad names a pixel (r25-m4-smartedits, T5); the ad group it is judged against is read above.
   const pixel = tiktokAdPixel(b.ad_configuration);
   if (pixel !== undefined) reads.push(tiktokAdPixelRead(id, pixel));
@@ -1178,7 +1286,7 @@ export function validateTiktokSmartPlusAdState(
     if (absent.length)
       throw new MirrorError(
         'STATE_TARGET_MISMATCH',
-        'End card ' +
+        'End card or add-on card ' +
           absent.slice(0, 5).join(', ') +
           (absent.length > 5 ? ' and ' + (absent.length - 5) + ' more' : '') +
           (absent.length === 1 ? ' is' : ' are') +
@@ -1449,7 +1557,8 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   else {
     // A website or Instant Form ad has none of the other destinations' keys (r25-m4b-smartlead).
     for (const key of ['auto_message_list', 'multi_dest_list', 'call_to_action_list'])
-      if (b[key] !== undefined)
+      // The standard list is a non-Spark ad's (r25-m4b-smartcreative, A6), judged by its own shape rule.
+      if (b[key] !== undefined && !(key === 'call_to_action_list' && isCustomIdentityAd(b)))
         invalid(key, 'Ad group ' + b.adgroup_id + ' is not a lead ad group of the destination that takes ' + key + '.');
     const ac = b.ad_configuration as JsonObject;
     if (ac.phone_info !== undefined)
@@ -1481,6 +1590,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       plan,
     );
   if (
+    !isCustomIdentityAd(b) &&
     group.placement_type === 'PLACEMENT_TYPE_NORMAL' &&
     !(Array.isArray(group.placements) && group.placements.includes('PLACEMENT_TIKTOK'))
   )
@@ -1488,6 +1598,9 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       'adgroup_id',
       'Ad group ' + b.adgroup_id + ' excludes the TikTok placement; the Spark Ads in this contract deliver on TikTok.',
     );
+  // r25-m4b-smartcreative (A4): an ad under a custom identity needs the opposite, proved by the ad group's own row and the identity's read.
+  if (isCustomIdentityAd(b)) checkCustomIdentityState(b, group, data, invalid);
+  checkExtrasState(b, group, {app, minis, catalog}, invalid);
   const ads = data.find(d => obj(d.adgroup_ads))?.adgroup_ads as JsonObject | undefined;
   if (!ads) throw new MirrorError('STATE_READ_FAILED', 'The ads of ad group ' + b.adgroup_id + ' were not read.');
   if (ads.at_limit === true)
@@ -1518,6 +1631,8 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     );
   // The end cards the request names are the advertiser's and are of type END_CARD (r25-m4b-endcards).
   checkEndCardState(b.end_card_list, data);
+  // The add-on cards the request names are the advertiser's and are no end cards (r25-m4b-smartcreative, A10).
+  checkAddOnState(b.interactive_add_on_list, data, invalid);
   if (pixel !== undefined) tiktokAdPixelPrerequisites(pixel, group, b.adgroup_id as string, values);
 }
 /** Each identity is available, may use its posts, is not a political account and is in the stated Business Center; each post is its own, of the matching type. */
@@ -1624,9 +1739,16 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
   const ads = data.find(d => obj(d?.adgroup_ads))?.adgroup_ads as JsonObject | undefined;
   // What the ad is made of (r25-m4b-smartpush): existing posts as before, or uploads published as posts of the identity (Spark Ads Push).
   const catalogCreatives = catalogCreative(b),
-    push = listKind(b.creative_list) === 'push' && !catalogCreatives,
+    // An ad under a custom identity (r25-m4b-smartcreative, A4) publishes no post, so it has no profile choice to show.
+    custom = isCustomIdentityAd(b),
+    push = listKind(b.creative_list) === 'push' && !catalogCreatives && !custom,
     dark = ac.dark_post_status === 'OFF' ? 'OFF' : 'ON',
-    what = catalogCreatives
+    what = custom
+      ? creatives(b).length +
+        ' uploaded creative(s) under custom identity ' +
+        String(ac.identity_id) +
+        ' (a non-Spark ad, off the TikTok placement)'
+      : catalogCreatives
       ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' +
         String(leadCreative(b.creative_list) ? leadCreativeInfo(b.creative_list)?.identity_id : ac.identity_id) +
         ')'
@@ -1711,7 +1833,7 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
             }
           : {tiktok_item_id: c.tiktok_item_id, ...who};
     }),
-    ...(catalogCreatives && Array.isArray(b.ad_text_list)
+    ...((catalogCreatives || custom) && Array.isArray(b.ad_text_list)
       ? {ad_texts: (b.ad_text_list as JsonObject[]).map(t => (obj(t) ? t.ad_text : undefined))}
       : {}),
     ...(push
@@ -1726,7 +1848,9 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
       : {}),
     // The end cards the request names, with the allowlist sentence, the caveat that a Spark Ad is outside the scenario TikTok documents them for
     // and, where the ad group does not deliver to the TikTok Ad Network, what the page documents (r25-m4b-endcards; S3-1 of the lead's review).
-    ...endCardImpact(b.end_card_list, group, identityTypeOf(b)),
+    ...endCardImpact(b.end_card_list, group, custom ? 'CUSTOMIZED_USER' : identityTypeOf(b)),
+    // Add-ons, playables, disclaimers, the custom identity and third-party tracking, as the request names them (r25-m4b-smartcreative).
+    ...extrasImpact(b),
     destination:
       leadAdImpact(b) ??
       (b.page_list !== undefined
@@ -1896,6 +2020,7 @@ export function tiktokSmartPlusAdProjection(row: unknown, kind?: AdKind): JsonOb
     out.ad_configuration = ac;
   }
   leadAdProjection(out, row);
+  projectExtras(out, row);
   return out;
 }
 export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: JsonObject) {
@@ -1907,8 +2032,10 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
   // A catalog carousel reads back with the identity of ad_configuration (create-upgraded-smart-e-commerce-catalog-ads, response example: the creative_info
   // carries identity_type, identity_id and identity_authorized_bc_id), which the request names there and not in the creative (r25-smartplus-catalog).
   // (A lead generic carousel names its identity itself, which the read-back carries as sent.)
+  // An ad under a custom identity reads back as the catalog's does (r25-m4b-smartcreative, A4; UNVERIFIED until the live check LV-43): the identity of
+  // ad_configuration is in each creative_info, which the request names there and not in the creative.
   const creativeList =
-    catalogCreative(b) && !leadCreative(b.creative_list)
+    (catalogCreative(b) && !leadCreative(b.creative_list)) || isCustomIdentityAd(b)
       ? (b.creative_list as JsonObject[]).map(c => ({
           ...c,
           creative_info: {
@@ -1927,6 +2054,9 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
       creative_list: creativeList,
       ...(b.ad_text_list !== undefined ? {ad_text_list: b.ad_text_list} : {}),
       ...(b.end_card_list !== undefined ? {end_card_list: b.end_card_list} : {}),
+      ...(b.interactive_add_on_list !== undefined ? {interactive_add_on_list: b.interactive_add_on_list} : {}),
+      ...(b.playable_list !== undefined ? {playable_list: b.playable_list} : {}),
+      ...(b.disclaimer !== undefined ? {disclaimer: b.disclaimer} : {}),
       ...(b.page_list !== undefined
         ? {page_list: b.page_list}
         : b.landing_page_url_list !== undefined
@@ -2018,6 +2148,9 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog-3a.test.mjs',
       'tests/smartplus-catalog-4.test.mjs',
       'tests/smartplus-catalog-3b.test.mjs',
+      'tests/tiktok-smart-plus-custom-identity.test.mjs',
+      'tests/tiktok-smart-plus-addons.test.mjs',
+      'tests/tiktok-smart-plus-tracking-urls.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

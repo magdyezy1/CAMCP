@@ -182,7 +182,17 @@ test('an edit takes the nine tracking_info keys of TikTok’s update page and re
     const unlisted = {app_tracking_info_list: [{app_type: 'APP_ANDROID', app_id: '5000'}], surprise: 'x'};
     // The offline event sets of an app ad (r25-tracking-gaps item 4) are judged by the ad group's kind, so that create is refused after the state reads.
     let kindReads = 0;
-    for (const [name, value] of Object.entries({...listed, ...unlisted})) {
+    // r25-m4b-smartcreative (A13): the four tracking URLs (https only) and the viewability and brand safety partners are taken by a create and an edit
+    // since this package (their own tests: tests/tiktok-smart-plus-tracking-urls.test.mjs), so they leave the keys this test expects refused.
+    const taken = [
+      'viewability_postbid_partner',
+      'viewability_vast_url',
+      'brand_safety_postbid_partner',
+      'brand_safety_vast_url',
+      'impression_tracking_url',
+      'click_tracking_url',
+    ];
+    for (const [name, value] of Object.entries({...listed, ...unlisted}).filter(([k]) => !taken.includes(k))) {
       const created = await f.prepare(lead({}, tracking({[name]: value})), {}, create);
       assertRefused(created, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(created.error.details.field, 'ad_configuration.tracking_info.' + name, name);
@@ -233,12 +243,8 @@ test('an edit takes the nine tracking_info keys of TikTok’s update page and re
       brand_safety_postbid_partner: 'UNSET',
       tracking_pixel_id: '7001',
     });
-    for (const key of [
-      'viewability_postbid_partner',
-      'brand_safety_postbid_partner',
-      'tracking_app_id',
-      'tracking_offline_event_set_ids',
-    ]) {
+    // (The partners are taken since r25-m4b-smartcreative, A13: a partner other than UNSET is TikTok's allowlist to decide.)
+    for (const key of ['tracking_app_id', 'tracking_offline_event_set_ids']) {
       const r = await f.prepare(pixelEdit('5200', '7001', tracking({[key]: listed[key], tracking_pixel_id: '7001'})));
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
       assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + key, key);

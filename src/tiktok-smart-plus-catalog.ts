@@ -851,6 +851,8 @@ export const catalogConfigKeys: readonly string[] = [
   'identity_authorized_bc_id',
   // The lead generic catalog creatives' product display fields (create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05).
   'product_display_field_list',
+  // r25-m4b-smartcreative (A10): the automatic disclaimers of an Auto-Model catalog ad; their rules are src/tiktok-smart-plus-creative-extras.ts's.
+  'auto_disclaimer_types',
 ];
 /** What `product_display_field_list` takes: at most two of these (the lead generic guide's table, read 2026-12-05). */
 const productDisplayFields = [
@@ -1132,8 +1134,10 @@ export function checkCatalogConfiguration(
     if (c.catalog_creative_toggle !== undefined && typeof c.catalog_creative_toggle !== 'boolean')
       invalid(at + 'catalog_creative_toggle', 'catalog_creative_toggle must be true or false.');
   });
+  // r25-m4b-smartcreative (A4): a non-Spark ad under a custom identity names it in ad_configuration without catalog creatives
+  // (src/tiktok-smart-plus-creative-extras.ts holds its rules); a Spark identity there stays refused.
   for (const k of ['identity_type', 'identity_id', 'identity_authorized_bc_id'])
-    if ((!toggle || lead) && c[k] !== undefined)
+    if ((!toggle || lead) && c[k] !== undefined && !(!toggle && !lead && c.identity_type === 'CUSTOMIZED_USER'))
       rule(found, () =>
         invalid(
           at + k,
