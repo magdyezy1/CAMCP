@@ -9,7 +9,7 @@ import {
   catalogManualTargeting,
 } from './tiktok-smart-plus-catalog.js';
 import {adgroupSettingsCampaignCheck} from './tiktok-smart-plus-settings.js';
-import {tiktokClearedTargeting, tiktokClearedText, tiktokFilled} from './tiktok-targeting-clear.js';
+import {tiktokClearCheck, tiktokClearedTargeting, tiktokClearedText, tiktokFilled} from './tiktok-targeting-clear.js';
 import type {Alternative} from './violation-set.js';
 import type {Invalid} from './tiktok-smart-plus-settings.js';
 
@@ -133,23 +133,7 @@ const clearedText = tiktokClearedText;
 export function clearObserved(b: JsonObject, actual: unknown): JsonObject | undefined {
   const names = obj(b.targeting_spec) ? clearedTargeting(b.targeting_spec) : [];
   if (!names.length) return undefined;
-  const row = obj(actual) && obj(actual.targeting_spec) ? actual.targeting_spec : {},
-    notApplied: JsonObject = {},
-    applied: string[] = [];
-  for (const k of names)
-    if (filled(row[k])) notApplied[k] = {read: row[k]};
-    else applied.push(k);
-  return {
-    clear_check: {
-      applied,
-      not_applied: notApplied,
-      meaning: Object.keys(notApplied).length
-        ? 'TikTok kept the old value of ' +
-          Object.keys(notApplied).join(', ') +
-          ': the clear was not applied (the value it still holds is shown).'
-        : 'Each cleared setting reads back as no value.',
-    },
-  };
+  return tiktokClearCheck(names, obj(actual) && obj(actual.targeting_spec) ? actual.targeting_spec : {});
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const label = (mode: string, suggest: boolean) =>

@@ -165,6 +165,9 @@ const targetingLists = [
   'carrier_ids',
   'isp_ids',
 ];
+/** The lists a classic update sent as [] (the read-back's evidence of a clear is on these, whether or not the page documents them). */
+export const classicClearedLists = (body: JsonObject): string[] =>
+  [...documentedClears, ...targetingLists].filter(k => Array.isArray(body[k]) && !body[k].length);
 const sortedText = (v: unknown) => stable(Array.isArray(v) ? [...v].map(x => stable(x)).sort() : v);
 function classicTargetingChanges(body: JsonObject, row: JsonObject): JsonObject | undefined {
   const fields: JsonObject = {},

@@ -10,5 +10,28 @@ export const tiktokFilled = (v: unknown) =>
 /** The settings of a targeting object that a caller sent as an empty list: each says "no limit". */
 export const tiktokClearedTargeting = (spec: JsonObject): string[] =>
   Object.keys(spec).filter(k => Array.isArray(spec[k]) && !spec[k].length);
+/**
+ * The read-back's evidence of each clear: a key the read leaves out, null or [] is cleared; only a nonempty value still held means TikTok kept it and the clear
+ * was not applied, and that value is shown.
+ */
+export function tiktokClearCheck(names: string[], row: JsonObject): JsonObject | undefined {
+  if (!names.length) return undefined;
+  const notApplied: JsonObject = {},
+    applied: string[] = [];
+  for (const k of names)
+    if (tiktokFilled(row[k])) notApplied[k] = {read: row[k]};
+    else applied.push(k);
+  return {
+    clear_check: {
+      applied,
+      not_applied: notApplied,
+      meaning: Object.keys(notApplied).length
+        ? 'TikTok kept the old value of ' +
+          Object.keys(notApplied).join(', ') +
+          ': the clear was not applied (the value it still holds is shown).'
+        : 'Each cleared setting reads back as no value.',
+    },
+  };
+}
 /** How a review says a clear. */
 export const tiktokClearedText = 'cleared (no limit)';

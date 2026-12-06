@@ -124,7 +124,9 @@ import {
   tiktokOperation,
   tiktokStateReads,
 } from './tiktok-state-reads.js';
+import {tiktokClearCheck} from './tiktok-targeting-clear.js';
 import {
+  classicClearedLists,
   tiktokAdgroupUnchangedFields,
   tiktokAdgroupUpdateImpact,
   tiktokAdgroupWithoutUnchanged,
@@ -506,7 +508,10 @@ function tiktokVerification(
   // The keywords of a Search Ads ad group are compared as a set, as the read below shows them (R2.5 M4, package r25-m4-search).
   if (kind === 'adgroup' && Array.isArray(expected.search_keywords))
     expected.search_keywords = tiktokSearchKeywordSet(expected.search_keywords);
+  const cleared = plan.path === '/v1.3/adgroup/update/' ? classicClearedLists(b) : [];
   return ids.map((id: string) => ({
+    // A list sent as [] reads back as no key (live 2026-12-06): the check says whether each reads back empty or still holds its old value.
+    ...(cleared.length ? {observe: (actual: unknown) => tiktokClearCheck(cleared, (actual ?? {}) as JsonObject)} : {}),
     read: {
       ...read('/v1.3/' + kind + '/get/', {
         advertiser_id: plan.accountId,

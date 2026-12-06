@@ -8,6 +8,7 @@ import {
 import {namesSpendField, namesActiveStatus} from '../src/spend-effects.js';
 import {differing} from '../src/verification-reads.js';
 import {spendConfirmationError} from '../src/preflight.js';
+import {providerHooks} from '../src/provider-hooks.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import type {CompiledRequest, JsonObject} from '../src/types.js';
 
@@ -92,7 +93,7 @@ const filled = (r: JsonObject, body: JsonObject = {adgroup_name: 'New name'}) =>
   tiktokAdgroupUpdateImpact(plan, read(row(r)));
   return plan.body as JsonObject;
 };
-test('only the bid field of the ad group’s strategy is restated, per strategy', () => {
+test('only the bid field of the ad groupâ€™s strategy is restated, per strategy', () => {
   // A custom cost-per-click bid: the price, never the conversion price beside it.
   let body = filled({bid_price: 2, conversion_bid_price: 3});
   assert.equal(body.bid_price, 2);
@@ -216,4 +217,50 @@ test('the spend and activation rules still judge only what the caller changed', 
   tiktokAdgroupUpdateImpact(budget, state);
   assert.equal(tiktokAdgroupUnchangedFields(budget, state).includes('budget'), false);
   assert.equal(namesSpendField(tiktokAdgroupWithoutUnchanged(budget, state)), true);
+});
+
+// The read-back of a classic clear (r25-targetclear-global, coordinator review 2026-12-06): TikTok's get leaves the key out after an explicit [] (live 2026-12-06).
+const clearReadBack = (body: JsonObject, live: JsonObject) => {
+  const review = providerHooks('tiktok_native_action')!.review!,
+    plan = update(body),
+    item = review.verification!(
+      plan,
+      {data: {data: {adgroup_id: '9'}}} as never,
+      (path, query) =>
+        ({
+          gateway: 'tiktok_native_action',
+          method: 'GET',
+          path,
+          query,
+          headers: {},
+        }) as unknown as CompiledRequest,
+      () => [],
+    )[0]!,
+    actual = review.observed!(item.read, {data: {list: [live]}} as never) as JsonObject;
+  return {item, actual, changed: differing(item.expected, actual)};
+};
+
+test('classic clear read-back (a): the keys absent or null on the read are verified and the clear check says each reads back as no value', () => {
+  for (const live of [{adgroup_id: '9'}, {adgroup_id: '9', age_groups: null, languages: []}]) {
+    const {item, actual, changed} = clearReadBack({age_groups: [], languages: []}, live);
+    assert.deepEqual(changed, [], 'nothing differs');
+    const check = (item.observe!(actual) as JsonObject).clear_check;
+    assert.deepEqual(check.applied, ['languages', 'age_groups']);
+    assert.deepEqual(check.not_applied, {});
+  }
+});
+
+test('classic clear read-back (b)/(c): a list the read still holds is not applied and its held value is shown, a silent list as well', () => {
+  const {item, actual, changed} = clearReadBack(
+    {age_groups: [], interest_category_ids: []},
+    {adgroup_id: '9', age_groups: ['AGE_25_34'], interest_category_ids: ['1001']},
+  );
+  assert.deepEqual(changed.sort(), ['/age_groups', '/interest_category_ids']);
+  const check = (item.observe!(actual) as JsonObject).clear_check;
+  assert.deepEqual(check.not_applied, {age_groups: {read: ['AGE_25_34']}, interest_category_ids: {read: ['1001']}});
+  assert.match(check.meaning, /not applied/);
+  // A silent list that reads back with the key absent is the same rule: cleared.
+  const ok = clearReadBack({interest_category_ids: []}, {adgroup_id: '9'});
+  assert.deepEqual(ok.changed, []);
+  assert.deepEqual((ok.item.observe!(ok.actual) as JsonObject).clear_check.applied, ['interest_category_ids']);
 });
