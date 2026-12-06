@@ -106,16 +106,25 @@ test('a Tag Manager read is not told its bindings must be checked before executi
   const service = new MirrorService(
     new Registry(),
     store,
-    new NativeTransport(async () => Response.json({account: []})),
+    new NativeTransport(async () =>
+      Response.json({accountId: '111', containerId: '5', name: 'Synthetic', path: 'accounts/111/containers/5'}),
+    ),
   );
   // Proof that the read reaches the delegated compiler: its plan carries the note a live read must not repeat.
   const plan = new DelegatedNativeCompiler().compile('gtm_native_action', {
     operation: 'gtm_ops',
-    arguments: {action: 'LIST_ACCOUNTS'},
+    arguments: {action: 'LOOKUP_CONTAINER', tagId: 'GTM-ABC1234', account_id: '111'},
   });
   assert.ok(plan.readOnly && plan.warnings.some(w => /must be checked before execution/.test(w)));
   const call = (extra = {}) =>
-      service.call('gtm_native_action', {operation: 'gtm_ops', arguments: {action: 'LIST_ACCOUNTS', ...extra}}, actor),
+      service.call(
+        'gtm_native_action',
+        {
+          operation: 'gtm_ops',
+          arguments: {action: 'LOOKUP_CONTAINER', params: {tagId: 'GTM-ABC1234'}, account_id: '111', ...extra},
+        },
+        actor,
+      ),
     r = await call();
   assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
   assert.equal('warnings' in r.data, false);
