@@ -239,6 +239,26 @@ function markAssignment(p: CompiledRequest, bc: string, catalog: string | undefi
 const createPath = /^\/(?:open_api\/)?v1\.3\/catalog\/create\/$/;
 export const bcAssetPath = '/v1.3/bc/asset/get/';
 /**
+ * Whether TikTok's answer says this Business Center holds no assets of the type asked (r25-tiktok-error-truths F2, observed live 2026-12-06): code 40002
+ * and a message like "asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT". It reads
+ * "value is <X>" and "correct is <list>" and requires X to be the type asked and absent from the list; any other 40002 is a failure as before.
+ */
+export function assetTypeNotHeld(code: unknown, message: unknown, asked: unknown): boolean {
+  if (Number(code) !== 40002 || typeof message !== 'string' || typeof asked !== 'string' || !/asset_type/i.test(message))
+    return false;
+  const m = /value is ([A-Za-z_]+)\s*,\s*correct is ([A-Za-z_]+(?:\s*,\s*[A-Za-z_]+)*)/i.exec(message);
+  if (!m) return false;
+  const type = asked.toUpperCase();
+  return m[1]!.toUpperCase() === type && !m[2]!.split(',').some(t => t.trim().toUpperCase() === type);
+}
+/** TikTok's code and message of a thrown refusal (the redacted body it answered, `details.upstream`), when it holds both. */
+export function tiktokAnswerOf(e: unknown): {code: number | string; message: string} | undefined {
+  const up = e instanceof MirrorError ? e.details?.upstream : undefined;
+  return obj(up) && (typeof up.code === 'number' || typeof up.code === 'string') && typeof up.message === 'string'
+    ? {code: up.code, message: up.message}
+    : undefined;
+}
+/**
  * The Business Center's advertisers, one page of `/v1.3/bc/asset/get/` with asset_type ADVERTISER (parameters OBSERVED in the
  * qualified catalog: bc_id, asset_type, filtering, keyword, page, page_size; the page of 2026-12-01 confirms `data.list[].asset_id`
  * as a string and asset_type ADVERTISER/CATALOG/..., see tiktokPageCap): `list` of rows holding `asset_id` (or `advertiser_id`), or of
@@ -320,9 +340,19 @@ async function readIds(
   const all: string[] = [];
   for (let page = 1; page <= 10; page++) {
     const plan = centerRead(read, mark, path, query(page));
-    const answer = await request(plan),
-      envelope = answer.data,
-      data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
+    // r25-tiktok-error-truths F2: a Business Center that cannot hold the asked type holds none of it (an empty, complete list), not a failed read.
+    const asked = query(page).asset_type;
+    let answer: TransportResult;
+    try {
+      answer = await request(plan);
+    } catch (e) {
+      const said = tiktokAnswerOf(e);
+      if (said && assetTypeNotHeld(said.code, said.message, asked)) return {ids: all, complete: true};
+      throw e;
+    }
+    const envelope = answer.data;
+    if (obj(envelope) && assetTypeNotHeld(envelope.code, envelope.message, asked)) return {ids: all, complete: true};
+    const data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
       got = answer.status === 200 ? ids(data) : undefined;
     if (!got) return undefined;
     all.push(...got);

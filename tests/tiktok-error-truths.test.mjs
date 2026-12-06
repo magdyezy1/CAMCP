@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {pageOf} from './helpers/tiktok-page-caps.mjs';
+import {classifyProviderError} from '../dist/src/provider-error-taxonomy.js';
+import {tiktokRejectionIsNonApplied} from '../dist/src/tiktok-write-rejection.js';
+import {assetTypeNotHeld} from '../dist/src/tiktok-catalog-scope.js';
+import {attachedFrom} from '../dist/src/attached-candidates.js';
+import {Store} from '../dist/src/store.js';
+import {AssetDiscovery} from '../dist/server/asset-discovery.js';
+
+/**
+ * r25-tiktok-error-truths (live findings of 2026-12-06, TikTok, read-only calls). F1: TikTok throttles with code 40002 and "OVER_QPS_LIMIT." (HTTP 200).
+ * F2: a Business Center that cannot hold catalogs answers the asset list with code 40002 and "asset_type: value is not one of the allowed values, value is
+ * CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT". Synthetic bodies and IDs; nothing is sent to TikTok.
+ */
+const headers = {get: () => null};
+const classify = (body, readOnly) =>
+  classifyProviderError({gateway: 'tiktok_native_action', status: 200, headers, body, readOnly, inBody: true});
+const qps = {code: 40002, message: 'OVER_QPS_LIMIT.', request_id: 'synthetic'};
+
+test('F1: 40002 OVER_QPS_LIMIT is a throttle, like 40100: retryable for a read, never for a write', () => {
+  const reference = classify({code: 40100, message: 'x'}, true);
+  const read = classify(qps, true);
+  assert.deepEqual(
+    [read.code, read.layer, read.retryable, read.providerCode],
+    ['PLATFORM_RATE_LIMIT', 'rate_limit', true, 40002],
+  );
+  assert.equal(read.documented, false, 'observed, not in the return-code table');
+  assert.deepEqual([read.code, read.layer], [reference.code, reference.layer]);
+  const write = classify(qps, false);
+  assert.deepEqual([write.code, write.layer, write.retryable], ['PLATFORM_RATE_LIMIT', 'rate_limit', false]);
+  assert.equal(classify({...qps, message: 'over_qps_limit'}, true).code, 'PLATFORM_RATE_LIMIT');
+});
+
+test('F1: every other 40002 is unchanged, and the Search-type sentence keeps its class', () => {
+  for (const message of ['Your budget must be $50 or more.', 'Creative portfolio does not exist', '', undefined, 42]) {
+    const other = classify({code: 40002, message}, true);
+    assert.deepEqual([other.code, other.layer, other.retryable], ['PLATFORM_ERROR', 'unknown', false], String(message));
+  }
+  // the message under another code is no throttle
+  assert.notEqual(classify({code: 40000, message: 'OVER_QPS_LIMIT.'}, true).code, 'PLATFORM_RATE_LIMIT');
+  const search = classify(
+    {
+      code: 40002,
+      message:
+        "Your account doesn't have access to this Search campaign type. Request access or choose a type your account supports.",
+    },
+    false,
+  );
+  assert.deepEqual([search.code, search.layer], ['PROVIDER_ACCESS_DENIED', 'app_eligibility']);
+});
+
+test('F1: a throttled write is never a definite rejection, like 40100; a parameter 40002 on a write still is', () => {
+  const plan = {gateway: 'tiktok_native_action', method: 'POST', readOnly: false, path: '/v1.3/campaign/create/'};
+  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40100, message: 'x', data: {}}), false);
+  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {...qps, data: {}}), false);
+  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: 'OVER_QPS_LIMIT', data: {}}), false);
+  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: 'Your budget must be $50 or more.', data: {}}), true);
+  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, data: {}}), true);
+});
+
+const refusal = 'asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT';
+test('F2: the asset_type refusal is read from its own words: the asked type must be the one refused and absent from the allowed list', () => {
+  assert.equal(assetTypeNotHeld(40002, refusal, 'CATALOG'), true);
+  assert.equal(assetTypeNotHeld('40002', refusal, 'CATALOG'), true);
+  assert.equal(assetTypeNotHeld(40002, refusal.replace(/CATALOG/, 'ADVERTISER'), 'ADVERTISER'), true);
+  // another type than the one asked, an allowed list that holds the asked type, another code, another message
+  assert.equal(assetTypeNotHeld(40002, refusal, 'ADVERTISER'), false);
+  assert.equal(assetTypeNotHeld(40002, refusal.replace('MANAGED_BUSINESS_ACCOUNT', 'CATALOG'), 'CATALOG'), false);
+  assert.equal(assetTypeNotHeld(40001, refusal, 'CATALOG'), false);
+  assert.equal(assetTypeNotHeld(40002, 'page_size: number must be most 50', 'CATALOG'), false);
+  assert.equal(assetTypeNotHeld(40002, 'bc_id: value is CATALOG ,correct is TT_ACCOUNT', 'CATALOG'), false);
+  assert.equal(assetTypeNotHeld(40002, undefined, 'CATALOG'), false);
+  assert.equal(assetTypeNotHeld(40002, refusal, undefined), false);
+});
+
+// ---- the sync: two Business Centers, one that cannot hold catalogs ------------------------------------------------------
+
+const key = Buffer.alloc(32, 77).toString('base64'),
+  owner = {tenantId: 'local', userId: 'workspace-admin', role: 'admin'},
+  json = value => new Response(JSON.stringify(value), {status: 200, headers: {'Content-Type': 'application/json'}});
+const tt = '111';
+
+/** `centers`: {bc_id: 'refuses' | 'denied' | 'broken' | catalog ID list}; each catalog is assigned to the advertiser the login holds. */
+function fixture(centers) {
+  const store = new Store(':memory:', key),
+    connection = {
+      id: 'tt-login',
+      tenantId: 'local',
+      gateway: 'tiktok_native_action',
+      accounts: [tt],
+      enabled: true,
+      label: 'Synthetic TikTok',
+      scopes: [],
+      isDefault: true,
+    },
+    sent = [];
+  store.putConnection(owner, connection, {accessToken: 'synthetic-access'});
+  const discovery = new AssetDiscovery(store, async url => {
+    const u = new URL(String(url)),
+      path = u.pathname.replace('/open_api', ''),
+      q = Object.fromEntries(u.searchParams);
+    sent.push({path, query: q});
+    if (path === '/v1.3/bc/get/')
+      return json(pageOf(Object.keys(centers).map(bc_id => ({bc_info: {bc_id, name: 'BC ' + bc_id}})), q));
+    if (path === '/v1.3/bc/asset/get/') {
+      const c = centers[q.bc_id];
+      if (c === 'refuses')
+        return json({
+          code: 40002,
+          message: refusal.replaceAll('CATALOG', q.asset_type),
+          request_id: 'synthetic',
+        });
+      if (c === 'denied') return json({code: 40001, message: 'No permission', request_id: 'synthetic'});
+      if (c === 'broken') return json({code: 40000, message: 'synthetic failure', request_id: 'synthetic'});
+      return json(
+        pageOf(
+          q.asset_type === 'CATALOG' ? c.map(asset_id => ({asset_id, asset_name: 'Shop'})) : [{asset_id: tt}],
+          q,
+        ),
+      );
+    }
+    if (path === '/v1.3/bc/asset/advertiser/assigned/') return json(pageOf([{advertiser_id: tt}], q));
+    throw Error('Unexpected synthetic route ' + path);
+  });
+  return {store, connection, discovery, sent};
+}
+const sync = async (f, kind) => (await f.discovery.sync(f.connection, [kind], () => {}, {accounts: [tt]})).groups[0];
+const q = {kind: 'catalogs', account_id: tt};
+
+test('F2: one Business Center refuses the asset type and one holds a catalog: the catalog is kept, the skip is reported, nothing failed', async () => {
+  const f = fixture({9001: 'refuses', 9002: ['7100']});
+  try {
+    const group = await sync(f, 'catalogs');
+    assert.equal(group.complete, true, JSON.stringify(group.diagnostics));
+    assert.equal(group.diagnostics, undefined);
+    assert.deepEqual(group.assets.map(a => [a.id, a.containerId, a.parentId]), [['7100', '9002', tt]]);
+    assert.deepEqual(group.skipped, [{container: '9001', code: '40002', message: refusal}]);
+    const lookup = attachedFrom({groups: [group]}, 'tiktok_native_action', q);
+    assert.equal(lookup.state, 'read');
+    assert.equal(lookup.failures, undefined);
+    assert.deepEqual(lookup.skipped, group.skipped);
+    assert.deepEqual(lookup.candidates.map(c => c.id), ['7100']);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('F2: the only Business Center refuses the asset type: a complete empty list with the skip named, not an incomplete one', async () => {
+  const f = fixture({9001: 'refuses'});
+  try {
+    const group = await sync(f, 'catalogs');
+    assert.equal(group.complete, true);
+    assert.deepEqual(group.assets, []);
+    assert.equal(group.skipped[0].container, '9001');
+    assert.equal(attachedFrom({groups: [group]}, 'tiktok_native_action', q).state, 'read');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('F2: a real failure and a denied Business Center are what they were: failed (incomplete), and denied (skipped by the reader as before)', async () => {
+  const broken = fixture({9001: 'refuses', 9002: 'broken'});
+  try {
+    const group = await sync(broken, 'catalogs');
+    assert.equal(group.complete, false);
+    assert.deepEqual(group.diagnostics.map(d => d.parent_id), ['9002']);
+    assert.equal(group.skipped.length, 1);
+    const lookup = attachedFrom({groups: [group]}, 'tiktok_native_action', q);
+    assert.equal(lookup.state, 'incomplete');
+    assert.deepEqual(lookup.where, ['9002']);
+    assert.equal(lookup.failures[0].code, '40000');
+  } finally {
+    broken.store.close();
+  }
+  const denied = fixture({9001: 'denied', 9002: ['7100']});
+  try {
+    const group = await sync(denied, 'catalogs');
+    assert.equal(group.skipped, undefined);
+    assert.equal(group.diagnostics.length, 1);
+    assert.equal(group.diagnostics[0].container_denied, true);
+    assert.equal(attachedFrom({groups: [group]}, 'tiktok_native_action', q).state, 'read');
+  } finally {
+    denied.store.close();
+  }
+});
+
+test('F2: the Business Center attachments (ADVERTISER assets) skip a Business Center that cannot hold advertisers the same way', async () => {
+  const f = fixture({9001: 'refuses', 9002: ['7100']});
+  try {
+    const group = await sync(f, 'business_center_links');
+    assert.equal(group.complete, true, JSON.stringify(group.diagnostics));
+    assert.deepEqual(group.assets.map(a => a.id + ' on ' + a.parentId), ['9002 on ' + tt]);
+    assert.equal(group.skipped[0].container, '9001');
+  } finally {
+    f.store.close();
+  }
+});

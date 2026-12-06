@@ -13,9 +13,11 @@ import {attachedAsset, loginErrors, perAccount} from './attached-assets.js';
 import {
   assignedAdvertisers,
   assignedPath,
+  assetTypeNotHeld,
   assignmentQuery,
   bcAdvertisers,
   bcAssetPath,
+  tiktokAnswerOf,
   tiktokCatalogIdPattern,
   tiktokPageCap,
 } from './tiktok-catalog-scope.js';
@@ -201,6 +203,17 @@ async function tiktokBusinessCenters(c: DiscoveryContext): Promise<WorkspaceAsse
 }
 const assignmentReadsPerRun = 200;
 /**
+ * A Business Center whose asset list TikTok refuses because it cannot hold that asset type at all (r25-tiktok-error-truths F2, observed live 2026-12-06: code 40002,
+ * "asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT"): the skipped row `{container, code, message}`,
+ * else undefined (any other failure stays a failure).
+ */
+function skippedContainer(e: unknown, bc: string, asked: string): JsonObject | undefined {
+  const said = tiktokAnswerOf(e);
+  return said && assetTypeNotHeld(said.code, said.message, asked)
+    ? {container: bc, code: String(said.code), message: said.message.slice(0, 200)}
+    : undefined;
+}
+/**
  * The catalogs TikTok assigns to the advertisers this login holds. A catalog belongs to a Business Center, not to an advertiser,
  * so the Business Center is never the proof: the login's Business Centers (/v1.3/bc/get/), each one's catalogs
  * (/v1.3/bc/asset/get/ with asset_type CATALOG) and, per catalog, the advertisers TikTok assigns it to
@@ -212,7 +225,8 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
   const held = new Set(c.connection.accounts),
     bcs = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list, tiktokPageCap.bcGet),
     assets: WorkspaceAsset[] = [],
-    diagnostics: JsonObject[] = [];
+    diagnostics: JsonObject[] = [],
+    skipped: JsonObject[] = [];
   if (bcs.length > 100)
     throw new MirrorError('ASSET_SYNC_LIMIT', 'This login has more than 100 Business Centers.', {}, 409);
   let reads = 0;
@@ -232,6 +246,11 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
         tiktokPageCap.bcAssetGet,
       );
     } catch (e) {
+      const none = skippedContainer(e, bc, 'CATALOG');
+      if (none) {
+        skipped.push(none);
+        continue;
+      }
       const diagnostic = assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'catalogs');
       diagnostics.push({
         ...diagnostic,
@@ -276,6 +295,7 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
   }
   // One catalog may be assigned to several held advertisers: the key is the catalog and its advertiser.
   const unique = [...new Map(assets.map(a => [a.id + ':' + a.parentId, a])).values()];
+  const skippedPart = skipped.length ? {skipped} : {};
   return diagnostics.length
     ? {
         kind: 'catalogs',
@@ -283,8 +303,9 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
         complete: false,
         error: 'Some Business Centers could not be read. Available catalogs are retained.',
         diagnostics,
+        ...skippedPart,
       }
-    : {kind: 'catalogs', assets: unique, complete: true};
+    : {kind: 'catalogs', assets: unique, complete: true, ...skippedPart};
 }
 
 /**
@@ -300,7 +321,8 @@ async function tiktokBusinessCenterLinks(c: DiscoveryContext): Promise<AssetGrou
   const held = new Set(c.connection.accounts),
     bcs = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list, tiktokPageCap.bcGet),
     assets: WorkspaceAsset[] = [],
-    diagnostics: JsonObject[] = [];
+    diagnostics: JsonObject[] = [],
+    skipped: JsonObject[] = [];
   if (bcs.length > 100)
     throw new MirrorError('ASSET_SYNC_LIMIT', 'This login has more than 100 Business Centers.', {}, 409);
   for (const row of bcs) {
@@ -339,9 +361,16 @@ async function tiktokBusinessCenterLinks(c: DiscoveryContext): Promise<AssetGrou
           });
     } catch (e) {
       if (e instanceof MirrorError && loginErrors.includes(e.code)) throw e;
-      diagnostics.push({...assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'business_center_links'), parent_id: bc});
+      const none = skippedContainer(e, bc, 'ADVERTISER');
+      if (none) skipped.push(none);
+      else
+        diagnostics.push({
+          ...assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'business_center_links'),
+          parent_id: bc,
+        });
     }
   }
+  const skippedPart = skipped.length ? {skipped} : {};
   return diagnostics.length
     ? {
         kind: 'business_center_links',
@@ -349,8 +378,9 @@ async function tiktokBusinessCenterLinks(c: DiscoveryContext): Promise<AssetGrou
         complete: false,
         error: 'Some Business Centers could not be read. Available Business Centers are retained.',
         diagnostics,
+        ...skippedPart,
       }
-    : {kind: 'business_center_links', assets, complete: true};
+    : {kind: 'business_center_links', assets, complete: true, ...skippedPart};
 }
 
 export const tiktokLogin: ProviderLogin = Object.freeze({

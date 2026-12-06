@@ -68,6 +68,16 @@ function fixture({centers = {[bc]: shop}, assign = false, bindBc = false, ...res
         ).data;
       if (method === 'GET' && path === '/v1.3/bc/asset/get/') {
         state.assetReads.push(query);
+        // r25-tiktok-error-truths F2: a Business Center that cannot hold the asked type (TikTok's asset_type refusal, observed live 2026-12-06).
+        if (state.notHeld?.[query.asset_type]?.includes(query.bc_id))
+          return Response.json({
+            code: 40002,
+            message:
+              'asset_type: value is not one of the allowed values, value is ' +
+              query.asset_type +
+              ' ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT',
+            request_id: 'synthetic',
+          });
         const c = state.centers[query.bc_id];
         assert.ok(c, 'a read of a Business Center this login does not list: ' + query.bc_id);
         assert.ok(['ADVERTISER', 'CATALOG'].includes(query.asset_type), 'asset_type ' + query.asset_type);
@@ -151,6 +161,31 @@ test('a catalog create that names no Business Center finds the one that lists th
     assert.doesNotMatch(JSON.stringify(p), leaks);
   } finally {
     f.close();
+  }
+});
+
+test('r25-tiktok-error-truths F2: a Business Center that cannot hold advertisers holds none, and the search goes on with the others', async () => {
+  const f = fixture({centers: {9002: unrelated, [bc]: shop}});
+  f.state.notHeld = {ADVERTISER: ['9002']};
+  try {
+    const p = ok(await f.prepare('tiktok_catalog_create', createBody));
+    assert.equal(p.data.request.body.bc_id, bc);
+    assert.ok(
+      f.state.assetReads.some(q => q.bc_id === '9002' && q.asset_type === 'ADVERTISER'),
+      'the refusing Business Center was asked',
+    );
+  } finally {
+    f.close();
+  }
+  // every Business Center refusing leaves none: the advertiser is in no Business Center (the old answer), not a failed read
+  const none = fixture({centers: {9002: unrelated}});
+  none.state.notHeld = {ADVERTISER: ['9002']};
+  try {
+    const r = await none.prepare('tiktok_catalog_create', createBody);
+    assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {writes: none.writes});
+    assert.match(r.error.message, /not a member of a Business Center that holds advertiser/);
+  } finally {
+    none.close();
   }
 });
 

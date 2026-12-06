@@ -172,6 +172,8 @@ export function connectionViews(
           limited = {
             ...g,
             ...(g.diagnostics ? {diagnostics: own} : {}),
+            // A skipped container names a Business Center of the login, which may hold another client's assets (r25-tiktok-error-truths F2).
+            ...(g.skipped ? {skipped: []} : {}),
             ...(g.error ? {error: own.length ? own.map(assetSyncErrorMessage).join(' ') : unreadable} : {}),
           };
         return kinds.includes(g.kind)

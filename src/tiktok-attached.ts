@@ -732,7 +732,11 @@ async function fillCatalog(
   // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
   const why = incompleteWhy(lookup, typed),
     // What TikTok answered for each failed Business Center, in every refusal of an incomplete list (a live check shows it).
-    failedDetails = lookup.failures?.length ? {failed_business_centers: lookup.failures} : {};
+    // and each Business Center TikTok answered cannot hold catalogs at all (skipped, not failed), with TikTok's code and message (r25-tiktok-error-truths F2).
+    failedDetails = {
+      ...(lookup.failures?.length ? {failed_business_centers: lookup.failures} : {}),
+      ...(lookup.skipped?.length ? {skipped_business_centers: lookup.skipped} : {}),
+    };
   if (!lookup.candidates.length)
     // One code for every F2 refusal (review S3-3 of 3a): the fix is a catalog, a Sync or the typed IDs, not the body.
     throw refusal(
@@ -746,7 +750,7 @@ async function fillCatalog(
       {
         field: 'catalog_id',
         account_id: advertiser,
-        ...(lookup.failures?.length ? {failed_business_centers: lookup.failures} : {}),
+        ...failedDetails,
       },
     );
   if (lookup.candidates.length > catalogCandidateLimit)
@@ -822,8 +826,21 @@ async function fillCatalog(
  * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. Any other failure may be transient, and a
  * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
  */
+/** The failure codes a Sync can fix (the login's credential or access); every other failure is met again by the next Sync (r25-tiktok-error-truths F2). */
+const syncFixable = new Set([
+  'AUTH_EXPIRED',
+  'REAUTHORIZATION_REQUIRED',
+  'PROVIDER_ACCESS_DENIED',
+  'PROVIDER_PERMISSION_MISSING',
+  'INSUFFICIENT_SCOPE',
+]);
 const incompleteWhy = (
-  lookup: {state: string; reasons?: readonly string[]; where?: readonly string[]},
+  lookup: {
+    state: string;
+    reasons?: readonly string[];
+    where?: readonly string[];
+    failures?: readonly {code?: string}[];
+  },
   typed: string | undefined,
 ): string | undefined => {
   if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
@@ -833,15 +850,30 @@ const incompleteWhy = (
       : lookup.where?.length
         ? ' (Business Center ' + lookup.where.slice(0, 5).join(', ') + ')'
         : '';
+  const codes = [
+      ...new Set((lookup.failures ?? []).map(f => f.code).filter((c): c is string => !!c && /^[A-Za-z0-9_]{1,64}$/.test(c))),
+    ],
+    answered = codes.length
+      ? ' (TikTok answered ' + codes.join(', ') + '; its message is in details.failed_business_centers)'
+      : '';
   return lookup.reasons.includes('ASSET_SYNC_LIMIT')
     ? 'TikTok’s catalog lists for this login are longer than one read covers' +
         bc +
         ': a Business Center lists more catalogs, mostly other advertisers’, than AMCP can match to advertisers in one run, so it cannot say which catalog belongs to this advertiser, and a Sync reads the same cap again. Send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them), or ask an administrator to bind the catalog to this advertiser.'
-    : 'A Business Center of this login could not be read to the end' +
+    : lookup.reasons.some(r => syncFixable.has(r))
+      ? 'A Business Center of this login could not be read to the end' +
         bc +
         ' (' +
         lookup.reasons.join(', ') +
-        '), so AMCP cannot say which catalog belongs to this advertiser. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself.';
+        '), so AMCP cannot say which catalog belongs to this advertiser. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself.'
+      : // Any other failure (TikTok's own error, an answer AMCP could not use) is met again by a Sync: say what TikTok answered (its message is in details) and offer the IDs.
+        'A Business Center of this login could not be read to the end' +
+        bc +
+        ' (' +
+        lookup.reasons.join(', ') +
+        ')' +
+        answered +
+        ', so AMCP cannot say which catalog belongs to this advertiser. A Sync would read the same answer again: send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them).';
 };
 const catalogLead = (b: JsonObject, campaign: JsonObject): string =>
   'Smart+ campaign ' +

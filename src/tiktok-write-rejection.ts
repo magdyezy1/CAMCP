@@ -43,6 +43,14 @@ export const tiktokRefusalCodes: ReadonlySet<number> = new Set([
   ...eligibilityCodes,
 ]);
 
+/**
+ * TikTok throttles under the generic code 40002 with the message "OVER_QPS_LIMIT." (r25-tiktok-error-truths: observed live 2026-12-06 on a
+ * Smart+ review_info read, HTTP 200, repeated on serial calls minutes apart; not in TikTok's return-code table). Narrow on purpose: any other
+ * 40002 is a refused parameter. It is a throttle, so on a write it stays uncertain exactly like 40100 (never a definite rejection).
+ */
+export const tiktokOverQps = (code: unknown, message: unknown): boolean =>
+  code === 40002 && typeof message === 'string' && /OVER_QPS_LIMIT/i.test(message);
+
 /** No data: absent, null, or an empty object or list. An answer that carries any may describe part of what was applied. */
 const noData = (data: unknown): boolean =>
   data === undefined || data === null || (typeof data === 'object' && Object.keys(data).length === 0);
@@ -58,6 +66,7 @@ export function tiktokRejectionIsNonApplied(plan: CompiledRequest, status: numbe
     status === 200 &&
     typeof body.code === 'number' &&
     tiktokRefusalCodes.has(body.code) &&
+    !tiktokOverQps(body.code, body.message) &&
     noData(body.data)
   );
 }

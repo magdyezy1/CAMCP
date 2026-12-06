@@ -138,6 +138,7 @@ const stageOf = ({
   seen = [],
   failures,
   where,
+  skipped,
 }) => ({
   open: () => async read => {
     const path = read.path.replace(/^\/open_api/, '');
@@ -174,6 +175,7 @@ const stageOf = ({
     ...(reasons ? {reasons} : {}),
     ...(failures ? {failures} : {}),
     ...(where ? {where} : {}),
+    ...(skipped ? {skipped} : {}),
   }),
   learn: () => {},
 });
@@ -234,13 +236,31 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
       /administrator to bind/.test(e.message) &&
       !/Sync the login/.test(e.message),
   );
-  // another failure may pass: a Sync is suggested, and no Business Center is named unless the caller typed it
+  // a failure a Sync can fix (credential or access) suggests a Sync, byte-identical to before, and no Business Center is named unless the caller typed it
   await assert.rejects(
-    discover(group, {catalogs: [], state: 'incomplete', reasons: ['ASSET_RESPONSE_INVALID']}),
+    discover(group, {catalogs: [], state: 'incomplete', reasons: ['AUTH_EXPIRED']}),
     e =>
-      /could not be read to the end \(ASSET_RESPONSE_INVALID\)/.test(e.message) &&
-      /Sync the login/.test(e.message) &&
-      !/Business Center \d/.test(e.message),
+      /could not be read to the end \(AUTH_EXPIRED\), so AMCP cannot say which catalog belongs to this advertiser\. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself\.$/.test(
+        e.message,
+      ) && !/Business Center \d/.test(e.message),
+  );
+  // r25-tiktok-error-truths F2: any other failure is met again by a Sync, so none is suggested: the message says what TikTok answered (its code; the text is in
+  // the details) and offers the IDs. (This case pinned "a Sync is suggested" for ASSET_RESPONSE_INVALID.)
+  await assert.rejects(
+    discover(group, {
+      catalogs: [],
+      state: 'incomplete',
+      reasons: ['ASSET_RESPONSE_INVALID'],
+      failures: [{container: '7298', code: '40000', message: 'synthetic text'}],
+    }),
+    e =>
+      /could not be read to the end \(ASSET_RESPONSE_INVALID\) \(TikTok answered 40000; its message is in details\.failed_business_centers\)/.test(
+        e.message,
+      ) &&
+      /send catalog_id and catalog_authorized_bc_id yourself/.test(e.message) &&
+      !/Sync the login/.test(e.message) &&
+      !/synthetic text/.test(e.message) &&
+      e.details.failed_business_centers?.[0]?.message === 'synthetic text',
   );
   // the one catalog found on such a list is named in a choice of one, with the reason, and never filled
   await assert.rejects(
@@ -1118,6 +1138,61 @@ test('a Business Center the login has no access to is skipped; any other failed 
       where: mixed.where,
     }),
     e => /Business Center 7298/.test(e.message) && e.details.failed_business_centers?.[0]?.code === '50000',
+  );
+});
+test('r25-tiktok-error-truths F2: a Business Center that cannot hold catalogs is skipped and reported, not a failed read; a real failure still is', async () => {
+  const asset = {id: '7100', providerId: '7100', name: 'Shop', parentId: tt, containerId: '7200', proof: '/v1.3/bc/asset/get/'};
+  const refusal = 'asset_type: value is not one of the allowed values, value is CATALOG ,correct is MANAGED_BUSINESS_ACCOUNT, TT_ACCOUNT';
+  const skip = {container: '7299', code: '40002', message: refusal};
+  const q = {kind: 'catalogs', account_id: tt};
+  const group = extra => ({groups: [{kind: 'catalogs', complete: true, assets: [asset], skipped: [skip], ...extra}]});
+  // a complete group with a skipped container is read, names the skip, and has no failures
+  const read = attachedFrom(group(), 'tiktok_native_action', q);
+  assert.equal(read.state, 'read');
+  assert.deepEqual(read.skipped, [skip]);
+  assert.equal(read.failures, undefined);
+  // a real failure beside it is still incomplete, with the failure and the skip both named
+  const broken = {code: 'PLATFORM_ERROR', parent_id: '7298', provider: {code: '50000', message: 'synthetic failure'}};
+  const mixed = attachedFrom(group({complete: false, diagnostics: [broken]}), 'tiktok_native_action', q);
+  assert.equal(mixed.state, 'incomplete');
+  assert.deepEqual(mixed.failures, [{container: '7298', code: '50000', message: 'synthetic failure'}]);
+  assert.deepEqual(mixed.skipped, [skip]);
+  // the skip alone: the one catalog is filled, and the skip is no refusal
+  const filledPlan = createPlan(webGroup(noCatalogIds));
+  await resolveTiktokAttached(
+    filledPlan,
+    stageOf({catalogs: [attachedCatalog('7100', '7200', 'Shop')], types: {7100: 'ECOM'}, skipped: [skip]}),
+  );
+  assert.equal(filledPlan.body.catalog_id, '7100');
+  // nothing held and one Business Center skipped: the answer is "none of that kind, how to create one", with the skip in the details, not the incomplete-list refusal
+  await assert.rejects(
+    discover(webGroup(noCatalogIds), {catalogs: [], skipped: [skip]}),
+    e =>
+      assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') &&
+      /TikTok lists no catalog of that kind for this advertiser/.test(e.message) &&
+      /Create a catalog of type ECOM/.test(e.message) &&
+      !/could not be read/.test(e.message) &&
+      e.details.skipped_business_centers?.[0]?.code === '40002' &&
+      e.details.skipped_business_centers[0].container === '7299' &&
+      e.details.failed_business_centers === undefined,
+  );
+  // a real failure (TikTok's 50000) still gives the incomplete-list refusal with TikTok's code and message, and the skip beside it
+  await assert.rejects(
+    discover(webGroup(noCatalogIds), {
+      catalogs: [],
+      state: 'incomplete',
+      reasons: ['PLATFORM_ERROR'],
+      where: mixed.where,
+      failures: mixed.failures,
+      skipped: [skip],
+    }),
+    e =>
+      /Business Center 7298/.test(e.message) &&
+      /could not be read to the end \(PLATFORM_ERROR\) \(TikTok answered 50000;/.test(e.message) &&
+      !/Sync the login/.test(e.message) &&
+      e.details.failed_business_centers?.[0]?.code === '50000' &&
+      e.details.failed_business_centers[0].message === 'synthetic failure' &&
+      e.details.skipped_business_centers?.length === 1,
   );
 });
 test('catalog_creative_info edit: only the read’s set sub-keys are restated and only what the caller sent is judged', () => {
