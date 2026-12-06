@@ -174,7 +174,7 @@ export function findCreated(
 }
 /** Whether the request creates objects: what the review summary calls a create, or a request that a created lookup can find. */
 export const createsObjects = (plan: CompiledRequest): boolean =>
-  operationOf(plan).operation === 'create' || findCreated(plan) !== undefined;
+  operationOf(plan).operation === 'create' || findCreated(plan) !== undefined || familyOf(plan)?.oneShot === true;
 /** What a review froze at prepare of the objects its lookup counts (its existing), as a lookup's context takes it. */
 const frozenList = (review: JsonObject): {existing?: {ids: string[]; whole: boolean}} => {
   const list = object(review.existing);
@@ -513,8 +513,15 @@ export class WriteReconciler {
       validateState(item.read, response);
       const volatile = reviewVolatile(plan.gateway),
         actual = normalize(entity(item.read, object(response.data)), volatile);
-      checks.push({id: item.id, matched: differing(normalize(item.expected, volatile), actual).length === 0});
+      // A read-back that says the provider has not shown the change yet (`amcp_pending`, TikTok's NOT_APPEALED right after an appeal) is not
+      // a no: the write may still be applied, so it never classifies as not applied (last look S2-B).
+      checks.push({
+        id: item.id,
+        matched: differing(normalize(item.expected, volatile), actual).length === 0,
+        ...(actual.amcp_pending === true ? {pending: true} : {}),
+      });
     }
+    const pending = checks.some(c => c.pending === true);
     const holds = checks.length > 0 && checks.every(c => c.matched === true),
       // A family that names its own receipt (Snapchat's catalogs, feeds and sets) has audited that its state reads show every field its
       // read-back checks. For it, an unchanged reviewed state beside a read-back that holds the request means the write changed nothing
@@ -529,18 +536,20 @@ export class WriteReconciler {
       ...(unchanged !== undefined ? {state_unchanged_since_review: unchanged} : {}),
       classification: applied
         ? 'appears_applied'
-        : unchanged === true && !holds && checks.every(c => c.matched === false)
+        : unchanged === true && !holds && !pending && checks.every(c => c.matched === false)
           ? 'appears_not_applied'
           : 'indeterminate',
       reason: applied
         ? 'targets_hold_request'
-        : unchanged === true
-          ? alreadyTrue
-            ? 'request_already_true'
-            : 'state_unchanged'
-          : checks.length
-            ? 'state_changed_otherwise'
-            : 'no_read_contract',
+        : pending
+          ? 'not_shown_yet'
+          : unchanged === true
+            ? alreadyTrue
+              ? 'request_already_true'
+              : 'state_unchanged'
+            : checks.length
+              ? 'state_changed_otherwise'
+              : 'no_read_contract',
       ...(applied ? {observed_ids: checks.map(c => c.id), receipt_data: targets.data} : {}),
     };
   }

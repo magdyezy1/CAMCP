@@ -31,12 +31,12 @@ Written from the code and the committed ledgers (DOC-01), with `MIRROR_FLAGS` an
 |---|---|
 | MCP tools, reviewed writes enabled | 25 |
 | MCP tools, read-only deployment | 25 |
-| Reviewed write families | 181 |
+| Reviewed write families | 182 |
 | Campaign recipes | 22 (TikTok 8, Google Ads 7, Meta 3, Snapchat 2, LinkedIn 1 and Microsoft Advertising 1) |
 | MCP guides | 13 |
 | Providers offered | 17 of 20 (parked: Criteo, WooCommerce and Amazon Ads) |
 | Website platforms | 16 |
-| Action ledger | 3,265 actions, 829 of them reviewed writes |
+| Action ledger | 3,265 actions, 830 of them reviewed writes |
 
 The provider matrix and the tool table are in [current readiness](CURRENT-READINESS.md#6-providers).
 
@@ -49,7 +49,7 @@ acceptance is run.
 | Measure | Value |
 |---|---|
 | Provider approvals declared | 30 across 19 providers: undeclared 30 |
-| Ledger actions: catalog · pinned · locally qualified | 3,265 · 3,163 · 2,658 |
+| Ledger actions: catalog · pinned · locally qualified | 3,265 · 3,163 · 2,659 |
 | Ledger actions: read-accepted · write-accepted · refused · stale | 0 · 0 · 0 · 0 |
 
 ## Latest qualification

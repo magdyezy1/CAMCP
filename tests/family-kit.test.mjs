@@ -114,8 +114,9 @@ test('each hook belongs to one stage, the stages are frozen, and every hook a re
   // 59 since `secretFields` (r25-m4b-smartpush, A2): the body fields of a write that hold a secret-like value, which a review keeps
   // only as a digest and execute takes again; 60 since `shownState` (r25-meta-catalog-answers): what a prepare answer shows of the
   // state where the whole of it is too large to return; 61 since `namedTargets` (r25-catalog-live-fixes, finding 3): the receipt a family that
-  // reads its own result names for an update or removal, so that its uncertain write can be reconciled.
-  assert.equal(seen.size, 61);
+  // reads its own result names for an update or removal, so that its uncertain write can be reconciled; 62 since `oneShot`
+  // (r25-m4b-smartinsight, last look S2-B): a request the duplicate guard holds back like a create.
+  assert.equal(seen.size, 62);
   for (const family of reviewedFamilies())
     for (const member of Object.keys(family)) assert.ok(seen.has(member), family.name + ' ' + member);
 });

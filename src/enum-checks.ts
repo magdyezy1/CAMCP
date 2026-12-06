@@ -76,6 +76,7 @@ export function assertEnumValues(plan: CompiledRequest, rules: readonly EnumRule
         rule.source +
         '.';
       if (!plan.warnings.includes(warning)) plan.warnings.push(warning);
+      if (!plan.checkWarnings?.includes(warning)) (plan.checkWarnings ??= []).push(warning);
       continue;
     }
     set.rule(rule.field, () => {
