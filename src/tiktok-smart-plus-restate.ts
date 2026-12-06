@@ -473,6 +473,19 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
           },
         ],
       });
+  // TikTok's own limit, not AMCP's: the catalog lives on a catalog ad group, so an edit cannot give an ad one. Impossible, with the route that works.
+  const noCatalog = (path: string, why: string) =>
+    found.push({
+      field: 'ad_configuration.' + path,
+      message: 'ad_configuration.' + path + ' ' + why,
+      kind: 'impossible',
+      alternatives: [
+        {
+          kind: 'amcp_route',
+          text: 'A catalog ad is created in a catalog ad group (the Smart+ catalog workflow); an edit cannot give an ad a catalog.',
+        },
+      ],
+    });
   // A value error of a key AMCP does qualify: the sentence names the allowed values, and nothing says the key is unqualified.
   const wrongValue = (path: string, why: string) =>
     found.push({field: 'ad_configuration.' + path, message: 'ad_configuration.' + path + ' ' + why});
@@ -498,12 +511,12 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
       if (v) found.push(v);
     } else if (key === 'product_info_enabled') {
       if (!['UNSET', 'NON_CATALOG'].includes(value as string))
-        refuse(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
+        noCatalog(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
     } else if (key === 'product_specific_type') {
-      if (value !== 'UNSET') refuse(key, 'can only be UNSET without a catalog.');
+      if (value !== 'UNSET') noCatalog(key, 'can only be UNSET without a catalog.');
     } else if (key === 'catalog_creative_toggle') {
       if (value !== false)
-        refuse(key, 'can only be false without a catalog: the catalog creatives need a catalog ad group.');
+        noCatalog(key, 'can only be false without a catalog: the catalog creatives need a catalog ad group.');
     } else if (key === 'tracking_info') {
       const before = obj(current.tracking_info) ? current.tracking_info : {};
       for (const [k, v] of Object.entries(obj(value) ? value : {})) {
