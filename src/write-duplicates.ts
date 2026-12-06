@@ -219,11 +219,11 @@ export function refuseRepeatedCreate(unresolved: EarlierCreate[], extra: JsonObj
         ? // Lead review S3-5: reconcile and a replacement cannot settle this kind of create, so the refusal does not ask for them.
           'AMCP cannot check that kind of create by reading the provider, so it cannot say whether it was applied, and a new review cannot replace it. Check the provider for the object. If it exists, use it and do not create it again; if it does not, change the request (its name, for example): a changed request is a new create and is not held back. Nothing was prepared or sent.'
         : named.review_id
-          ? 'Settle that review first (next_call): read its status, or reconcile it with read-only lookups. If it was not applied, prepare this request again with supersedes_review_id set to its review_id; if it was applied, accept that.' +
+          ? 'Settle that review first (next_call): read its status, or reconcile it with read-only lookups. ' +
             (named.stuck
-              ? // Lead re-review 2, F2: its latest check found only an object nothing dates, or its checks ran out, so that path may not open.
-                ' If its latest check found only an object nothing dates, or its automatic checks ran out, it cannot be settled that way: check the provider for the object yourself. If it exists, use it and do not create it again; if it does not, change the request (its name, for example): a changed request is a new create and is not held back. Nothing was prepared or sent.'
-              : '')
+              ? // Lead re-review 2, F2 and delta check S3-D1: the checks found only an object nothing dates, ran out, or can never show that no object exists (a copy), so a replacement may not open.
+                'If it was applied, accept that. Its checks cannot show that nothing was created (they found only an object nothing dates, ran out, or cannot show absence), so it cannot be replaced: check the provider for the object yourself. If it exists, use it and do not create it again; if it does not, change the request (its name, for example): a changed request is a new create and is not held back. Nothing was prepared or sent.'
+              : 'If it was not applied, prepare this request again with supersedes_review_id set to its review_id; if it was applied, accept that.')
           : // Lead re-review N10: only the person who prepared an uncertain write replaces it, and the workspace owner accepts one that was
             // applied (mayResolve), so the message does not send a member to the owner for a replacement the owner cannot make.
             'It belongs to a colleague. Only the person who prepared it can replace it, if it was not applied, and only they or the workspace owner can accept it, if it was applied: ask them. If that cannot be done, change the request (its name, for example): a changed request is a new create and is not held back. Nothing was prepared or sent.'),

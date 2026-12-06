@@ -456,7 +456,7 @@ export class WriteReconciler {
         complete,
         classification: all
           ? 'appears_applied'
-          : !found.length && !undated.length && complete
+          : !found.length && !undated.length && complete && !lookup.neverAbsent
             ? 'appears_not_applied'
             : 'indeterminate',
         ...(all ? {observed_ids: found.map(f => f.id), receipt_data: lookup.receipt(found)} : {}),
@@ -468,7 +468,7 @@ export class WriteReconciler {
               ? 'ambiguous'
               : undated.length
                 ? 'undated_match'
-                : complete
+                : complete && !lookup.neverAbsent
                   ? 'not_found'
                   : 'lookup_incomplete',
       };

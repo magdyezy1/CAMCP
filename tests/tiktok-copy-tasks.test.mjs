@@ -625,6 +625,39 @@ for (const [label, kind] of Object.entries(kinds)) {
     },
   );
 
+  // Delta check S1-C: a campaign another create's receipt holds is neither found nor a doubt, but a copy still never shows absence.
+  test(
+    label + ': a second lost copy, after the first was accepted, is never absent and has no replacement',
+    async () => {
+      const f = fixture(kind);
+      try {
+        f.mode('lost');
+        const p = await f.prepare(payload());
+        await f.execute(p.data.review_id);
+        const r = await f.reconcile(p.data.review_id);
+        assert.equal(r.data.classification, 'appears_applied', JSON.stringify(r.data).slice(0, 400));
+        const accepted = await f.call('amcp_write', {
+          action: 'reconcile',
+          review_id: p.data.review_id,
+          accept_applied: true,
+          reconciliation_id: r.data.reconciliation_id,
+        });
+        assert.equal(accepted.success, true, JSON.stringify(accepted).slice(0, 400));
+        f.mode('late');
+        const q = await f.prepare(payload());
+        assert.equal(q.success, true, JSON.stringify(q.error ?? q.data).slice(0, 400));
+        await f.execute(q.data.review_id);
+        f.mode('');
+        const r2 = await f.reconcile(q.data.review_id);
+        assert.notEqual(r2.data.classification, 'appears_not_applied', JSON.stringify(r2.data).slice(0, 600));
+        assert.equal(r2.data.next_call?.arguments?.supersedes_review_id, undefined);
+        assert.equal(f.writes.length, 2);
+      } finally {
+        f.store.close();
+      }
+    },
+  );
+
   test(label + ': an identical copy is refused while the first is uncertain', async () => {
     const f = fixture(kind);
     try {

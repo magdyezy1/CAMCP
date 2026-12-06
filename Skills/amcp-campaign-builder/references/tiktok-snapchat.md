@@ -1360,8 +1360,8 @@ Value", "Lookback window")
   An ad group or ad named `ENABLE` also needs the activation switch; the review lists which children are
   `ENABLE` and that the rest take the source's status.
 - The review reads the source's ad groups and ads. The owner's caps see the campaign budget, each copied
-  ad group's budget (your override or the source's) and each copied bid; a bid above the bid cap is a
-  refusal that names the ad group.
+  ad group's budget (your override or the source's) and each copied bid; a bid above the bid cap is
+  refused or held for the owner, and names the ad group.
 - A source of the other kind is refused with the other action named. From 2027-01-01 a manual non-Search
   Sales, App Promotion or Lead Generation source is refused (`PROVIDER_DEPRECATED`) as its create is.
 - `verify` reads the task: `pending` while TikTok reports `RUNNING` (manual: about a minute, Smart+: about
