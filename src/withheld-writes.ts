@@ -208,7 +208,6 @@ for (const action of [
   'tiktok_mmm_api_create',
   'tiktok_page_library_transfer',
   'tiktok_segment_mapping',
-  'tiktok_smart_plus_ad_appeal',
   'tiktok_split_test_create',
   'tiktok_split_test_end_get',
   'tiktok_split_test_promote_run',
