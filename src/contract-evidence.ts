@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import {effectiveProviderContract, providerContracts} from './provider-contracts.js';
+import {writeScopeFamilies} from './contract-families.js';
 import {providerSunset} from './provider-sunsets.js';
 import {providerVersions} from './provider-hooks.js';
 import {wireContractEvidence} from './wire-contracts.js';
@@ -117,9 +118,7 @@ export function providerContractView(gateway?: string, plan?: CompiledRequest): 
     contract = effectiveProviderContract(item.id, sent)!;
   return {
     ...contract,
-    ...(contract.write_scope
-      ? {write_scope: 'Implemented and tested locally; not verified against a live account: ' + contract.write_scope}
-      : {}),
+    ...(contract.write_scope ? {write_scope: writeScopePrefix + contract.write_scope} : {}),
     status_meaning:
       'unsupported: not built. implemented_unverified and partial_unverified: built (in part) and tested against local fixtures and the pinned provider contract, but not proven against a live account; treat them as unverified. Reviewed writes a workspace has verified on its own accounts are counted per provider by amcp_workspace dashboard and listed a page at a time by amcp_workspace dashboard {sections:["verified_writes"], gateway}.',
     maintenance: providerMaintenance[item.id] ?? {sandbox: 'unqualified', changelog: item.documentation},
@@ -127,6 +126,50 @@ export function providerContractView(gateway?: string, plan?: CompiledRequest): 
     version_end: reviewedVersionEnd(String(item.id), sent) ?? providerSunset(String(item.id)) ?? null,
     evidence_interpretation:
       'Catalog evidence is captured compatibility metadata. Vendor schemas, local reviewed contracts and live provider qualification are distinct. Use amcp_write inspect with the exact payload.',
+  };
+}
+const writeScopePrefix = 'Implemented and tested locally; not verified against a live account: ';
+/** The reserved value of amcp_tool_help's listed `operation` argument that returns a gateway's whole provider contract; no catalog operation has this name. */
+export const contractOperation = 'amcp_contract';
+/**
+ * The one call that returns a gateway's whole provider contract, every write-scope clause in full (r25-tiktok-help-budget). The contract is
+ * `data.amcp_contract` of its answer (the {success, data, meta} envelope, MCP-05); the pointer says no more, to keep a review's reference under 800 bytes.
+ */
+export const fullContractCall = (gateway?: string): JsonObject => ({
+  tool: 'amcp_tool_help',
+  arguments: {gateway, operation: contractOperation},
+});
+/** The clauses of a write scope: split at "; " outside parentheses, so clauses.join("; ") is the text unchanged. */
+export function writeScopeClauses(scope: string): string[] {
+  const out: string[] = [];
+  let depth = 0,
+    from = 0;
+  for (let i = 0; i < scope.length; i++) {
+    const c = scope[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === ';' && depth === 0 && scope[i + 1] === ' ') {
+      out.push(scope.slice(from, i));
+      from = i + 2;
+    }
+  }
+  out.push(scope.slice(from));
+  return out;
+}
+/**
+ * A gateway's contract as its default help shows it: the whole contract except the write scope, which is named by neutral family labels
+ * (src/contract-families.ts, never a clause cut short) with the call that returns every clause in full. The whole text is never shortened (providerContractView).
+ */
+export function providerContractSummary(gateway?: string): JsonObject | undefined {
+  const view = providerContractView(gateway);
+  if (!view) return view;
+  if (typeof view.write_scope !== 'string') return {...view, full_contract: fullContractCall(gateway)};
+  return {
+    ...view,
+    write_scope:
+      'Implemented and tested locally; not verified against a live account. The write scope, what is qualified and what is not, is in full_contract, which returns every clause in full; write_scope_families only names its families.',
+    write_scope_families: [...(writeScopeFamilies[String(gateway)] ?? [])],
+    full_contract: fullContractCall(gateway),
   };
 }
 /**
@@ -150,8 +193,7 @@ export function providerContractReference(gateway?: string, plan?: CompiledReque
   ];
   return {
     ...Object.fromEntries(fields.filter(f => view[f] !== undefined).map(f => [f, view[f]])),
-    // A path in the help result: help shares the {success, data, meta} envelope (MCP-05).
-    full_contract: {tool: 'amcp_tool_help', arguments: {gateway}, result_field: 'data.amcp_contract'},
+    full_contract: fullContractCall(gateway),
   };
 }
 /**

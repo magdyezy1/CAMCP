@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {measureSurface, surfaceFixture} from '../tools/measure-tool-list.mjs';
 import {capabilityGraph, capabilityPageLength, capabilitySummaryBytes} from '../dist/src/capability-graph.js';
 import {Registry} from '../dist/src/catalog.js';
 import {Store} from '../dist/src/store.js';
+import {providerContracts} from '../dist/src/provider-contracts.js';
+import {providerContractView, writeScopeClauses} from '../dist/src/contract-evidence.js';
+import {writeScopeFamilies} from '../dist/src/contract-families.js';
 import {MirrorService} from '../dist/src/service.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -44,6 +48,106 @@ test('help repeats no gateway-level boilerplate on operation help, and every dis
   for (const [gateway, bytes] of Object.entries({...m.help.gateways, ...m.help.operations}))
     assert.ok(bytes <= callBudget, gateway + ' ' + bytes);
   for (const [platform, chars] of Object.entries(m.prompt)) assert.ok(chars <= 25000, platform + ' ' + chars);
+});
+// r25-tiktok-help-budget: no clause is cut to fit a provider's help. The default gateway help names the write-scope families by neutral labels and names
+// the call that returns every clause in full, so a new clause never costs the room of the others.
+test('every provider gateway help keeps 6,000 bytes of headroom, and operation amcp_contract returns every write-scope clause in full', async () => {
+  const m = await surface();
+  // The provider gateways, whose help carries a contract. The AMCP-authored tools (amcp_workspace is near the budget) have none and are not this package's.
+  const providers = new Set(providerContracts.map(c => c.gateway));
+  for (const [gateway, bytes] of Object.entries(m.help.gateways))
+    if (providers.has(gateway)) assert.ok(bytes <= callBudget - 6000, gateway + ' ' + bytes);
+  const f = surfaceFixture();
+  try {
+    const help = async args => {
+      const r = await f.service.call('amcp_tool_help', args, f.actor);
+      return r.error ? r : (r.data ?? r);
+    };
+    let checked = 0;
+    for (const contract of providerContracts) {
+      const gateway = String(contract.gateway),
+        summary = await help({gateway});
+      if (summary.error) continue; // not a listed gateway: Drive and Sheets, parked providers
+      // The listed call (operation) and its alias answer the same, the whole contract, with the guidance kept when it is asked for.
+      const full = await help({gateway, operation: 'amcp_contract'});
+      assert.deepEqual(await help({gateway, include_contract: true}), full, gateway);
+      assert.deepEqual(Object.keys(full), ['gateway', 'amcp_contract'], gateway);
+      assert.ok(Buffer.byteLength(JSON.stringify(full)) <= callBudget, gateway);
+      assert.deepEqual(full.amcp_contract, providerContractView(gateway), gateway);
+      assert.deepEqual(summary.amcp_contract.full_contract, {
+        tool: 'amcp_tool_help',
+        arguments: {gateway, operation: 'amcp_contract'},
+      });
+      if (checked === 0) {
+        const guided = await help({gateway, operation: 'amcp_contract', include_guidance: true});
+        assert.ok(guided.amcp_guidance && guided.amcp_extensions && guided.amcp_contract);
+      }
+      if (typeof contract.write_scope === 'string') {
+        const clauses = writeScopeClauses(contract.write_scope);
+        // The old clause set and the new one are the same, clause by clause and byte for byte.
+        assert.deepEqual(
+          writeScopeClauses(full.amcp_contract.write_scope.split(': ').slice(1).join(': ')),
+          clauses,
+          gateway,
+        );
+        assert.deepEqual(summary.amcp_contract.write_scope_families, writeScopeFamilies[gateway], gateway);
+        for (const clause of clauses.filter(c => c.length > 100))
+          assert.ok(
+            !JSON.stringify(summary.amcp_contract).includes(clause.slice(0, 40)),
+            gateway + ' default help shows a clause',
+          );
+      }
+      checked++;
+    }
+    assert.ok(checked >= 10, 'gateways checked: ' + checked);
+    assertRefused(
+      await f.service.call(
+        'amcp_tool_help',
+        {gateway: 'tiktok_native_action', operation: 'x', include_contract: true},
+        f.actor,
+      ),
+      'INVALID_ARGUMENT',
+    );
+    assertRefused(await f.service.call('amcp_tool_help', {include_contract: true}, f.actor), 'INVALID_ARGUMENT');
+    // AMCP's own tools have no provider contract: refused, never the whole help.
+    for (const args of [
+      {gateway: 'amcp_workspace', include_contract: true},
+      {gateway: 'amcp_workspace', operation: 'amcp_contract'},
+      {gateway: 'amcp_tool_help', operation: 'amcp_contract'},
+    ])
+      assertRefused(await f.service.call('amcp_tool_help', args, f.actor), 'INVALID_ARGUMENT');
+    assert.equal(f.requests.length, 0);
+  } finally {
+    f.close();
+  }
+});
+// Data only, over every provider contract (listed or not: Sheets, parked providers, a provider of wave 6): a write scope has family labels, and a label is a
+// whole, separately defined string. It never cuts a clause short (a cut clause can over-claim), though it may equal a whole clause (GA4, Search Console),
+// and it carries no qualifier or bracket.
+test('every write scope has family labels that are no cut of a clause, and no catalog operation is named amcp_contract', () => {
+  const scoped = providerContracts.filter(c => typeof c.write_scope === 'string');
+  assert.deepEqual(
+    Object.keys(writeScopeFamilies).sort(),
+    scoped.map(c => c.gateway).sort(),
+    'a label list for every write scope, and none for a gateway without one',
+  );
+  for (const contract of scoped) {
+    const gateway = String(contract.gateway),
+      labels = writeScopeFamilies[gateway],
+      clauses = writeScopeClauses(contract.write_scope);
+    assert.equal(clauses.join('; '), contract.write_scope, gateway);
+    assert.ok(labels?.length >= 1, gateway + ' has no family labels');
+    assert.equal(new Set(labels).size, labels.length, gateway + ' repeats a label');
+    for (const label of labels) {
+      assert.ok(!/[();:]/.test(label), gateway + ' ' + label);
+      for (const clause of clauses)
+        assert.ok(
+          clause.length <= label.length || !clause.toLowerCase().startsWith(label.toLowerCase()),
+          gateway + ': "' + label + '" cuts a clause',
+        );
+    }
+  }
+  assert.ok(!/"amcp_contract"/.test(readFileSync(new URL('../generated/registry.json', import.meta.url), 'utf8')));
 });
 test('compact descriptions change only descriptions: every listed schema and enum is identical', async () => {
   const store = new Store(':memory:');
