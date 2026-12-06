@@ -5,7 +5,8 @@ import {failed, list, ok} from './_tiktok.mjs';
 
 export default {
   family: 'tiktok_smart_plus_ad_edits',
-  risk: 'settings',
+  // Spend-affecting (the registry asks spendConfirmation for a viewability or brand safety partner the ad does not hold), so it counts as money evidence (R1), not settings.
+  risk: 'budget',
   gateway: 'tiktok_native_action',
   account: '123',
   request: {action: 'tiktok_smart_plus_ad_update', payload: {smart_plus_ad_id: '5200', ad_name: 'Autumn spark'}},
