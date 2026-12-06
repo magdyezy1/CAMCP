@@ -287,3 +287,43 @@ test('a drifted read-back is inconclusive; rejected or lost edits are never resu
     g.store.close();
   }
 });
+
+// A strategy edit that names a different budget_mode changes the kind of budget (N1, src/spend-policy.ts kindChanged): under a percentage or a daily
+// cap there is no baseline for it, so block refuses it and confirm judges the whole new budget.
+test('a strategy edit that switches budget_mode has no baseline under a percentage cap: block refuses, confirm counts the whole ceiling', async () => {
+  const edit = {
+    campaign_id: '80',
+    budget_auto_adjust_strategy: 'SCALE_BUDGET',
+    budget_mode: 'BUDGET_MODE_DAY',
+    scale_budget_setting: {target_cpa: 4, increase_budget: 50},
+  };
+  const f = fixture();
+  try {
+    saveSpendPolicy(f.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {enforcement: 'block', max_budget_increase_percent: 500, ask_mode: 'spending'},
+    });
+    const blocked = await f.prepare(edit);
+    assert.equal(blocked.error?.code, 'POLICY_BASELINE_REQUIRED', JSON.stringify(blocked).slice(0, 400));
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+  const g = fixture();
+  try {
+    saveSpendPolicy(g.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {enforcement: 'confirm', max_daily_increase_native: 100, ask_mode: 'spending'},
+    });
+    const p = await g.prepare(edit);
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    const text = JSON.stringify(p.data);
+    assert.match(text, /POLICY_BASELINE_REQUIRED/);
+    // The whole new ceiling (500 + 50), not the 50 of a baseline, is what is reserved against the daily cap.
+    assert.match(text, /"requested_increase(_decimal)?":"?550/);
+  } finally {
+    g.store.close();
+  }
+});
