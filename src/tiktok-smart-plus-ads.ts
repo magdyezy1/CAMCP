@@ -342,7 +342,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   let kind: ListKind | undefined;
   // A lead generic catalog carousel (r25-smartplus-catalog-3a) names its identity, end card image and music itself.
   const leadCreatives = catalogCreative(body) && leadCreative(body.creative_list);
-  if (leadCreatives) checkLeadCatalogCreatives(body.creative_list, found, collect, invalid);
+  if (leadCreatives) checkLeadCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
   else if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
   else kind = checkSparkCreatives(body.creative_list, found);
   checkAdTexts(body.ad_text_list, kind, found, true);
@@ -1058,6 +1058,11 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
   if (catalogCreative(b) && leadCreative(b.creative_list))
     reads.push(
       {...catalogIdentityRead(id, leadCreativeInfo(b.creative_list) ?? {}), push: 'lead_identity' as const},
+      // The single videos beside the carousel are read as any Spark Ad's (r25-smartplus-catalog-4).
+      ...sparkReads(
+        id,
+        catalogSingleVideos(b).filter(c => infos([c])[0]?.identity_type !== undefined),
+      ),
       ...(assetReads(id, b.creative_list) as AssetRead[]),
     );
   else if (catalogCreative(b)) {
@@ -2011,6 +2016,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
       'tests/smartplus-catalog-3a.test.mjs',
+      'tests/smartplus-catalog-4.test.mjs',
       'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],

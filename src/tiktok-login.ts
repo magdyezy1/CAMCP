@@ -218,16 +218,30 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
   let reads = 0;
   for (const row of bcs) {
     const bc = String((row.bc_info as JsonObject | undefined)?.bc_id ?? row.bc_id ?? '');
+    // The Business Center's own catalog list is read apart: a denial of THAT read means the login has no access to the Business Center, which holds nothing it can use
+    // (`container_denied`, which `attachedFrom` skips). A denial of a catalog's assignment read below leaves the Business Center partly read and the list incomplete.
+    let listed: JsonObject[];
     try {
       if (!tiktokCatalogIdPattern.test(bc))
         throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid Business Center.', {}, 502);
-      for (const catalog of await tiktokList(
+      listed = await tiktokList(
         c,
         '/v1.3/bc/asset/get/',
         {bc_id: bc, asset_type: 'CATALOG'},
         d => d.list,
         tiktokPageCap.bcAssetGet,
-      )) {
+      );
+    } catch (e) {
+      const diagnostic = assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'catalogs');
+      diagnostics.push({
+        ...diagnostic,
+        parent_id: bc,
+        ...(diagnostic.code === 'PROVIDER_ACCESS_DENIED' ? {container_denied: true} : {}),
+      });
+      continue;
+    }
+    try {
+      for (const catalog of listed) {
         const id = String(catalog.asset_id ?? catalog.catalog_id ?? '');
         if (!tiktokCatalogIdPattern.test(id))
           throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid catalog.', {}, 502);

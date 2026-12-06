@@ -73,9 +73,14 @@ test('catalog campaign: an app destination needs a catalog; website and app, oth
     campaign({sales_destination: 'APP', catalog_enabled: false, catalog_type: undefined}),
     'sales_destination',
   );
-  // r25-smartplus-catalog-3a: a website and app destination is built with a catalog; without one (its non-catalog guide) it stays refused.
+  // r25-smartplus-catalog-4: a website and app destination is also built without a catalog (create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization,
+  // read 2026-12-06); no sales_destination at all is refused (create-an-upgraded-smart-campaign: "Required when objective_type is WEB_CONVERSIONS").
+  assert.doesNotThrow(() => {
+    const body = campaign({sales_destination: 'WEB_AND_APP', catalog_enabled: false, catalog_type: undefined});
+    assertTiktokSmartPlusCampaign({...plan, body}, body);
+  });
   campaignNo(
-    campaign({sales_destination: 'WEB_AND_APP', catalog_enabled: false, catalog_type: undefined}),
+    campaign({sales_destination: undefined, catalog_enabled: false, catalog_type: undefined}),
     'sales_destination',
   );
   // r25-smartplus-catalog-rest: lead generation takes the GENERIC catalog (tested in smartplus-catalog-rest.test.mjs), no other type.
@@ -501,7 +506,7 @@ test('catalog ad group fill: an advertiser with no catalog hears what TikTok lis
   await assert.rejects(
     fill(webGroup(noCatalogIds), {catalogs: []}),
     x =>
-      x.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' &&
+      x.code === 'RESOURCE_SCOPE_REQUIRED' &&
       x.details.field === 'catalog_id' &&
       /need catalog_id and catalog_authorized_bc_id/.test(x.message) &&
       /TikTok lists no catalog of that kind for this advertiser/.test(x.message) &&
@@ -700,7 +705,10 @@ test('catalog ad: catalog creatives are one catalog carousel with music, run as 
     ),
     'creative_list',
   );
-  adNo(catalogAd({identity_type: 'CUSTOMIZED_USER'}), 'ad_configuration.identity_type');
+  // r25-smartplus-catalog-4: CUSTOMIZED_USER is the website and app guide's identity (no Business Center with it)
+  adOk(catalogAd({identity_type: 'CUSTOMIZED_USER', identity_authorized_bc_id: undefined}));
+  adNo(catalogAd({identity_type: 'CUSTOMIZED_USER'}), 'ad_configuration.identity_authorized_bc_id');
+  adNo(catalogAd({identity_type: 'NOT_A_TYPE'}), 'ad_configuration.identity_type');
   adNo(catalogAd({identity_type: undefined}), 'ad_configuration.identity_type');
   adNo(catalogAd({identity_authorized_bc_id: undefined}), 'ad_configuration.identity_authorized_bc_id');
   adNo(
@@ -799,10 +807,33 @@ test('catalog ad: product information CATALOG takes catalog tags and card types;
     catalogAd({product_info_enabled: 'CATALOG', product_info: {catalog_tag_list: ['PRICE', 'PRICE']}}),
     'ad_configuration.product_info.catalog_tag_list',
   );
-  adNo(
-    catalogAd({product_info_enabled: 'CATALOG', product_info: {catalog_tag_list: ['GENERIC_PRICE']}}),
+  // r25-smartplus-catalog-4 (review S1-2): the kind of tags is the campaign's catalog_type, judged by the state; the shape takes either
+  const genericTags = catalogAd({product_info_enabled: 'CATALOG', product_info: {catalog_tag_list: ['GENERIC_PRICE']}});
+  adOk(genericTags);
+  prerequisitesNo(
+    genericTags,
+    stateOf(),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
     'ad_configuration.product_info.catalog_tag_list',
   );
+  // the old first refusal of an e-commerce ad with a bad tag list (3b86d0f0): the e-commerce message, and the tags judged before the cards
+  for (const tags of [['PRICE', 'BOGUS'], []])
+    assert.throws(
+      () => {
+        const body = catalogAd({
+          product_info_enabled: 'CATALOG',
+          product_info: {catalog_tag_list: tags, product_card_type: ['PRODUCT_CARD', 'PRODUCT_CARD']},
+        });
+        assertTiktokSmartPlusAd(adCall(body), body);
+      },
+      e => {
+        const v = e.details.violations ?? [e.details];
+        return (
+          v[0].field === 'ad_configuration.product_info.catalog_tag_list' &&
+          /up to four of PRICE/.test(v[0].message ?? e.message)
+        );
+      },
+    );
   adNo(catalogAd({product_info_enabled: 'LOTS'}), 'ad_configuration.product_info_enabled');
   adOk(catalogAd({deeplink_utm_params: [{key: 'utm_source', value: 'tiktok'}]}));
   adNo(catalogAd({deeplink_utm_params: []}), 'ad_configuration.deeplink_utm_params');
@@ -1188,6 +1219,72 @@ test('restating a catalog ad’s configuration unchanged is no change; a catalog
   // an ad without a catalog (UNSET) keeps the earlier refusals
   const plain = {product_specific_type: 'UNSET', call_to_action_id: '700'};
   assert.ok(changedKeyViolations(plain, {...plain, product_specific_type: 'ALL'}).length > 0);
+});
+
+// ---------- r25-smartplus-catalog-4 (review S1-2): the generic WEB_AND_APP ad of the guide ----------
+test('S1-2: a generic WEB_AND_APP ad (CUSTOMIZED_USER in ad_configuration, CATALOG, GENERIC_* tags, product cards) is judged by catalog_type, wherever the identity sits', () => {
+  const row = campaignRow({sales_destination: 'WEB_AND_APP', catalog_type: 'GENERIC'});
+  const who = identity({identity_type: 'CUSTOMIZED_USER', identity_authorized_bc_id: undefined});
+  const generic = catalogAd({
+    identity_type: 'CUSTOMIZED_USER',
+    identity_authorized_bc_id: undefined,
+    product_info_enabled: 'CATALOG',
+    product_info: {catalog_tag_list: ['GENERIC_PRICE'], product_card_type: ['PRODUCT_CARD', 'CAROUSEL_LABEL']},
+  });
+  adOk(generic);
+  prerequisitesOk(generic, stateOf({row, who, catalog: catalogState({catalog_type: 'GENERIC'})}));
+  // an e-commerce tag on a generic catalog, and a card list the guide does not list, are refused at the product information
+  const ecomTag = catalogAd({
+    identity_type: 'CUSTOMIZED_USER',
+    identity_authorized_bc_id: undefined,
+    product_info_enabled: 'CATALOG',
+    product_info: {catalog_tag_list: ['PRICE']},
+  });
+  adOk(ecomTag);
+  prerequisitesNo(
+    ecomTag,
+    stateOf({row, who, catalog: catalogState({catalog_type: 'GENERIC'})}),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'ad_configuration.product_info.catalog_tag_list',
+  );
+  const cards = catalogAd({
+    identity_type: 'CUSTOMIZED_USER',
+    identity_authorized_bc_id: undefined,
+    product_info_enabled: 'CATALOG',
+    product_info: {catalog_tag_list: ['GENERIC_PRICE'], product_card_type: ['CAROUSEL_LABEL']},
+  });
+  prerequisitesNo(
+    cards,
+    stateOf({row, who, catalog: catalogState({catalog_type: 'GENERIC'})}),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'ad_configuration.product_info.product_card_type',
+  );
+  // a CUSTOMIZED_USER identity whose read names a status other than AVAILABLE is refused; one without a status is not
+  prerequisitesNo(
+    generic,
+    stateOf({
+      row,
+      who: identity({
+        identity_type: 'CUSTOMIZED_USER',
+        identity_authorized_bc_id: undefined,
+        available_status: 'NOT_AVAILABLE',
+      }),
+      catalog: catalogState({catalog_type: 'GENERIC'}),
+    }),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+  );
+  prerequisitesOk(
+    generic,
+    stateOf({
+      row,
+      who: identity({
+        identity_type: 'CUSTOMIZED_USER',
+        identity_authorized_bc_id: undefined,
+        available_status: undefined,
+      }),
+      catalog: catalogState({catalog_type: 'GENERIC'}),
+    }),
+  );
 });
 
 // ---------- review fixes (OPUS-REVIEW of cd8043bc) ----------

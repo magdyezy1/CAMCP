@@ -188,6 +188,7 @@ export function editsWorld({now = Date.now()} = {}) {
       schedule_start_time: utcText(now + 2 * day),
     }),
   };
+  const campaigns = {};
   const ads = {
     5200: form('5200', '310'),
     5201: (() => {
@@ -301,6 +302,15 @@ export function editsWorld({now = Date.now()} = {}) {
         Object.values(groups)
           .filter(g => (f.adgroup_ids ? f.adgroup_ids.includes(g.adgroup_id) : f.campaign_ids.includes(g.campaign_id)))
           .map(g => structuredClone(g)),
+      );
+    }
+    // The campaign rows a test adds (r25-smartplus-catalog-4: the pixel edit of an app catalog ad reads its campaign); none by default.
+    if (method === 'GET' && path === '/v1.3/smart_plus/campaign/get/') {
+      const f = JSON.parse(q('filtering'));
+      return list(
+        Object.values(campaigns)
+          .filter(c => f.campaign_ids.includes(c.campaign_id))
+          .map(c => structuredClone(c)),
       );
     }
     if (method === 'GET' && path === '/v1.3/smart_plus/ad/get/') {
@@ -419,7 +429,7 @@ export function editsWorld({now = Date.now()} = {}) {
     }
     throw new Error('Unexpected TikTok request ' + method + ' ' + path);
   };
-  return {groups, ads, pixels, identities, posts, portfolios, behaviour, requests, writes, handle, now};
+  return {groups, ads, campaigns, pixels, identities, posts, portfolios, behaviour, requests, writes, handle, now};
 }
 
 /**

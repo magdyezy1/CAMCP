@@ -88015,6 +88015,7 @@
         "tests/smartplus-catalog-service.test.mjs",
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
+        "tests/smartplus-catalog-4.test.mjs",
         "tests/smartplus-catalog-3b.test.mjs"
       ],
       "live_qualification": "unverified",
@@ -88174,6 +88175,7 @@
         "tests/smartplus-catalog-service.test.mjs",
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
+        "tests/smartplus-catalog-4.test.mjs",
         "tests/smartplus-catalog-3b.test.mjs"
       ],
       "live_qualification": "unverified",
@@ -88498,6 +88500,7 @@
         "tests/smartplus-catalog-service.test.mjs",
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
+        "tests/smartplus-catalog-4.test.mjs",
         "tests/smartplus-catalog-3b.test.mjs"
       ],
       "live_qualification": "unverified",
@@ -88722,6 +88725,7 @@
         "tests/smartplus-catalog-service.test.mjs",
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
+        "tests/smartplus-catalog-4.test.mjs",
         "tests/smartplus-catalog-3b.test.mjs"
       ],
       "live_qualification": "unverified",
