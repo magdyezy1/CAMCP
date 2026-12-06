@@ -43,6 +43,22 @@ export const tiktokRefusalCodes: ReadonlySet<number> = new Set([
   ...eligibilityCodes,
 ]);
 
+/**
+ * TikTok throttles under the generic code 40002 with the message "OVER_QPS_LIMIT." (r25-tiktok-error-truths: observed live 2026-12-06 on a
+ * Smart+ review_info read, HTTP 200, repeated on serial calls minutes apart; not in TikTok's return-code table). Narrow on purpose: any other
+ * 40002 is a refused parameter. It is a throttle, so on a write it stays uncertain exactly like 40100 (never a definite rejection).
+ */
+export const tiktokOverQps = (code: unknown, message: unknown): boolean =>
+  code === 40002 && typeof message === 'string' && /^\s*OVER_QPS_LIMIT\.?\s*$/i.test(message);
+
+/**
+ * TikTok answers an advertiser that is not on the allowlist of a feature with code 40002 and "<Feature> is an allowlist-only feature. Please contact your TikTok
+ * representative if you want to access it." (r25-tiktok-error-truths F3: observed live on production for the asynchronous campaign copy, HTTP 200; not in the
+ * return-code table). Anchored on that sentence: a 40002 that only mentions an allowlist elsewhere is a refused parameter, as before.
+ */
+export const tiktokAllowlistOnlyRefusal = (message: unknown): boolean =>
+  typeof message === 'string' && /^\s*[^.]{1,100}\bis an? allowlist-only feature(?:\.|\s*$)/i.test(message);
+
 /** No data: absent, null, or an empty object or list. An answer that carries any may describe part of what was applied. */
 const noData = (data: unknown): boolean =>
   data === undefined || data === null || (typeof data === 'object' && Object.keys(data).length === 0);
@@ -58,6 +74,7 @@ export function tiktokRejectionIsNonApplied(plan: CompiledRequest, status: numbe
     status === 200 &&
     typeof body.code === 'number' &&
     tiktokRefusalCodes.has(body.code) &&
+    !tiktokOverQps(body.code, body.message) &&
     noData(body.data)
   );
 }

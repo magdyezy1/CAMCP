@@ -181,6 +181,15 @@ function fixture(kind, {type = kind.type, objective = kind.objective, group = {}
         });
       if (mode === 'allowlist')
         return Response.json({code: 40118, message: 'not allowlisted', request_id: 'r' + ++n, data: {}});
+      // r25-tiktok-error-truths F3: TikTok's live answer for an advertiser outside the copy allowlist (production, HTTP 200)
+      if (mode === 'allowlist-only')
+        return Response.json({
+          code: 40002,
+          message:
+            'Copy API is an allowlist-only feature. Please contact your TikTok representative if you want to access it.',
+          request_id: 'r' + ++n,
+          data: {},
+        });
       return ok({task_id: 'task-1'});
     }
     if (method === 'GET' && path === kind.check) {
@@ -619,6 +628,32 @@ for (const [label, kind] of Object.entries(kinds)) {
         assert.notEqual(r.success, true);
         assert.match(JSON.stringify(r), /allowlist/);
         assert.equal(g.writes.length, 1);
+      } finally {
+        g.store.close();
+      }
+    },
+  );
+
+  test(
+    label +
+      ': 40002 "allowlist-only feature" is a definitive access refusal: nothing recorded as created, rejected, the allowlist advice and not "correct the request"',
+    async () => {
+      const g = fixture(kind);
+      try {
+        g.mode('allowlist-only');
+        const p = await g.prepare(payload());
+        const r = await g.execute(p.data.review_id);
+        assert.notEqual(r.success, true);
+        const text = JSON.stringify(r);
+        assert.equal(r.error.details.submission, 'rejected', text.slice(0, 600));
+        assert.equal(r.error.details.layer, 'app_eligibility');
+        assert.match(r.error.details.allowlist, /40118 or 40002/);
+        assert.match(text, /not on its allowlist/);
+        assert.match(text, /TikTok representative/);
+        assert.doesNotMatch(text, /Correct the request and prepare it again/);
+        assert.equal(g.writes.length, 1);
+        await g.execute(p.data.review_id);
+        assert.equal(g.writes.length, 1, 'a settled review is not sent again');
       } finally {
         g.store.close();
       }

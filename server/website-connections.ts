@@ -172,6 +172,8 @@ export function connectionViews(
           limited = {
             ...g,
             ...(g.diagnostics ? {diagnostics: own} : {}),
+            // A skipped container names a Business Center of the login, which may hold another client's assets (r25-tiktok-error-truths F2).
+            ...(g.skipped ? {skipped: []} : {}),
             ...(g.error ? {error: own.length ? own.map(assetSyncErrorMessage).join(' ') : unreadable} : {}),
           };
         return kinds.includes(g.kind)
@@ -591,6 +593,13 @@ function assetSync(
           assets: group.assets as unknown as JsonObject[],
           complete: group.complete && !!attach,
           readAt: group.checkedAt ?? Date.now(),
+          ...(group.skipped?.length
+            ? {
+                skippedContainers: group.skipped
+                  .map(s => s.container)
+                  .filter((s): s is string => typeof s === 'string'),
+              }
+            : {}),
         });
     // A login keeps the name an administrator gave it; otherwise it is named "<Platform> · <user>" (CON-05).
     const named = platforms.find(p => p.gateway === c.gateway);
