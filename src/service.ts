@@ -123,7 +123,7 @@ import {
   mediaDiscovery,
   mediaInstructions,
 } from './media-routing.js';
-import {evidenceForm} from './contract-evidence.js';
+import {contractAnswer, contractOperation, evidenceForm} from './contract-evidence.js';
 import {accountKind, accountMetadataView, resolveAccountMetadata} from './account-metadata.js';
 import {readinessContract} from './readiness.js';
 import {assertGatewayOffered, gatewayOffered} from './provider-offering.js';
@@ -869,6 +869,10 @@ export class MirrorService {
           tool,
         );
       if (input.action === 'DESCRIBE_ACTION') {
+        // r25-toolhelp-enum: target_action "amcp_contract" (no gateway action has that name) returns the gateway's provider
+        // contract, as amcp_tool_help's operation of that name does, for a gateway amcp_tool_help's frozen schema does not list.
+        const contract = input.target_action === contractOperation ? contractAnswer(tool) : undefined;
+        if (contract) return this.wrap(contract, requestId, start, tool);
         // A near-miss spelling (T7) is described as the action it stands for: the name is made canonical once, here, for
         // all three answers below, since the conditional-program lookup and the AMCP description match by exact name
         // (the review's S3-2). The warning was noted above.

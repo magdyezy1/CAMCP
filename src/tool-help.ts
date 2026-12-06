@@ -6,7 +6,7 @@ import {guardInput, sha256, stable} from './security.js';
 import {registeredProviderHooks} from './provider-hooks.js';
 import {mediaDiscovery} from './media-routing.js';
 import {conditionalProgramDescription} from './conditional-programs.js';
-import {contractOperation, providerContractSummary, providerContractView} from './contract-evidence.js';
+import {contractAnswer, contractOperation, providerContractSummary} from './contract-evidence.js';
 import {guidanceDiscovery, guideTopic} from './guidance.js';
 import type {ContractProfile} from './contract-profile.js';
 import {contractProfileTopic} from './mcp-profile-help.js';
@@ -316,9 +316,9 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
       surface_revision: surfaceRevision(listed),
     });
   if (wantsContract) {
-    const whole = providerContractView(input.gateway);
-    if (!whole) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
-    return {gateway: input.gateway, amcp_contract: whole, ...extras};
+    const answer = contractAnswer(input.gateway);
+    if (!answer) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
+    return {...answer, ...extras};
   }
   const help = ctx.registry.help({gateway: input.gateway, operation: input.operation}, ctx.options),
     media = mediaDiscovery(input.gateway, ctx.profile),

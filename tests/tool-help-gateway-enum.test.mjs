@@ -43,16 +43,8 @@ function surface(t, allowWrites) {
   /** The calls of a result that the published schema of the tool they name refuses. */
   const refused = (label, result) =>
     calls(result).flatMap(({path, call}) => {
-      // A template ("<gateway>") is a shape to fill in, not a call. The one known call with no schema-valid route is a
-      // review's full_contract of a gateway the frozen amcp_tool_help schema does not list: amcp_workspace contracts
-      // lists action contracts, not the provider contract (no write scope text, no digest), so no valid route (reported).
-      if (
-        /"<[^"]*>"/.test(JSON.stringify(call.arguments)) ||
-        (path.endsWith('.full_contract') &&
-          call.arguments.operation === 'amcp_contract' &&
-          call.arguments.gateway === microsoft)
-      )
-        return [];
+      // A template ("<gateway>") is a shape to fill in, not a call.
+      if (/"<[^"]*>"/.test(JSON.stringify(call.arguments))) return [];
       const tool = listed.get(call.tool);
       if (!tool) return [label + ' ' + path + ': ' + call.tool + ' is not listed'];
       if (!validators.has(call.tool)) validators.set(call.tool, ajv.compile(tool.inputSchema));
@@ -102,6 +94,19 @@ for (const [name, allowWrites] of [
     }
     assert.deepEqual(problems, []);
   });
+
+test('Microsoft’s own DESCRIBE_ACTION returns the same provider contract as the lenient amcp_tool_help', async t => {
+  const f = surface(t, true),
+    own = await f.ask(microsoft, {action: 'DESCRIBE_ACTION', target_action: 'amcp_contract'}),
+    lenient = await f.ask('amcp_tool_help', {gateway: microsoft, operation: 'amcp_contract'});
+  assert.equal(own.success, true, JSON.stringify(own.error));
+  assert.equal(lenient.success, true, JSON.stringify(lenient.error));
+  assert.ok(own.data.amcp_contract.contract_digest, 'the provider contract carries its digest');
+  assert.deepEqual(own.data.amcp_contract, lenient.data.amcp_contract);
+  // The call the review hands out is that DESCRIBE_ACTION.
+  const review = (await f.ask('amcp_tool_help', {gateway: microsoft})).data.amcp_contract.full_contract;
+  assert.deepEqual(review, {tool: microsoft, arguments: {action: 'DESCRIBE_ACTION', target_action: 'amcp_contract'}});
+});
 
 test('the meta-test finds a forbidden call: amcp_tool_help for Microsoft is refused by the frozen schema', t => {
   const f = surface(t, true);
