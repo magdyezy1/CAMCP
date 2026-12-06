@@ -818,28 +818,40 @@ test('the create of an app online-to-offline or travel catalog ad with an ad-lev
     'ad_configuration.tracking_info.tracking_pixel_id',
   );
 });
-test('editing the ad-level pixel of an app catalog ad is not yet in AMCP: fixable, no TikTok claim, no API limit, nothing sent (last look F1)', async () => {
-  const f = editsFixture();
-  try {
-    // Ad 5305's ad group becomes an app catalog one (online-to-offline or Sales to an app: only its campaign tells).
-    Object.assign(f.groups['305'], {promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'});
-    delete f.groups['305'].pixel_id;
-    const r = await f.prepare({
-      smart_plus_ad_id: '5305',
-      ad_configuration: config({tracking_info: {tracking_pixel_id: '7001'}}),
-    });
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    const pixel = [r.error.details, ...(r.error.details.violations ?? [])].find(
-      v => v.field === 'ad_configuration.tracking_info.tracking_pixel_id',
-    );
-    assert.ok(pixel, JSON.stringify(r.error).slice(0, 600));
-    assert.match(pixel.message ?? r.error.message, /not yet in AMCP/);
-    assert.notEqual(pixel.kind, 'impossible');
-    assert.doesNotMatch(pixel.message ?? r.error.message, /TikTok/);
-    assert.doesNotMatch(JSON.stringify(r.error), /api_limit/);
-  } finally {
-    f.store.close();
-  }
+test('editing the ad-level pixel of an app catalog ad reads its campaign (r25-smartplus-catalog-4 item 2): online-to-offline prepares, Sales to an app is refused, a missing campaign fails the state read', async () => {
+  const run = async campaign => {
+    const f = editsFixture();
+    try {
+      // Ad 5305's ad group becomes an app catalog one (online-to-offline or Sales to an app: only its campaign tells).
+      Object.assign(f.groups['305'], {promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'});
+      delete f.groups['305'].pixel_id;
+      const id = f.groups['305'].campaign_id;
+      if (campaign) f.campaigns[id] = {campaign_id: id, ...campaign};
+      const r = await f.prepare({
+        smart_plus_ad_id: '5305',
+        ad_configuration: config({tracking_info: {tracking_pixel_id: '7001'}}),
+      });
+      return {r, writes: f.writes.length, requests: f.requests.slice()};
+    } finally {
+      f.store.close();
+    }
+  };
+  const o2o = await run({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', catalog_enabled: true});
+  assert.ok(
+    o2o.requests.some(x => x.includes('/smart_plus/campaign/get/')),
+    'the campaign is read',
+  );
+  assert.doesNotMatch(JSON.stringify(o2o.r.error ?? {}), /not yet in AMCP/);
+  assert.equal(o2o.r.success, true, JSON.stringify(o2o.r.error ?? {}).slice(0, 300));
+  assert.equal(o2o.writes, 0);
+  const sales = await run({objective_type: 'WEB_CONVERSIONS', sales_destination: 'APP', catalog_enabled: true});
+  assert.ok(sales.r.error, 'Sales to an app admits no ad-level pixel');
+  assert.doesNotMatch(JSON.stringify(sales.r.error), /not yet in AMCP/);
+  assert.equal(sales.writes, 0);
+  const none = await run(undefined);
+  // an empty campaign list is the generic read check's target mismatch; a row missing in the follow-up is STATE_READ_FAILED
+  assert.ok(['STATE_READ_FAILED', 'STATE_TARGET_MISMATCH'].includes(none.r.error?.code), String(none.r.error?.code));
+  assert.equal(none.writes, 0);
 });
 test('targeting TikTok ignores for this campaign type is said in the review, never refused (last look F2)', () => {
   const notes = r => r.adgroup.catalog.targeting_notes ?? [];

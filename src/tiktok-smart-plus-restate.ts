@@ -406,8 +406,27 @@ export function restateConfiguration(
         ? {...(obj(config.tracking_info) ? config.tracking_info : {}), ...value}
         : key === 'product_info' && obj(value) && obj(config.product_info)
           ? config.product_info
-          : value;
+          : // The sub-keys of catalog_creative_info a caller leaves out are the read's (r25-smartplus-catalog-4, review S2-3c of 3a): nobody types what the read proves.
+            key === 'catalog_creative_info' && obj(value) && obj(current.catalog_creative_info)
+            ? mergedCatalogCreativeInfo(current.catalog_creative_info, value)
+            : value;
   return {config, violations, unsent};
+}
+
+/**
+ * The catalog_creative_info an edit ends with: the caller's sub-keys over the read's SET sub-keys (never an empty list or an empty ID the read returned, which nobody
+ * sent). A template the caller's media no longer lists, and a carousel list when the caller's media drops IMAGE, are not restated (r25-smartplus-catalog-4, review S1-3).
+ */
+function mergedCatalogCreativeInfo(read: JsonObject, sent: JsonObject): JsonObject {
+  const held = Object.fromEntries(
+      Object.entries(read).filter(([, v]) => !notSet(v) && !(Array.isArray(v) && v.length === 0)),
+    ),
+    media = sent.catalog_media_settings;
+  if (Array.isArray(media) && sent.catalog_template_video_id === undefined && !media.includes('TEMPLATE_VIDEO'))
+    delete held.catalog_template_video_id;
+  if (Array.isArray(media) && sent.catalog_carousel_settings === undefined && !media.includes('IMAGE'))
+    delete held.catalog_carousel_settings;
+  return {...held, ...sent};
 }
 
 /** A value as the comparison reads it: numbers as their text (a read may return an ID as a number), the `null` padding of a list dropped. */

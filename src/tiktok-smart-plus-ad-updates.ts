@@ -5,7 +5,6 @@ import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-port
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
   tiktokAdPixel,
-  tiktokAdPixelField,
   tiktokAdPixelImpact,
   tiktokAdPixelListCheck,
   tiktokAdPixelPrerequisites,
@@ -33,6 +32,7 @@ import {
   omittedViolations,
   restateConfiguration,
 } from './tiktok-smart-plus-restate.js';
+import {isCatalogAd} from './tiktok-smart-plus-catalog.js';
 import {impossibleRule, routeAlternative} from './violation-set.js';
 import type {Alternative} from './violation-set.js';
 import {
@@ -309,14 +309,18 @@ export function tiktokSmartPlusAdUpdateFollowUp(
   const b = plan.body as JsonObject,
     filtering = read.query?.filtering as JsonObject | undefined;
   // A custom product page is judged against the campaign of the ad's ad group, read after the ad group (r25-tracking-gaps item 4).
-  if (
-    tiktokSmartPlusAdUpdateKind(plan) &&
-    b.custom_product_page_list !== undefined &&
-    read.path === '/v1.3/smart_plus/adgroup/get/'
-  ) {
+  // The pixel of an app catalog ad is judged against its campaign too (r25-smartplus-catalog-4, item 2): an app online-to-offline or app travel ad group is an app promotion
+  // one, Sales to an app is not, and only the campaign row tells them apart (`tiktokPixelGroupKind(group, campaign)`, as the create does).
+  if (tiktokSmartPlusAdUpdateKind(plan) && read.path === '/v1.3/smart_plus/adgroup/get/') {
     const g = (obj(data) && obj(data.data) && Array.isArray(data.data.list) ? data.data.list : []).find(
       (r: JsonObject) => Object.hasOwn(r ?? {}, 'promotion_type'),
     ) as JsonObject | undefined;
+    const appCatalog =
+      !!g &&
+      ['APP_ANDROID', 'APP_IOS'].includes(String(g.promotion_type)) &&
+      catalogGroup(g) &&
+      !!namedConfiguration(b);
+    if (b.custom_product_page_list === undefined && !appCatalog) return [];
     return g && numeric(String(g.campaign_id))
       ? [
           {
@@ -462,6 +466,28 @@ const sparkAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull' | 'pu
     ? {dest: 'form', kind}
     : undefined;
 };
+/**
+ * An ad with catalog creatives (r25-smartplus-catalog-4, item 1): its read shows catalog_creative_toggle true, a catalog (product_specific_type ALL, PRODUCT_SET or
+ * CUSTOMIZED_PRODUCTS), a CATALOG_CAROUSEL creative and a CTA portfolio, with one landing page or one Instant Form like any ad this contract edits. Its creative_list
+ * is the catalog's, so it is never read as posts or uploads (`creativesOf`); a read that does not show all of this is not one (never guessed), and only its name is edited.
+ */
+const catalogCreativeAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull'} | undefined => {
+  const ac = row.ad_configuration;
+  if (!(
+    obj(ac) &&
+    ac.catalog_creative_toggle === true &&
+    isCatalogAd(ac) &&
+    !!ac.call_to_action_id &&
+    postsOf(row).some(ci => ci.ad_format === 'CATALOG_CAROUSEL')
+  ))
+    return undefined;
+  const pages = landingPagesOf(row),
+    forms = Array.isArray(row.page_list) ? row.page_list : [];
+  if (pages.length === 1) return {dest: 'website', kind: 'pull'};
+  return pages.length === 0 && forms.length === 1 && obj(forms[0]) && numeric(String(forms[0].page_id))
+    ? {dest: 'form', kind: 'pull'}
+    : undefined;
+};
 /** The ad group row an ad's pixel is judged against: the row among the review's reads that carries a group's kind (an ad row has none). */
 const groupRowOf = (row: JsonObject, values: unknown[]): {id: string; group?: JsonObject} => {
   const id = String(row.adgroup_id);
@@ -547,24 +573,25 @@ function pixelPrerequisites(
     collect(found, () => tiktokAdPixelListCheck(pixel, values));
     return;
   }
-  const kind = tiktokPixelGroupKind(group);
+  // An app catalog ad group admits the pixel in an app promotion campaign (online-to-offline, travel) and not under Sales to an app; the campaign row tells them
+  // apart, read after the ad group (`tiktokSmartPlusAdUpdateFollowUp`; r25-smartplus-catalog-4, item 2), and a campaign that was not read stands alone.
+  const campaign = values
+    .flatMap(v => (obj(v) && obj(v.data) && Array.isArray(v.data.list) ? v.data.list : []))
+    .find(
+      (r: JsonObject) =>
+        String(r?.campaign_id) === String(group.campaign_id) &&
+        r?.objective_type !== undefined &&
+        !Object.hasOwn(r, 'adgroup_id'),
+    ) as JsonObject | undefined;
+  if (!campaign && ['APP_ANDROID', 'APP_IOS'].includes(String(group.promotion_type)) && catalogGroup(group))
+    throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + groupId + ' was not read.', {
+      adgroup_id: groupId,
+    });
+  const kind = tiktokPixelGroupKind(group, campaign);
   // A website ad whose ad group holds no pixel is the declared probe (r25-restate-first, item 4): it is judged by the pixel list alone, and
   // the review and the read-back say what it is. A website ad whose ad group holds a pixel (a CONVERT goal), or a catalog one, stays refused.
   if (tiktokPixelEditable(group)) {
     collect(found, () => tiktokAdPixelListCheck(pixel, values));
-    return;
-  }
-  // An app catalog ad group admits the pixel in an app promotion campaign (online-to-offline, travel) and not under Sales to an app; only the campaign
-  // row tells them apart, and this edit does not read it. AMCP's own gap, not TikTok's: fixable, no TikTok claim (r25-smartplus-catalog-3b, last look F1).
-  if (kind === 'other' && tiktokPixelGroupKind(group, {objective_type: 'APP_PROMOTION'}) === 'instant_form') {
-    collect(found, () =>
-      invalid(
-        tiktokAdPixelField,
-        'Editing the ad-level pixel of an app catalog ad is not yet in AMCP: whether ad ' +
-          ad +
-          ' takes one depends on its campaign, which this edit does not read. Leave tracking_pixel_id as the ad holds it.',
-      ),
-    );
     return;
   }
   if (kind !== 'instant_form') {
@@ -808,7 +835,26 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
       ]),
     );
   if (!content.some(k => b[k] !== undefined)) return refuse(found);
-  const spark = sparkAd(row);
+  // An ad with catalog creatives (catalog_creative_toggle true: its creative_list is the catalog carousel, not posts or uploads) is edited by its name and its
+  // ad_configuration, restated from the live read; its creatives are the catalog's (r25-smartplus-catalog-4).
+  const catalogEdit = sparkAd(row) === undefined ? catalogCreativeAd(row) : undefined,
+    spark = sparkAd(row) ?? catalogEdit;
+  if (catalogEdit && (b.creative_list !== undefined || b.ad_text_list !== undefined))
+    collect(found, () =>
+      impossible(
+        b.creative_list !== undefined ? 'creative_list' : 'ad_text_list',
+        'Smart+ ad ' +
+          ad +
+          ' has catalog creatives (its creative_list is a catalog carousel): its creatives and ad texts are not edited here, and an edit that names none leaves them as they are. Edit its name and its ad_configuration, or create a new ad with the creatives wanted.',
+        [
+          ...createAnother(plan, row, 'An ad created with the creatives wanted has them from the start.'),
+          {
+            kind: 'not_qualified',
+            text: 'Not qualified yet: change the catalog creatives of an existing ad in TikTok Ads Manager.',
+          },
+        ],
+      ),
+    );
   if (!spark) {
     collect(found, () =>
       impossible(
@@ -866,7 +912,7 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
   // ad are an upload's ("Upgraded Smart+ ad creative combinations by identity and ad type": an ad of posts has none).
   // A list that keeps every creative by its material ID names no kind (A16): they are the ad's own.
   const sentKind = b.creative_list !== undefined ? listKind(b.creative_list) : undefined;
-  if (sentKind !== undefined && sentKind !== spark.kind)
+  if (!catalogEdit && sentKind !== undefined && sentKind !== spark.kind)
     collect(found, () =>
       impossible(
         'creative_list',
@@ -880,7 +926,7 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
         createAnother(plan, row, 'An ad of the other kind of creative is a new ad.'),
       ),
     );
-  if (b.ad_text_list !== undefined && !push)
+  if (b.ad_text_list !== undefined && !push && !catalogEdit)
     collect(found, () =>
       impossible(
         'ad_text_list',
@@ -895,7 +941,7 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
         ],
       ),
     );
-  if (b.creative_list !== undefined) {
+  if (b.creative_list !== undefined && !catalogEdit) {
     const list = b.creative_list as JsonObject[],
       held = materialsOf(row);
     // A creative kept by its ad_material_id is one the ad holds now (A16); TikTok would otherwise answer for an ID it does not know.

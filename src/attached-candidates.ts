@@ -50,6 +50,10 @@ export interface AttachedLookup {
    * `ASSET_RESPONSE_INVALID`...), never their text. Absent for a list that was read.
    */
   readonly reasons?: readonly string[];
+  /** The containers (Business Center IDs) whose read failed, when the diagnostics name them. */
+  readonly where?: readonly string[];
+  /** What TikTok answered for each failed container: its numeric code and message as the diagnostic holds them (no token or request), so a live check shows it. */
+  readonly failures?: readonly {container?: string; code?: string; message?: string}[];
 }
 
 export interface AttachedQuery {
@@ -114,21 +118,55 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
   }
   // A complete group was read to its end. An incomplete one carries a diagnostic for each thing that failed: one that names this
   // account, or none at all (the whole kind failed, or the run read fewer accounts than the login holds), leaves "exactly one" unproven.
-  const diagnostics = Array.isArray(group.diagnostics) ? group.diagnostics.filter(object) : [],
+  // A container (a Business Center) the login has no access to (PROVIDER_ACCESS_DENIED: TikTok's permission answer) holds nothing this login can use, so it is
+  // skipped and does not leave the list unproven (r25-smartplus-catalog-4, live finding 2026-12-06); any other failure still does.
+  const noAccess = (d: JsonObject) =>
+      d.code === 'PROVIDER_ACCESS_DENIED' && d.container_denied === true && typeof d.parent_id === 'string',
+    diagnostics = (Array.isArray(group.diagnostics) ? group.diagnostics.filter(object) : []).filter(d => !noAccess(d)),
     failed =
       group.complete !== true &&
       (!diagnostics.length ||
-        diagnostics.some(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted));
+        diagnostics.some(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted)) &&
+      !(Array.isArray(group.diagnostics) && group.diagnostics.length > 0 && !diagnostics.length);
   if (!failed) return {candidates, state: 'read'};
-  const reasons = [
-    ...new Set(
-      diagnostics
-        .filter(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted)
-        .map(d => (typeof d.code === 'string' && /^[A-Z_]{1,64}$/.test(d.code) ? d.code : undefined))
-        .filter((c): c is string => c !== undefined),
+  const mine = diagnostics.filter(
+      d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted,
     ),
-  ];
-  return {candidates, state: 'incomplete', ...(reasons.length ? {reasons} : {})};
+    reasons = [
+      ...new Set(
+        mine
+          .map(d => (typeof d.code === 'string' && /^[A-Z_]{1,64}$/.test(d.code) ? d.code : undefined))
+          .filter((c): c is string => c !== undefined),
+      ),
+    ],
+    // The Business Centers (IDs the login already knows) that failed to read, so the refusal can name them.
+    where = [
+      ...new Set(
+        mine
+          .map(d => (typeof d.parent_id === 'string' && /^[0-9]{1,32}$/.test(d.parent_id) ? d.parent_id : undefined))
+          .filter((c): c is string => c !== undefined),
+      ),
+    ];
+  const clip = (v: unknown, n: number): string | undefined =>
+      typeof v === 'string' || typeof v === 'number'
+        ? String(v)
+            .replace(/[\r\n]+/g, ' ')
+            .slice(0, n)
+        : undefined,
+    failures = mine.slice(0, 5).map(d => {
+      const p = object(d.provider) ? d.provider : {},
+        container = clip(d.parent_id, 32),
+        code = clip(p.code ?? d.code, 64),
+        message = clip(p.message ?? d.message, 200);
+      return {...(container ? {container} : {}), ...(code ? {code} : {}), ...(message ? {message} : {})};
+    });
+  return {
+    candidates,
+    state: 'incomplete',
+    ...(reasons.length ? {reasons} : {}),
+    ...(where.length ? {where} : {}),
+    ...(failures.length ? {failures} : {}),
+  };
 }
 
 /**
