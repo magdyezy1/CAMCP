@@ -1593,6 +1593,9 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
         k === 'upstream' ||
         k === 'provider_message' ||
         k === 'provider_errors' ||
+        // What TikTok answered for each Business Center a catalog discovery failed on or skipped (its message, r25-tiktok-error-truths S2-2).
+        k === 'failed_business_centers' ||
+        k === 'skipped_business_centers' ||
         k === 'response_mismatch' ||
         k === 'response' ||
         (k === 'errors' && e.code === 'UPSTREAM_RESPONSE_INVALID') ||

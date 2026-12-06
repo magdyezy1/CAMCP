@@ -69,7 +69,11 @@ function fixture({centers = {[bc]: shop}, assign = false, bindBc = false, ...res
       if (method === 'GET' && path === '/v1.3/bc/asset/get/') {
         state.assetReads.push(query);
         // r25-tiktok-error-truths F2: a Business Center that cannot hold the asked type (TikTok's asset_type refusal, observed live 2026-12-06).
-        if (state.notHeld?.[query.asset_type]?.includes(query.bc_id))
+        if (query.asset_type === 'ADVERTISER') state.advertiserReads = (state.advertiserReads ?? 0) + 1;
+        if (
+          state.notHeld?.[query.asset_type]?.includes(query.bc_id) ||
+          (query.asset_type === 'ADVERTISER' && state.advertiserReads >= (state.refuseAdvertiserFrom ?? Infinity))
+        )
           return Response.json({
             code: 40002,
             message:
@@ -493,6 +497,27 @@ test('a Business Center that lists only advertisers the actor sees has its whole
     assertRefused(await f.read('tiktok_catalog_get', {bc_id: '9555'}), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
   } finally {
     f.close();
+  }
+});
+
+test('r25-tiktok-error-truths S2-1: an asset_type refusal of the proof read is no proof: the only Business Center skipped, or refused after the search, keeps the whole catalog list refused', async () => {
+  // the search found the Business Center, then TikTok contradicts itself at the proof read (the second advertiser read): never an empty list that admits
+  const f = fixture({centers: {[bc]: own}});
+  f.state.refuseAdvertiserFrom = 2;
+  try {
+    assertRefused(await f.read('tiktok_catalog_get', {}), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
+    assert.deepEqual(f.state.seen, []);
+  } finally {
+    f.close();
+  }
+  // the only Business Center is skipped from the start: nothing is found, nothing admitted
+  const none = fixture({centers: {[bc]: own}});
+  none.state.notHeld = {ADVERTISER: [bc]};
+  try {
+    assertRefused(await none.read('tiktok_catalog_get', {}), 'RESOURCE_SCOPE_REQUIRED', {writes: none.writes});
+    assert.deepEqual(none.state.seen, []);
+  } finally {
+    none.close();
   }
 });
 

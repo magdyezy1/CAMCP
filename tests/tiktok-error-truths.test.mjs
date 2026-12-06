@@ -4,7 +4,9 @@ import {pageOf} from './helpers/tiktok-page-caps.mjs';
 import {classifyProviderError} from '../dist/src/provider-error-taxonomy.js';
 import {tiktokRejectionIsNonApplied} from '../dist/src/tiktok-write-rejection.js';
 import {assetTypeNotHeld} from '../dist/src/tiktok-catalog-scope.js';
-import {attachedFrom} from '../dist/src/attached-candidates.js';
+import {attachedCandidates, attachedFrom, attachedMissing} from '../dist/src/attached-candidates.js';
+import {MirrorError, errorResult} from '../dist/src/errors.js';
+import {saveAccessSet} from '../dist/src/access-sets.js';
 import {Store} from '../dist/src/store.js';
 import {AssetDiscovery} from '../dist/server/asset-discovery.js';
 
@@ -183,6 +185,105 @@ test('F2: a real failure and a denied Business Center are what they were: failed
   } finally {
     denied.store.close();
   }
+});
+
+test('S2-5: the Meta throttle codes of the Graph API Rate Limiting page are throttles: a read may retry, a write never does', () => {
+  for (const code of [4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]) {
+    const body = {error: {message: 'synthetic', type: 'OAuthException', code}};
+    const input = readOnly => ({gateway: 'meta_native_action', status: 400, headers, body, readOnly});
+    const read = classifyProviderError(input(true)),
+      write = classifyProviderError(input(false));
+    assert.deepEqual([read.code, read.layer, read.retryable], ['PLATFORM_RATE_LIMIT', 'rate_limit', true], String(code));
+    assert.deepEqual([write.code, write.retryable], ['PLATFORM_RATE_LIMIT', false], String(code));
+  }
+  // a neighbour that is no documented throttle stays generic
+  assert.notEqual(
+    classifyProviderError({
+      gateway: 'meta_native_action',
+      status: 400,
+      headers,
+      body: {error: {message: 'x', code: 80007}},
+      readOnly: true,
+    }).code,
+    'PLATFORM_RATE_LIMIT',
+  );
+});
+
+test('S2-2: the answers of failed and skipped Business Centers are marked as provider text', () => {
+  const r = errorResult(
+    new MirrorError('RESOURCE_SCOPE_REQUIRED', 'x', {
+      failed_business_centers: [{code: '40002', message: 'hostile text'}],
+      skipped_business_centers: [{code: '40002', message: 'hostile text'}],
+    }),
+    'ref',
+    0,
+  );
+  assert.ok(r.meta.untrusted_paths.includes('error.details.failed_business_centers'));
+  assert.ok(r.meta.untrusted_paths.includes('error.details.skipped_business_centers'));
+});
+
+test('S2-3: a member limited to an access set learns no Business Center ID of the login through the resolver, only TikTok’s code and message', () => {
+  const tenant = 'tiktok-error-truths',
+    admin = {tenantId: tenant, userId: 'owner', role: 'admin'},
+    store = new Store(':memory:', key);
+  store.ensureTenant(tenant);
+  store.putConnection(
+    admin,
+    {
+      id: 'login',
+      tenantId: tenant,
+      gateway: 'tiktok_native_action',
+      accounts: [tt],
+      writeAccounts: [],
+      enabled: true,
+      label: 'Synthetic TikTok',
+      scopes: [],
+    },
+    {accessToken: 'synthetic'},
+  );
+  const diagnostic = {code: 'PLATFORM_ERROR', parent_id: '9002', provider: {code: '40000', message: 'synthetic failure'}};
+  store.putDocument(tenant, 'website_assets', 'login', {
+    groups: [
+      {
+        kind: 'catalogs',
+        complete: false,
+        assets: [],
+        diagnostics: [diagnostic],
+        skipped: [{container: '9001', code: '40002', message: refusal}],
+      },
+    ],
+    selected: [],
+    lastSync: Date.now(),
+  });
+  try {
+    const query = {connection_id: 'login', account_id: tt, kind: 'catalogs'},
+      full = attachedCandidates(store, admin, query);
+    assert.deepEqual(full.where, ['9002']);
+    assert.equal(full.skipped[0].container, '9001');
+    const set = saveAccessSet(store, admin, {
+        name: 'Client A',
+        bindings: [{gateway: 'tiktok_native_action', connection_id: 'login', account_id: tt}],
+      }),
+      limited = attachedCandidates(store, {...admin, role: 'operator', accessSetId: String(set.id)}, query);
+    assert.equal(limited.state, 'incomplete');
+    assert.equal(limited.where, undefined);
+    assert.deepEqual(limited.failures, [{code: '40000', message: 'synthetic failure'}]);
+    assert.deepEqual(limited.skipped, [{code: '40002', message: refusal}]);
+    assert.doesNotMatch(JSON.stringify(limited), /9001|9002/);
+  } finally {
+    store.close();
+  }
+});
+
+test('S2-5: a read limit is never answered with a Sync, for any provider; every other incomplete list keeps its sentence', () => {
+  const limit = attachedMissing('incomplete', 'X funding instrument', 'lacks', ['ASSET_SYNC_LIMIT']);
+  assert.doesNotMatch(limit, /Sync the login/);
+  assert.match(limit, /read limit/);
+  for (const reasons of [undefined, [], ['PLATFORM_ERROR']])
+    assert.match(
+      attachedMissing('incomplete', 'X funding instrument', 'lacks', reasons),
+      /did not finish, so AMCP cannot say which one belongs to it\. Sync the login in Connections, then try again\.$/,
+    );
 });
 
 test('F2: the Business Center attachments (ADVERTISER assets) skip a Business Center that cannot hold advertisers the same way', async () => {

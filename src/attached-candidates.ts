@@ -53,7 +53,7 @@ export interface AttachedLookup {
   /** The containers (Business Center IDs) whose read failed, when the diagnostics name them. */
   readonly where?: readonly string[];
   /** What TikTok answered for each failed container: its numeric code and message as the diagnostic holds them (no token or request), so a live check shows it. */
-  readonly failures?: readonly {container?: string; code?: string; message?: string}[];
+  readonly failures?: readonly {container?: string; code?: string; message?: string; retryable?: boolean}[];
   /** Containers the platform answered that they cannot hold this kind at all (not failures): its code and message, so a live check shows it. */
   readonly skipped?: readonly {container?: string; code?: string; message?: string}[];
 }
@@ -168,7 +168,13 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
         container = clip(d.parent_id, 32),
         code = clip(p.code ?? d.code, 64),
         message = clip(p.message ?? d.message, 200);
-      return {...(container ? {container} : {}), ...(code ? {code} : {}), ...(message ? {message} : {})};
+      return {
+        ...(container ? {container} : {}),
+        ...(code ? {code} : {}),
+        ...(message ? {message} : {}),
+        // A temporary failure (a throttle, TikTok's own outage, a timeout) is met differently by a later read (r25-tiktok-error-truths S1-1).
+        ...(d.retryable === true ? {retryable: true} : {}),
+      };
     });
   return {
     candidates,
@@ -193,7 +199,17 @@ export function attachedCandidates(store: Store, actor: Actor, query: AttachedQu
   const doc = store.documents(actor.tenantId, 'website_assets').find(d => d.id === login.id);
   // r25-auto-fresh: a resolver read also starts the background refresh of attachments a day old or more.
   store.attachmentsRead?.(login, doc);
-  return attachedFrom(doc, login.gateway, query);
+  const found = attachedFrom(doc, login.gateway, query);
+  // A member limited to an access set learns no Business Center ID of the login (the website hides them the same way, r25-tiktok-error-truths S2-3):
+  // the code and the message of each failure and skip stay, the container goes.
+  if (actor.accessSetId === undefined) return found;
+  const {where: _where, failures, skipped, ...rest} = found,
+    bare = (rows?: readonly {container?: string}[]) => rows?.map(({container: _c, ...row}) => row);
+  return {
+    ...rest,
+    ...(failures ? {failures: bare(failures)} : {}),
+    ...(skipped ? {skipped: bare(skipped)} : {}),
+  } as AttachedLookup;
 }
 
 /**
@@ -214,8 +230,20 @@ export function foundAutomatically(label: string, candidate: {readonly id: strin
 }
 
 /** What a person is told when nothing can be filled: nothing attached and why (what the platform lacks), or not known yet. */
-export function attachedMissing(state: AttachedState, label: string, lacks: string): string {
+export function attachedMissing(
+  state: AttachedState,
+  label: string,
+  lacks: string,
+  reasons?: readonly string[],
+): string {
   if (state === 'read') return lacks;
+  // A read cap (ASSET_SYNC_LIMIT) is met again by every Sync, so no Sync is suggested for it (r25-tiktok-error-truths S2-5, applied to every provider).
+  if (state === 'incomplete' && reasons?.includes('ASSET_SYNC_LIMIT'))
+    return (
+      'The last read of this account’s ' +
+      label +
+      ' list hit a read limit, so AMCP cannot say which one belongs to it, and a Sync reads the same limit again. Send the ID yourself, or ask an administrator to bind it.'
+    );
   return state === 'incomplete'
     ? 'The last read of this account’s ' +
         label +

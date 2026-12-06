@@ -341,7 +341,9 @@ async function readIds(
   for (let page = 1; page <= 10; page++) {
     const plan = centerRead(read, mark, path, query(page));
     // r25-tiktok-error-truths F2: a Business Center that cannot hold the asked type holds none of it (an empty, complete list), not a failed read.
-    const asked = query(page).asset_type;
+    // Only on the first page of the Business Center asset list: a refusal after a page was read contradicts it and stays a failure, and the empty list proves nothing
+    // (S2-1: an empty list never admits an asset, see the whole-list proof below).
+    const asked = page === 1 && path === bcAssetPath ? plan.query.asset_type : undefined;
     let answer: TransportResult;
     try {
       answer = await request(plan);
@@ -351,7 +353,6 @@ async function readIds(
       throw e;
     }
     const envelope = answer.data;
-    if (obj(envelope) && assetTypeNotHeld(envelope.code, envelope.message, asked)) return {ids: all, complete: true};
     const data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
       got = answer.status === 200 ? ids(data) : undefined;
     if (!got) return undefined;
@@ -743,7 +744,8 @@ export async function resolveTiktokBusinessCenter(
         page => ({bc_id: chosen.id, asset_type: 'ADVERTISER', page, page_size: tiktokPageCap.bcAssetGet}),
         bcAdvertisers,
       );
-    if (all?.complete && all.ids.every(id => sees.has(id))) {
+    // An empty list from a skipped read proves nothing: the advertiser itself must be in it (a positive hit).
+    if (all?.complete && all.ids.includes(advertiser) && all.ids.every(id => sees.has(id))) {
       try {
         plan.tiktokBcOwn = {bc_id: chosen.id};
       } catch {

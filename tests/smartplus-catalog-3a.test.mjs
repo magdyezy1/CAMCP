@@ -250,17 +250,42 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
     discover(group, {
       catalogs: [],
       state: 'incomplete',
-      reasons: ['ASSET_RESPONSE_INVALID'],
-      failures: [{container: '7298', code: '40000', message: 'synthetic text'}],
+      reasons: ['PLATFORM_ERROR'],
+      failures: [{container: '7298', code: '40002', message: 'synthetic text'}],
     }),
     e =>
-      /could not be read to the end \(ASSET_RESPONSE_INVALID\) \(TikTok answered 40000; its message is in details\.failed_business_centers\)/.test(
+      /could not be read to the end \(PLATFORM_ERROR\) \(TikTok answered 40002; its message is in details\.failed_business_centers\)/.test(
         e.message,
       ) &&
       /send catalog_id and catalog_authorized_bc_id yourself/.test(e.message) &&
       !/Sync the login/.test(e.message) &&
       !/synthetic text/.test(e.message) &&
       e.details.failed_business_centers?.[0]?.message === 'synthetic text',
+  );
+  // S1-1: a temporary failure keeps the Sync sentence byte-identical: a throttle or an outage is fixed by a later read (reason, or the failure marked retryable)
+  for (const input of [
+    {reasons: ['PLATFORM_RATE_LIMIT'], failures: [{container: '7298', code: '40100', retryable: true}]},
+    {reasons: ['UPSTREAM_UNAVAILABLE']},
+    {reasons: ['UPSTREAM_ERROR']},
+    {reasons: ['PLATFORM_ERROR'], failures: [{container: '7298', code: '50000', retryable: true}]},
+  ])
+    await assert.rejects(
+      discover(group, {catalogs: [], state: 'incomplete', ...input}),
+      e =>
+        /, so AMCP cannot say which catalog belongs to this advertiser\. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself\.$/.test(
+          e.message,
+        ) && !/would read the same answer/.test(e.message),
+      JSON.stringify(input),
+    );
+  // S2-4: an AMCP code is never said to be TikTok's answer
+  await assert.rejects(
+    discover(group, {
+      catalogs: [],
+      state: 'incomplete',
+      reasons: ['ASSET_RESPONSE_INVALID'],
+      failures: [{container: '7298', code: 'ASSET_RESPONSE_INVALID', message: 'AMCP text'}],
+    }),
+    e => !/TikTok answered/.test(e.message) && !/Sync the login/.test(e.message),
   );
   // the one catalog found on such a list is named in a choice of one, with the reason, and never filled
   await assert.rejects(
@@ -1152,10 +1177,15 @@ test('r25-tiktok-error-truths F2: a Business Center that cannot hold catalogs is
   assert.deepEqual(read.skipped, [skip]);
   assert.equal(read.failures, undefined);
   // a real failure beside it is still incomplete, with the failure and the skip both named
-  const broken = {code: 'PLATFORM_ERROR', parent_id: '7298', provider: {code: '50000', message: 'synthetic failure'}};
+  const broken = {
+    code: 'PLATFORM_ERROR',
+    retryable: true,
+    parent_id: '7298',
+    provider: {code: '50000', message: 'synthetic failure'},
+  };
   const mixed = attachedFrom(group({complete: false, diagnostics: [broken]}), 'tiktok_native_action', q);
   assert.equal(mixed.state, 'incomplete');
-  assert.deepEqual(mixed.failures, [{container: '7298', code: '50000', message: 'synthetic failure'}]);
+  assert.deepEqual(mixed.failures, [{container: '7298', code: '50000', message: 'synthetic failure', retryable: true}]);
   assert.deepEqual(mixed.skipped, [skip]);
   // the skip alone: the one catalog is filled, and the skip is no refusal
   const filledPlan = createPlan(webGroup(noCatalogIds));
@@ -1188,8 +1218,9 @@ test('r25-tiktok-error-truths F2: a Business Center that cannot hold catalogs is
     }),
     e =>
       /Business Center 7298/.test(e.message) &&
-      /could not be read to the end \(PLATFORM_ERROR\) \(TikTok answered 50000;/.test(e.message) &&
-      !/Sync the login/.test(e.message) &&
+      /could not be read to the end \(PLATFORM_ERROR\)/.test(e.message) &&
+      // 50000 is TikTok's own outage: a later Sync can fix it, so the Sync sentence stays
+      /Sync the login in Connections and try again/.test(e.message) &&
       e.details.failed_business_centers?.[0]?.code === '50000' &&
       e.details.failed_business_centers[0].message === 'synthetic failure' &&
       e.details.skipped_business_centers?.length === 1,
