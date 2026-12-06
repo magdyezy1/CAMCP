@@ -216,10 +216,25 @@ test('every method/path record expands deterministically from its declared templ
                 '/v1.3/creative/ads_preview/create/': {preview_type: 'AD', ad_id: '401'},
                 '/v1.3/smart_plus/ad/preview/': {preview_type: 'AD', smart_plus_ad_id: '401'},
                 '/v1.3/creative/smart_text/generate/': {adgroup_id: '301', param_type: 'RECOMMENDED'},
-              } as Record<string, Record<string, string>>
+                // The Smart+ creative reports are checked during compilation (src/tiktok-smart-plus-material-reports.ts).
+                '/v1.3/smart_plus/material_report/overview/': {
+                  dimensions: ['main_material_id'],
+                  start_date: '2026-11-01',
+                  end_date: '2026-11-02',
+                },
+                '/v1.3/smart_plus/material_report/breakdown/': {
+                  dimensions: ['main_material_id', 'stat_time_day'],
+                  start_date: '2026-11-01',
+                  end_date: '2026-11-02',
+                },
+              } as Record<string, Record<string, unknown>>
             )[a.path]
           : undefined;
-      if (tiktokRead) {
+      if (tiktokRead && a.method === 'GET') {
+        // A GET carries its fields as params (no payload).
+        input.params = {advertiser_id: 'test', ...tiktokRead};
+        input.payload = undefined;
+      } else if (tiktokRead) {
         input.params = {advertiser_id: 'test'};
         input.payload = tiktokRead;
       }

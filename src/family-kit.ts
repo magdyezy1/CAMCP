@@ -195,6 +195,7 @@ export const familyStages = Object.freeze({
     'exemptFromSpendTextMatch',
     'activates',
     'exemptFromActivationScan',
+    'oneShot',
     'destructive',
     'publishes',
     'operation',

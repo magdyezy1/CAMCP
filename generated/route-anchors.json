@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "ef48d4ea3b69f1bff9f66da43126603e756556cc6b0a0f84d56f1d47221a9994"
+    "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -143,6 +143,10 @@
       "url": "https://www.googleapis.com/discovery/v1/apis/tagmanager/v2/rest",
       "sha256": "50371e2c84e63ffac540380c8ee492b36d481e68592716e7c14ff626ac631d0e",
       "captured_at": "2026-09-04T23:58:43.863Z"
+    },
+    "https://business-api.tiktok.com/portal/docs/appeal-rejection-of-an-upgraded-smart-ad/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/appeal-rejection-of-an-upgraded-smart-ad/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/apply-an-authorization-code/v1.3": {
       "kind": "documented_url",
@@ -592,19 +596,19 @@
     {
       "gateway": "tiktok_native_action",
       "routes": 562,
-      "executable": 411,
-      "anchored_executable": 28,
+      "executable": 412,
+      "anchored_executable": 29,
       "read_unanchored": 312,
       "by_anchor_status": {
-        "captured_only": 534,
-        "documented_url": 28
+        "captured_only": 533,
+        "documented_url": 29
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 28
+        "documented_url": 29
       },
       "target": {
-        "anchored_executable": 411,
+        "anchored_executable": 412,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3462,7 +3466,7 @@
     "tiktok_native_action//tiktok_smart_campaign_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0010.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_material_report_breakdown": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0011.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_material_report_overview": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0011.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_smart_plus_ad_appeal": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_smart_plus_ad_appeal": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/appeal-rejection-of-an-upgraded-smart-ad/v1.3","checked_at":"2026-12-05"}},
     "tiktok_native_action//tiktok_smart_plus_ad_create": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_plus_ad_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_plus_ad_material_status_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},

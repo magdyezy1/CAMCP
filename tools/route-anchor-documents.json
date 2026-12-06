@@ -238,6 +238,15 @@
     },
     {
       "gateway": "tiktok_native_action",
+      "action": "tiktok_smart_plus_ad_appeal",
+      "method": "POST",
+      "path": "/v1.3/smart_plus/ad/appeal/",
+      "url": "https://business-api.tiktok.com/portal/docs/appeal-rejection-of-an-upgraded-smart-ad/v1.3",
+      "checked_at": "2026-12-05",
+      "note": "Appeal rejection of an Upgraded Smart+ Ad: advertiser_id, smart_plus_ad_id, appeal_reason and attachment_list; the answer's data is empty and the appeal state is read from /smart_plus/ad/review_info/ (src/tiktok-smart-plus-appeals.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
       "action": "tiktok_tt_video_unbind",
       "method": "POST",
       "path": "/v1.3/tt_video/unbind/",
