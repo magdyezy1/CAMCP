@@ -19,6 +19,7 @@ import {
   assertTargetingEditShape,
   targetingEdit,
   targetingEditChanges,
+  clearObserved,
   readOnlyObserved,
   targetingEditKeys,
   targetingEditPrerequisites,
@@ -1008,7 +1009,11 @@ export const tiktokSmartPlusAdgroupUpdateFamily: ReviewedFamily = defineFamily({
       // The settings TikTok keeps itself are read back against what the review read: evidence in the check, never a failure of the write.
       ...(targetingEdit(plan.body as JsonObject)
         ? {
-            observe: (actual: unknown) => readOnlyObserved(targetOf(plan, Array.isArray(before) ? before : []), actual),
+            observe: (actual: unknown) => {
+              const kept = readOnlyObserved(targetOf(plan, Array.isArray(before) ? before : []), actual),
+                cleared = clearObserved(plan.body as JsonObject, actual);
+              return kept || cleared ? {...kept, ...cleared} : undefined;
+            },
           }
         : {}),
     })),

@@ -615,3 +615,146 @@ test('a setting no table lists refuses as AMCP’s own limit: it cannot restate 
     f.store.close();
   }
 });
+
+// r25-targeting-clear: an explicit empty list clears a list setting ("no limit"), an omission is still refused, location_ids is cleared only for a TRAVEL_ENTERTAINMENT campaign that keeps zipcode_ids.
+const aged = () =>
+  group({
+    targeting_optimization_mode: 'MANUAL',
+    targeting_spec: {...structuredClone(liveSpec), age_groups: ['AGE_25_34', 'AGE_35_44'], languages: ['en']},
+  });
+test('age_groups: [] clears the age limit: the review shows before and "cleared (no limit)", it needs confirmation, and the empty list is sent as given', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = aged();
+    const p = await f.prepare({
+      adgroup_id: '300',
+      targeting_spec: {...updatable, languages: ['en'], age_groups: []},
+    });
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
+    const t = p.data.creative_impact.changes.targeting;
+    assert.deepEqual(t.fields.age_groups, {before: ['AGE_25_34', 'AGE_35_44'], after: 'cleared (no limit)'});
+    assert.deepEqual(t.cleared, ['age_groups']);
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal((await f.execute(p.data.review_id)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
+    assert.equal(f.writes.length, 0);
+    assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
+    assert.deepEqual(f.writes[0].targeting_spec.age_groups, []);
+    // TikTok replaced the targeting: the read holds age_groups as [], and the read-back finds it cleared.
+    const v = await f.verify(p.data.review_id);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v.data).slice(0, 600));
+    assert.match(JSON.stringify(v.data), /Each cleared setting reads back as no value/);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a cleared setting the read leaves out or returns as null is cleared too: the live get has no key for a list with no value', async () => {
+  for (const read of [undefined, null]) {
+    const f = fixture();
+    try {
+      f.groups[300] = aged();
+      const p = await f.prepare({
+        adgroup_id: '300',
+        targeting_spec: {...updatable, languages: ['en'], age_groups: []},
+      });
+      assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
+      const {age_groups: _gone, ...rest} = f.groups[300].targeting_spec;
+      f.groups[300].targeting_spec = read === null ? {...rest, age_groups: null} : rest;
+      const v = await f.verify(p.data.review_id);
+      assert.equal(v.data.status, 'verified', String(read) + JSON.stringify(v.data).slice(0, 600));
+      assert.match(JSON.stringify(v.data), /Each cleared setting reads back as no value/);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('an empty location_ids: refused unless the campaign is TRAVEL_ENTERTAINMENT and the restated spec keeps zipcode_ids; clearing zipcode_ids is fine while location_ids stays', () => {
+  const held = group({catalog_id: '9'}),
+    base = {languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN'},
+    travel = campaignRow({catalog_type: 'TRAVEL_ENTERTAINMENT'});
+  // Not a travel campaign: location_ids is required, citing the page.
+  refused(
+    () => prerequisites({targeting_spec: {...base, location_ids: [], zipcode_ids: ['90210']}}, held, campaignRow()),
+    'update-an-upgraded-smart-ad-group v1.3',
+  );
+  // A travel campaign without a ZIP code to keep.
+  refused(
+    () => prerequisites({targeting_spec: {...base, location_ids: [], zipcode_ids: []}}, held, travel),
+    'location_ids cannot be cleared',
+  );
+  refused(
+    () => prerequisites({targeting_spec: {...base, location_ids: []}}, held, travel),
+    'targeting_spec/location_ids',
+  );
+  // A travel campaign that keeps a nonempty zipcode_ids.
+  assert.doesNotThrow(() =>
+    prerequisites({targeting_spec: {...base, location_ids: [], zipcode_ids: ['90210']}}, held, travel),
+  );
+  // zipcode_ids cleared while location_ids stays.
+  const zipped = group({catalog_id: '9', targeting_spec: {...group().targeting_spec, zipcode_ids: ['90210']}});
+  assert.doesNotThrow(() =>
+    prerequisites({targeting_spec: {...base, location_ids: ['6252001'], zipcode_ids: []}}, zipped, campaignRow()),
+  );
+});
+
+test('a clear TikTok does not apply is never verified: the value it still holds is reported', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = aged();
+    const p = await f.prepare({
+      adgroup_id: '300',
+      targeting_spec: {...updatable, languages: ['en'], age_groups: []},
+    });
+    assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
+    // A TikTok that merges keeps the old value.
+    f.groups[300].targeting_spec = {...f.groups[300].targeting_spec, age_groups: ['AGE_25_34', 'AGE_35_44']};
+    const v = await f.verify(p.data.review_id);
+    assert.notEqual(v.data.status, 'verified', JSON.stringify(v.data).slice(0, 500));
+    const text = JSON.stringify(v.data);
+    assert.match(text, /the clear was not applied/);
+    assert.match(text, /"age_groups":\{"read":\["AGE_25_34","AGE_35_44"\]\}/);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('other list settings clear the same way; an omission and an empty location_ids are still refused', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = aged();
+    for (const body of [
+      {languages: []},
+      {audience_ids: []},
+      {interest_category_ids: []},
+      {actions: []},
+      {network_types: []},
+      {operating_systems: []},
+      {household_income: []},
+    ]) {
+      const r = await f.prepare({
+        adgroup_id: '300',
+        targeting_spec: {...updatable, languages: ['en'], age_groups: ['AGE_25_34'], ...body},
+      });
+      assert.equal(r.success, true, Object.keys(body)[0] + JSON.stringify(r.error ?? r.data).slice(0, 300));
+    }
+    // Leaving the setting out is not a clear: the guard hands back the complete targeting.
+    const omitted = await f.prepare({adgroup_id: '300', targeting_spec: {...updatable, languages: ['en']}});
+    assert.equal(
+      omitted.error?.code,
+      'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE',
+      JSON.stringify(omitted).slice(0, 300),
+    );
+    assert.match(omitted.error.message, /age_groups/);
+    assert.match(omitted.error.message, /leaves out/);
+    assert.match(omitted.error.message, /send that setting as an empty list \(no limit\); location_ids stays required/);
+    // location_ids is required by TikTok's update outside a TRAVEL_ENTERTAINMENT campaign: an empty one is refused, citing the page.
+    const none = await f.prepare({adgroup_id: '300', targeting_spec: {...updatable, location_ids: []}});
+    assert.equal(none.error?.code, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', JSON.stringify(none).slice(0, 300));
+    assert.match(none.error.message, /location_ids cannot be cleared/);
+    assert.match(none.error.message, /update-an-upgraded-smart-ad-group v1\.3/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
