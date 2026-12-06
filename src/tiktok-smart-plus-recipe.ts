@@ -21,7 +21,11 @@ import {
   tiktokSearchPixelInput,
 } from './tiktok-attached.js';
 import {tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
-import {assertTiktokSmartPlusSearchKeywords} from './tiktok-smart-plus-adgroups.js';
+import {
+  assertTiktokSmartPlusSearchKeywords,
+  tiktokValueDeepBidTypes,
+  tiktokValueWindows,
+} from './tiktok-smart-plus-adgroups.js';
 
 /**
  * R2.5 M4 (package r25-m4-search2): a third pack, `tiktok_smart_plus_search_website`, the Smart+ Search pack for Sales with a website
@@ -86,6 +90,8 @@ export const tiktokRequestIdPlaceholder = 'assigned when the plan is saved';
 const keyedActions = ['tiktok_smart_plus_campaign_create', 'tiktok_smart_plus_adgroup_create'];
 /** The goals of the traffic pack: the click goal (the default, CPC) and the landing page view goal (OCPM); neither takes a pixel. */
 const trafficGoals = ['CLICK', 'TRAFFIC_LANDING_PAGE_VIEW'];
+/** The goals of the purchases pack: a purchase event (the default) or its value (VALUE, value-based optimization). */
+const conversionGoals = ['CONVERT', 'VALUE'];
 const required = [
   'name',
   'account_id',
@@ -121,14 +127,18 @@ export const tiktokSmartPlusConversionRecipe = {
   name: 'TikTok Smart+ website purchases with an existing post',
   platform: 'tiktok',
   required: [...required, 'pixel_id', 'optimization_event'],
-  optional: ['identity_authorized_bc_id'],
+  // r25-m4b-smartvalue (matrix G4): optimization_goal CONVERT (the default) or VALUE, which takes deep_bid_type, roas_bid (VO_MIN_ROAS) and vbo_window.
+  optional: ['identity_authorized_bc_id', 'optimization_goal', 'deep_bid_type', 'roas_bid', 'vbo_window'],
   inputs: {
     identity_type: tiktokIdentityTypes,
     optimization_event: recipeChoices(tiktokPurchaseEvents),
+    optimization_goal: recipeChoices(conversionGoals),
+    deep_bid_type: recipeChoices(tiktokValueDeepBidTypes),
+    vbo_window: recipeChoices(tiktokValueWindows),
     start_time: recipeTimestampInput,
   },
   description:
-    'Creates a paused Upgraded Smart+ website campaign with one daily budget, an ad group that optimizes a purchase event of the selected pixel and a Spark Ad from an existing post with a dynamic CTA portfolio. Pixel access does not establish event delivery. The ad group and ad start enabled under the disabled campaign, so activation is one reviewed change of the campaign.',
+    'Creates a paused Upgraded Smart+ website campaign with one daily budget, an ad group that optimizes a purchase event of the selected pixel (or, with optimization_goal VALUE, its value, bidding by deep_bid_type and a target roas_bid) and a Spark Ad from an existing post with a dynamic CTA portfolio. Pixel access does not establish event delivery. The ad group and ad start enabled under the disabled campaign, so activation is one reviewed change of the campaign.',
 };
 /** The goals of the Search pack: the two TikTok's Smart+ Search page names, CLICK (the default, CPC, no pixel) and CONVERT (OCPM, a pixel event). */
 const searchGoals = ['CLICK', 'CONVERT'];
@@ -634,7 +644,9 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
   const goalHeld = !search || goalName !== undefined;
   // Whether the ad group optimizes a pixel event: the purchases pack always, and a Search brief that names CONVERT.
   const pixel = kind === 'conversions' || (search && goalName === 'CONVERT');
-  let optimizationEvent: string | undefined, trafficGoal: string | undefined;
+  let optimizationEvent: string | undefined,
+    trafficGoal: string | undefined,
+    valueGoal = false;
   if (pixel) {
     set.rule('pixel_id', () => {
       if (!numeric(b.pixel_id)) invalid('Use the numeric ID of a pixel of this advertiser.', 'pixel_id');
@@ -648,14 +660,42 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
           (definition.inputs as Readonly<Record<string, RecipeInputSpec>>).optimization_event!,
         ) as string,
     );
-    if (!search)
-      set.rule('optimization_goal', () => {
-        if (given(b.optimization_goal))
-          invalid(
-            'The purchases workflow optimizes a purchase event; it takes no optimization_goal.',
-            'optimization_goal',
-          );
-      });
+    if (!search) {
+      // The purchases pack's goal: CONVERT (the default) or VALUE, whose bid is deep_bid_type (and roas_bid for VO_MIN_ROAS), "Create an
+      // Upgraded Smart+ Ad Group" (read 2026-12-06): roas_bid 0.01 to 1,000, vbo_window SEVEN_DAYS or ZERO_DAY.
+      const chosen = given(b.optimization_goal)
+        ? take('optimization_goal', () => goalChoice(b, definition))
+        : 'CONVERT';
+      valueGoal = chosen === 'VALUE';
+      if (chosen !== undefined) {
+        set.rule('deep_bid_type', () => {
+          if (!valueGoal) {
+            if (given(b.deep_bid_type)) invalid('deep_bid_type belongs to the VALUE goal.', 'deep_bid_type');
+          } else if (!tiktokValueDeepBidTypes.includes(b.deep_bid_type))
+            invalid('A VALUE brief needs deep_bid_type: ' + tiktokValueDeepBidTypes.join(', ') + '.', 'deep_bid_type');
+        });
+        set.rule('roas_bid', () => {
+          if (!given(b.roas_bid)) {
+            if (valueGoal && b.deep_bid_type === 'VO_MIN_ROAS')
+              invalid('deep_bid_type VO_MIN_ROAS needs roas_bid: a number from 0.01 to 1000.', 'roas_bid');
+          } else if (!valueGoal || b.deep_bid_type !== 'VO_MIN_ROAS')
+            invalid('roas_bid is for the VALUE goal with deep_bid_type VO_MIN_ROAS only.', 'roas_bid');
+          else if (
+            typeof b.roas_bid !== 'number' ||
+            !Number.isFinite(b.roas_bid) ||
+            b.roas_bid < 0.01 ||
+            b.roas_bid > 1000
+          )
+            invalid('roas_bid is a number from 0.01 to 1000.', 'roas_bid');
+        });
+        set.rule('vbo_window', () => {
+          if (!given(b.vbo_window)) return;
+          if (!valueGoal) invalid('vbo_window belongs to the VALUE goal.', 'vbo_window');
+          else if (!tiktokValueWindows.includes(b.vbo_window))
+            invalid('vbo_window is ' + tiktokValueWindows.join(' or ') + '.', 'vbo_window');
+        });
+      }
+    }
   } else if (search) {
     if (goalHeld)
       for (const key of ['pixel_id', 'optimization_event'])
@@ -680,7 +720,7 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
     url = url0!,
     budget = budget0!,
     start = start0!;
-  const goal = pixel ? 'CONVERT' : search ? goalName : (trafficGoal ?? 'CLICK');
+  const goal = valueGoal ? 'VALUE' : pixel ? 'CONVERT' : search ? goalName : (trafficGoal ?? 'CLICK');
   const step = (
     id: string,
     action: string,
@@ -761,6 +801,13 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
           promotion_type: 'WEBSITE',
           optimization_goal: goal,
           ...(pixel ? {pixel_id: b.pixel_id, optimization_event: optimizationEvent} : {}),
+          ...(valueGoal
+            ? {
+                deep_bid_type: b.deep_bid_type,
+                ...(given(b.roas_bid) ? {roas_bid: b.roas_bid} : {}),
+                ...(given(b.vbo_window) ? {vbo_window: b.vbo_window} : {}),
+              }
+            : {}),
           // The advertiser's keywords, as the contract of the ad group takes them (the brief's own order).
           ...(search ? {search_keywords: keywords} : {}),
           bid_type: 'BID_TYPE_NO_BID',
@@ -843,11 +890,16 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
         ? pixel
           ? 'Maximum delivery uses the ad group’s daily budget to seek the chosen purchase event on your keywords. It does not guarantee a cost per purchase or result. Activation is separate.'
           : 'Maximum delivery uses the ad group’s daily budget to seek clicks on your keywords. It does not optimize purchases or guarantee results. Activation is separate.'
-        : pixel
-          ? 'Maximum delivery uses the campaign’s daily budget to seek the chosen purchase event. It does not guarantee a cost per purchase or result. Activation is separate.'
-          : goal === 'CLICK'
-            ? 'Maximum delivery uses the campaign’s daily budget to seek clicks. It does not optimize purchases or guarantee results. Activation is separate.'
-            : 'Maximum delivery uses the campaign’s daily budget to seek landing page views. It does not optimize purchases or guarantee results. Activation is separate.',
+        : valueGoal
+          ? 'Value-based optimization uses the campaign’s daily budget to seek the value of the chosen purchase event, bidding by ' +
+            String(b.deep_bid_type) +
+            (given(b.roas_bid) ? ' with a target ROAS of ' + String(b.roas_bid) : '') +
+            '. It does not guarantee a return or a result. Activation is separate.'
+          : pixel
+            ? 'Maximum delivery uses the campaign’s daily budget to seek the chosen purchase event. It does not guarantee a cost per purchase or result. Activation is separate.'
+            : goal === 'CLICK'
+              ? 'Maximum delivery uses the campaign’s daily budget to seek clicks. It does not optimize purchases or guarantee results. Activation is separate.'
+              : 'Maximum delivery uses the campaign’s daily budget to seek landing page views. It does not optimize purchases or guarantee results. Activation is separate.',
       budget_acceptance: search
         ? 'TikTok sets a minimum daily budget per currency and refuses a smaller one at review or execution (here, at the ad group).'
         : 'TikTok sets a minimum daily campaign budget per currency and refuses a smaller one at review or execution.',

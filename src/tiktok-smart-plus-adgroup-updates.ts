@@ -147,6 +147,12 @@ const stamp = (v: unknown) => (typeof v === 'string' && time.test(v) ? v : undef
 export const tiktokSmartPlusAdgroupUpdateKind = (p: CompiledRequest) =>
   p.gateway === 'tiktok_native_action' && p.method === 'POST' && p.path === tiktokSmartPlusAdgroupUpdatePath;
 const bidField = (b: JsonObject) => Object.keys(bids).find(k => b[k] !== undefined);
+/**
+ * The bid whose new value the campaign's other ad groups take: a price bid, or roas_bid (r25-m4b-smartvalue; "Update an Upgraded Smart+ Ad
+ * Group", read 2026-12-06: "updating the roas_bid for one ad group will automatically update the bid_price [sic] for all other ad groups
+ * under the same campaign with the new value").
+ */
+const sharedBid = (b: JsonObject) => bidField(b) ?? (b.roas_bid !== undefined ? 'roas_bid' : undefined);
 
 function invalid(field: string, message: string): never {
   throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', message, {field});
@@ -342,7 +348,7 @@ export function tiktokSmartPlusAdgroupUpdateSiblingRead(
 ): CompiledRequest | undefined {
   if (
     !tiktokSmartPlusAdgroupUpdateKind(plan) ||
-    !bidField(plan.body as JsonObject) ||
+    !sharedBid(plan.body as JsonObject) ||
     read.path !== getPath ||
     !Array.isArray((read.query?.filtering as JsonObject | undefined)?.adgroup_ids)
   )
@@ -447,6 +453,7 @@ export function tiktokSmartPlusAdgroupCampaignState(read: CompiledRequest, d: Js
       optimization_goal: r?.optimization_goal ?? null,
       conversion_bid_price: r?.conversion_bid_price ?? null,
       bid_price: r?.bid_price ?? null,
+      roas_bid: r?.roas_bid ?? null,
     }))
     .sort((a: JsonObject, b: JsonObject) => (a.adgroup_id < b.adgroup_id ? -1 : a.adgroup_id > b.adgroup_id ? 1 : 0));
   return {data: {campaign_adgroups: {campaign_id: String(campaigns[0]), adgroups}}};
@@ -740,6 +747,8 @@ export function tiktokSmartPlusAdgroupUpdatePrerequisites(
       (b[bid] as number) >= g.budget
     )
       invalid(bid, bid + ' must be lower than the ad group budget (' + g.budget + ').');
+  }
+  if (sharedBid(b)) {
     const campaign = campaignOf(values);
     if (
       !campaign ||
@@ -847,7 +856,7 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
   const b = plan.body as JsonObject,
     g = targetOf(plan, state) ?? {},
     changes: JsonObject = {},
-    bid = bidField(b);
+    bid = sharedBid(b);
   for (const k of editable)
     if (b[k] !== undefined && !targetingEditKeys.includes(k)) changes[k] = {before: g[k] ?? null, after: b[k]};
   // The targeting, field by field before and after (r25-m4b-smartsettings, E5): the review is where a widening is seen.
@@ -883,14 +892,19 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
     scope: 'smart_plus_adgroup_edits',
     may_affect_serving: serving && g.operation_status === 'ENABLE',
     effect: serving
-      ? bid && siblings.length
-        ? 'Changes the bid of this ad group and, as TikTok documents, of ' +
-          siblings.length +
-          ' other ad group(s) in the campaign.' +
-          (searchEdit(b) ? ' ' + keywordsEffect : '')
-        : keywordsOnly
-          ? keywordsEffect
-          : 'Changes when or at what price the ad group can spend.' + (searchEdit(b) ? ' ' + keywordsEffect : '')
+      ? bid === 'roas_bid'
+        ? 'Changes the target ROAS of this ad group' +
+          (siblings.length
+            ? '; TikTok updates the bid of the ' + siblings.length + ' other ad group(s) in the campaign to the new value.'
+            : '.')
+        : bid && siblings.length
+          ? 'Changes the bid of this ad group and, as TikTok documents, of ' +
+            siblings.length +
+            ' other ad group(s) in the campaign.' +
+            (searchEdit(b) ? ' ' + keywordsEffect : '')
+          : keywordsOnly
+            ? keywordsEffect
+            : 'Changes when or at what price the ad group can spend.' + (searchEdit(b) ? ' ' + keywordsEffect : '')
       : 'Changes the name or the comment, share and compliance settings; delivery is unchanged.',
     ...(targetingEdit(b)
       ? {
@@ -964,6 +978,7 @@ export const tiktokSmartPlusAdgroupUpdateFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-schedule-edits.test.mjs',
       'tests/tiktok-smart-plus-search.test.mjs',
       'tests/tiktok-smart-plus-targeting-edits.test.mjs',
+      'tests/tiktok-smart-plus-value.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdgroupUpdateKind,
