@@ -49,7 +49,7 @@ export const tiktokRefusalCodes: ReadonlySet<number> = new Set([
  * 40002 is a refused parameter. It is a throttle, so on a write it stays uncertain exactly like 40100 (never a definite rejection).
  */
 export const tiktokOverQps = (code: unknown, message: unknown): boolean =>
-  code === 40002 && typeof message === 'string' && /OVER_QPS_LIMIT/i.test(message);
+  code === 40002 && typeof message === 'string' && /^\s*OVER_QPS_LIMIT\.?\s*$/i.test(message);
 
 /** No data: absent, null, or an empty object or list. An answer that carries any may describe part of what was applied. */
 const noData = (data: unknown): boolean =>

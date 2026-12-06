@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {pageOf} from './helpers/tiktok-page-caps.mjs';
 import {classifyProviderError} from '../dist/src/provider-error-taxonomy.js';
 import {tiktokRejectionIsNonApplied} from '../dist/src/tiktok-write-rejection.js';
-import {assetTypeNotHeld} from '../dist/src/tiktok-catalog-scope.js';
+import {assetTypeNotHeld, tiktokCatalogBindingHooks} from '../dist/src/tiktok-catalog-scope.js';
 import {attachedCandidates, attachedFrom, attachedMissing} from '../dist/src/attached-candidates.js';
 import {MirrorError, errorResult} from '../dist/src/errors.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
@@ -39,6 +39,9 @@ test('F1: every other 40002 is unchanged, and the Search-type sentence keeps its
     const other = classify({code: 40002, message}, true);
     assert.deepEqual([other.code, other.layer, other.retryable], ['PLATFORM_ERROR', 'unknown', false], String(message));
   }
+  // S3-1: only TikTok's whole message is the throttle; a sentence that merely quotes it is a refused parameter
+  assert.equal(classify({code: 40002, message: 'name: "OVER_QPS_LIMIT" is not allowed'}, true).code, 'PLATFORM_ERROR');
+  assert.equal(classify({code: 40002, message: '  over_qps_limit  '}, true).code, 'PLATFORM_RATE_LIMIT');
   // the message under another code is no throttle
   assert.notEqual(classify({code: 40000, message: 'OVER_QPS_LIMIT.'}, true).code, 'PLATFORM_RATE_LIMIT');
   const search = classify(
@@ -207,6 +210,30 @@ test('S2-5: the Meta throttle codes of the Graph API Rate Limiting page are thro
     }).code,
     'PLATFORM_RATE_LIMIT',
   );
+});
+
+test('S3-4: a complete catalogs group that skipped a Business Center never removes the bindings recorded for it; the others still go', () => {
+  const f = fixture({9001: 'refuses'});
+  const asset = (bc, id) => ({parentId: tt, containerId: bc, id, proof: '/v1.3/bc/asset/advertiser/assigned/'});
+  const at = {kind: 'catalogs', complete: true, readAt: Date.now()};
+  try {
+    tiktokCatalogBindingHooks.attach(f.store, f.connection, {
+      ...at,
+      assets: [asset('9001', '7100'), asset('9002', '7200')],
+    });
+    assert.equal(tiktokCatalogBindingHooks.list(f.store, f.connection).length, 2);
+    // the next complete run lists nothing, and Business Center 9001 answered the asset_type refusal
+    tiktokCatalogBindingHooks.attach(f.store, f.connection, {...at, assets: [], skippedContainers: ['9001']});
+    assert.deepEqual(
+      tiktokCatalogBindingHooks.list(f.store, f.connection).map(b => b.bc_id + ':' + b.catalog_id),
+      ['9001:7100'],
+    );
+    // without the skip the same run removes it (the rule for a catalog TikTok no longer shows is unchanged)
+    tiktokCatalogBindingHooks.attach(f.store, f.connection, {...at, assets: []});
+    assert.deepEqual(tiktokCatalogBindingHooks.list(f.store, f.connection), []);
+  } finally {
+    f.store.close();
+  }
 });
 
 test('S2-2: the answers of failed and skipped Business Centers are marked as provider text', () => {

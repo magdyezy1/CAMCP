@@ -1031,6 +1031,8 @@ export const tiktokCatalogBindingHooks: ResourceBindingHooks = {
     if (!group.complete) return;
     for (const row of listTiktokCatalogBindings(store, connection)) {
       const id = bindingId(connection.id, row.account_id, row.bc_id, row.catalog_id);
+      // A Business Center TikTok answered cannot hold catalogs shows none, which is no proof that a binding recorded for it is gone: it is kept (S3-4).
+      if (group.skippedContainers?.includes(row.bc_id)) continue;
       if (row.origin === 'provider_assignment' && !keep.has(id) && repo.delete(id))
         auditTiktokCatalogBinding(store, connection.tenantId, 'tiktok_catalog_unbound', row, 'provider assignment');
     }
