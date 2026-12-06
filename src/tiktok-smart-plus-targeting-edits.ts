@@ -253,7 +253,7 @@ function handBack(plan: CompiledRequest, names: string[], merged: JsonObject, mo
       names.length +
       ' targeting setting(s) this request leaves out (' +
       names.join(', ') +
-      '), and TikTok may take a targeting_spec as the whole targeting, so AMCP never sends part of one. Send the complete targeting (details.fix) as targeting_spec; details.next_call is that call. Nothing was sent.',
+      '), and TikTok may take a targeting_spec as the whole targeting, so AMCP never sends part of one. To remove a limit instead, send that setting as an empty list (no limit); location_ids stays required. Send the complete targeting (details.fix) as targeting_spec; details.next_call is that call. Nothing was sent.',
     {
       field: 'targeting_spec',
       fix_base: 'payload',

@@ -747,6 +747,7 @@ test('other list settings clear the same way; an omission and an empty location_
     );
     assert.match(omitted.error.message, /age_groups/);
     assert.match(omitted.error.message, /leaves out/);
+    assert.match(omitted.error.message, /send that setting as an empty list \(no limit\); location_ids stays required/);
     // location_ids is required by TikTok's update outside a TRAVEL_ENTERTAINMENT campaign: an empty one is refused, citing the page.
     const none = await f.prepare({adgroup_id: '300', targeting_spec: {...updatable, location_ids: []}});
     assert.equal(none.error?.code, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', JSON.stringify(none).slice(0, 300));
