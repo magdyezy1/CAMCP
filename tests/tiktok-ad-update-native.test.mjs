@@ -736,7 +736,7 @@ test('review S3-4: a held field that is neither a creative field nor the row’s
     if (writable) {
       f.ads[400][writable] = 'x';
       const unknown = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
-      assertRefused(unknown, 'INVALID_ARGUMENT', {writes: () => f.writes.length});
+      assertRefused(unknown, 'CAPABILITY_UNAVAILABLE', {writes: () => f.writes.length});
       assert.match(unknown.error.message, /cannot restate/);
       assert.deepEqual(unknown.error.details.fields, [writable]);
       delete f.ads[400][writable];

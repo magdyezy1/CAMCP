@@ -303,11 +303,14 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
         !restatedBeyondCreative.includes(k),
     );
     if (unknown.length)
+      // AMCP's own restatement limit, not the caller's mistake: a capability refusal (contract, AMCP; no advice to correct the argument).
       throw new MirrorError(
-        'INVALID_ARGUMENT',
+        'CAPABILITY_UNAVAILABLE',
         'Ad {ad_id} holds fields that an ad update cannot restate ({fields}), and TikTok may overwrite a field a creative leaves out as null. Nothing was sent.',
         {
           field: 'creatives[' + i + ']',
+          alternatives: [{provider_interface: 'TikTok Ads Manager', meaning: 'Edit those settings of the ad there.'}],
+          submission: 'not_sent',
           ad_id: id,
           fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')),
         },

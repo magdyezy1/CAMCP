@@ -38,14 +38,58 @@ const manualExtra = [
 ];
 // A placement-level control listed under neither mode ("It only takes effect when TikTok Ad Network placement is selected") and returned inside targeting_spec:
 // kept and restated under both modes, since dropping it would let ads serve on apps the advertiser blocked.
-// vertical_sensitivity_id is TikTok's brand-safety default ("0" on an ad group AMCP created, seen on a live read): restated as read, and sent as given when the caller names it.
-const modeFree = ['blocked_pangle_app_ids', 'vertical_sensitivity_id'];
-// Read back by TikTok and listed by no update table: restated only as read, never changed (the response example's targeting_spec carries brand_safety_type).
-const echoed = ['brand_safety_type', 'app_targeting_type'];
-const editKeys = (mode: string, suggest: boolean, catalog: boolean): string[] => [
+const modeFree = ['blocked_pangle_app_ids'];
+/**
+ * What the ad group's read returns inside targeting_spec that the update's REQUEST does not take (update-an-upgraded-smart-ad-group v1.3, read 2026-12-06: the request lists
+ * location_ids ... blocked_pangle_app_ids; the response adds these seven; vertical_sensitivity_id is on no create or update page and the get returns it, "0" live). They are
+ * kept by TikTok: never sent, never a reason to refuse, shown in the review as kept, and checked unchanged at the read-back. A caller who sends one is refused: it is set
+ * when the ad group (or its campaign) is created.
+ */
+export const readOnlyTargeting = [
+  'app_targeting_type',
+  'included_pangle_audience_package_ids',
+  'excluded_pangle_audience_package_ids',
+  'brand_safety_type',
+  'category_exclusion_ids',
+  'is_hfss',
+  'is_lhf_compliance',
+  'vertical_sensitivity_id',
+];
+const readOnlyHeld = (spec: JsonObject): JsonObject =>
+  Object.fromEntries(readOnlyTargeting.filter(k => spec[k] !== undefined).map(k => [k, spec[k]]));
+/** The read-back's evidence of the read-only settings: each one's value now against what the review read; a change is shown, never a failure of the write. */
+export function readOnlyObserved(before: JsonObject | undefined, actual: unknown): JsonObject | undefined {
+  const was = readOnlyHeld(obj(before?.targeting_spec) ? before.targeting_spec : {}),
+    row = obj(actual) && obj(actual.targeting_spec) ? actual.targeting_spec : undefined;
+  if (!row) return undefined;
+  const now = readOnlyHeld(row),
+    names = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort(),
+    changed: JsonObject = {};
+  for (const k of names)
+    if (JSON.stringify(was[k] ?? null) !== JSON.stringify(now[k] ?? null))
+      changed[k] = {before: was[k] ?? null, after: now[k] ?? null};
+  return names.length
+    ? {
+        kept_by_tiktok: {
+          unchanged: names.filter(k => !(k in changed)),
+          changed,
+          meaning: Object.keys(changed).length
+            ? 'TikTok changed settings it keeps itself, which an update does not take: evidence, not a failure of the write.'
+            : 'Settings TikTok keeps itself were read back unchanged.',
+        },
+      }
+    : undefined;
+}
+const readOnlyRefusal = (k: string) =>
+  '"' +
+  k +
+  '" is not part of an update: TikTok’s Upgraded Smart+ ad group update does not accept it, and it is set when the ad group or its campaign is created.';
+// The catalog lists carry is_hfss and is_lhf_compliance (the create takes them); the update's request does not, so an edit never restates or sends them.
+const editKeys = (mode: string, suggest: boolean, catalog: boolean): string[] =>
+  rawEditKeys(mode, suggest, catalog).filter(k => !readOnlyTargeting.includes(k));
+const rawEditKeys = (mode: string, suggest: boolean, catalog: boolean): string[] => [
   ...new Set([
     ...tiktokSmartPlusModeKeys(mode, suggest),
-    ...echoed,
     ...modeFree,
     ...(mode === 'MANUAL'
       ? [...manualExtra, ...(catalog ? catalogManualTargeting : [])]
@@ -55,18 +99,19 @@ const editKeys = (mode: string, suggest: boolean, catalog: boolean): string[] =>
         ]),
   ]),
 ];
-const known = new Set<string>([
-  ...tiktokSmartPlusModeKeys('MANUAL', false),
-  ...tiktokSmartPlusModeKeys('AUTOMATIC', false),
-  ...tiktokSmartPlusModeKeys('AUTOMATIC', true),
-  ...manualExtra,
-  ...modeFree,
-  ...echoed,
-  ...catalogManualTargeting,
-  ...catalogAutomaticTargeting,
-  'audience_ids',
-  'gender',
-]);
+const known = new Set<string>(
+  [
+    ...tiktokSmartPlusModeKeys('MANUAL', false),
+    ...tiktokSmartPlusModeKeys('AUTOMATIC', false),
+    ...tiktokSmartPlusModeKeys('AUTOMATIC', true),
+    ...manualExtra,
+    ...modeFree,
+    ...catalogManualTargeting,
+    ...catalogAutomaticTargeting,
+    'audience_ids',
+    'gender',
+  ].filter(k => !readOnlyTargeting.includes(k)),
+);
 const filled = (v: unknown) =>
   v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && !v.length);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -87,6 +132,7 @@ function checkKeys(
 ): void {
   const allowed = [...editKeys(mode, suggest, catalog), ...held],
     bad = Object.keys(spec).find(k => !allowed.includes(k));
+  if (bad && readOnlyTargeting.includes(bad)) invalid('targeting_spec/' + bad, readOnlyRefusal(bad));
   if (bad)
     invalid(
       'targeting_spec/' + bad,
@@ -109,6 +155,7 @@ export function assertTargetingEditShape(b: JsonObject, invalid: Invalid): void 
   if (spec === undefined) return;
   if (!obj(spec) || !Object.keys(spec).length)
     invalid('targeting_spec', 'targeting_spec must be the complete targeting: a nonempty object.');
+  for (const k of readOnlyTargeting) if (spec[k] !== undefined) invalid('targeting_spec/' + k, readOnlyRefusal(k));
   // Catalog ad groups are told apart by their state, so the shape admits their keys and the review judges the rest.
   if (mode !== undefined) checkKeys(spec, mode as string, b.suggestion_audience_enabled === true, true, invalid);
   validateTiktokTargeting(spec, invalid, {path: 'targeting_spec/', requireLocations: false});
@@ -224,12 +271,6 @@ export function targetingEditPrerequisites(
     checkKeys(sent, mode, suggest, catalog, invalid, heldKeys);
     if (Array.isArray(sent.age_groups) && sent.age_groups.includes('AGE_13_17') && !tiktokSmartPlusAppAdgroup(g))
       invalid('targeting_spec/age_groups', 'Only app promotion ad groups may target 13 to 17 year olds.');
-    for (const k of echoed)
-      if (sent[k] !== undefined && !same(sent[k], cur[k]))
-        invalid(
-          'targeting_spec/' + k,
-          k + ' is read back by TikTok and listed by no update table, so it is only restated as it is.',
-        );
     adgroupSettingsCampaignCheck({}, sent, campaign, invalid);
   }
   const rta = campaign.rta_id !== undefined && campaign.rta_id !== null && !['', '0'].includes(String(campaign.rta_id));
@@ -250,7 +291,9 @@ export function targetingEditPrerequisites(
       );
   }
   // A setting TikTok returns that no table lists cannot be restated, so an edit that restates the targeting would lose it.
-  const lost = Object.keys(cur).filter(k => !known.has(k) && filled(cur[k]) && /^[a-z][a-z0-9_]{0,63}$/.test(k));
+  const lost = Object.keys(cur).filter(
+    k => !known.has(k) && !readOnlyTargeting.includes(k) && filled(cur[k]) && /^[a-z][a-z0-9_]{0,63}$/.test(k),
+  );
   if (lost.length && (sent || mode !== curMode))
     // AMCP's own limit, not the caller's mistake: a capability refusal (contract, AMCP), so no advice to correct the argument.
     throw new MirrorError(
@@ -312,5 +355,14 @@ export function targetingEditChanges(b: JsonObject, g: JsonObject): JsonObject {
     },
     fields,
     unchanged,
+    ...(Object.keys(readOnlyHeld(cur)).length
+      ? {
+          kept_by_tiktok: {
+            settings: readOnlyHeld(cur),
+            meaning:
+              'Kept by TikTok, not part of an update: AMCP sends none of these, and the read-back checks that each is unchanged.',
+          },
+        }
+      : {}),
   };
 }

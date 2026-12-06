@@ -19,6 +19,7 @@ import {
   assertTargetingEditShape,
   targetingEdit,
   targetingEditChanges,
+  readOnlyObserved,
   targetingEditKeys,
   targetingEditPrerequisites,
 } from './tiktok-smart-plus-targeting-edits.js';
@@ -554,11 +555,17 @@ function searchPrerequisites(plan: CompiledRequest, g: JsonObject, values: unkno
   // Any other field is fail closed, since a list of keywords and match types cannot restate it.
   const own = current.find(k => Object.keys(k).some(f => !tiktokSearchKeywordOwnFields.includes(f)));
   if (own)
-    invalid(
-      'search_keywords',
+    // AMCP's own limit, not the caller's mistake: a capability refusal (contract, AMCP), as for a targeting setting it cannot restate.
+    throw new MirrorError(
+      'CAPABILITY_UNAVAILABLE',
       'Ad group ' +
         id +
-        ' has a keyword that carries a setting this edit does not know (TikTok documents none for a Smart+ keyword besides its review status), which a list of keywords and match types cannot restate, so this edit would lose it. Edit its keywords where the setting was made.',
+        ' has a keyword that carries a setting AMCP cannot restate yet (TikTok documents none for a Smart+ keyword besides its review status), and a list of keywords and match types would lose it. Nothing was sent. Edit its keywords in TikTok Ads Manager.',
+      {
+        field: 'search_keywords',
+        alternatives: [{provider_interface: 'TikTok Ads Manager', meaning: 'Edit the ad group’s keywords there.'}],
+        submission: 'not_sent',
+      },
     );
   // A keyword TikTok rejected may be left out (S3-2): removing it is TikTok's own remedy for it, and it serves nowhere. Any other keyword that
   // the list leaves out is handed back, since a TikTok that replaces would drop it and one that merges would keep it.
@@ -996,6 +1003,12 @@ export const tiktokSmartPlusAdgroupUpdateFamily: ReviewedFamily = defineFamily({
     tiktokSmartPlusAdgroupUpdateVerification(plan).map(v => ({
       ...v,
       read: {...verificationRead(v.path, v.query), action: 'tiktok_smart_plus_adgroup_get'},
+      // The settings TikTok keeps itself are read back against what the review read: evidence in the check, never a failure of the write.
+      ...(targetingEdit(plan.body as JsonObject)
+        ? {
+            observe: (actual: unknown) => readOnlyObserved(targetOf(plan, Array.isArray(before) ? before : []), actual),
+          }
+        : {}),
     })),
   safeError: withSettingsAllowlistHint,
   // A targeting restatement can widen delivery, so an owner policy with allow_activation=false sees it (fail closed: any restatement can widen).

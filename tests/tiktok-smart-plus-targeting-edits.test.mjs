@@ -365,13 +365,11 @@ test('a setting the ad group has that no table lists is not lost: the edit is re
     () => prerequisites({targeting_spec: {location_ids: ['6252001']}}, odd),
     e => e.code === 'CAPABILITY_UNAVAILABLE' && e.message.includes('mystery_setting'),
   );
-  // TikTok's own echo (brand_safety_type) is restated as read, never changed.
+  // TikTok's own echo (brand_safety_type) is kept by TikTok, not part of an update: left out, never a reason to refuse; sending it is refused.
   const echoed = group({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'STANDARD_INVENTORY'}});
-  assert.doesNotThrow(() =>
-    prerequisites({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'STANDARD_INVENTORY'}}, echoed),
-  );
+  assert.doesNotThrow(() => prerequisites({targeting_spec: {location_ids: ['6252001']}}, echoed));
   refused(
-    () => prerequisites({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'LIMITED_INVENTORY'}}, echoed),
+    () => prerequisites({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'STANDARD_INVENTORY'}}, echoed),
     'brand_safety_type',
   );
 });
@@ -514,8 +512,8 @@ test('the rules the ad group edit already had still hold beside the new ones', (
   );
 });
 
-// The live read of a Smart+ ad group AMCP created: TikTok adds vertical_sensitivity_id "0" (its default) to targeting_spec. It is the ad group's own setting, so it is
-// restated as read; a setting no table lists still refuses, but as AMCP's own limit (CAPABILITY_UNAVAILABLE, nothing sent, Ads Manager), not as a caller's mistake.
+// The live read of a Smart+ ad group AMCP created: TikTok adds brand_safety_type and vertical_sensitivity_id "0" to targeting_spec, which the update's REQUEST does not take
+// (update-an-upgraded-smart-ad-group v1.3, read 2026-12-06): kept by TikTok, never sent, never a refusal. A setting no table lists still refuses, but as AMCP's own limit (CAPABILITY_UNAVAILABLE, nothing sent, Ads Manager), not as a caller's mistake.
 const liveSpec = {
   brand_safety_type: 'NO_BRAND_SAFETY',
   gender: 'GENDER_UNLIMITED',
@@ -523,7 +521,9 @@ const liveSpec = {
   spending_power: 'ALL',
   vertical_sensitivity_id: '0',
 };
-test('the live read with vertical_sensitivity_id "0" restates it, and the age edit prepares and keeps it', async () => {
+const heldOnly = {brand_safety_type: 'NO_BRAND_SAFETY', vertical_sensitivity_id: '0'},
+  updatable = {gender: 'GENDER_UNLIMITED', location_ids: ['102358'], spending_power: 'ALL'};
+test('the live read: an age edit sends neither read-only setting, the review names them as kept, and no refusal comes from them', async () => {
   const f = fixture();
   try {
     f.groups[300] = group({targeting_optimization_mode: 'MANUAL', targeting_spec: structuredClone(liveSpec)});
@@ -533,15 +533,63 @@ test('the live read with vertical_sensitivity_id "0" restates it, and the age ed
       'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE',
       JSON.stringify(partial).slice(0, 400),
     );
-    assert.doesNotMatch(partial.error.message, /does not know/);
-    assert.equal(partial.error.details.fix[0].value.vertical_sensitivity_id, '0');
+    assert.doesNotMatch(partial.error.message, /does not know|vertical_sensitivity_id|brand_safety_type/);
+    // The hand-back is the complete update targeting: the settings the update takes, and none that it does not.
+    assert.deepEqual(partial.error.details.fix[0].value, {...updatable, age_groups: ['AGE_25_34', 'AGE_35_44']});
     const p = await f.prepare({
       adgroup_id: '300',
-      targeting_spec: {...liveSpec, age_groups: ['AGE_25_34', 'AGE_35_44']},
+      targeting_spec: {...updatable, age_groups: ['AGE_25_34', 'AGE_35_44']},
     });
     assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
+    const kept = p.data.creative_impact.changes.targeting.kept_by_tiktok;
+    assert.deepEqual(kept.settings, heldOnly);
+    assert.match(kept.meaning, /Kept by TikTok, not part of an update/);
     assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
-    assert.equal(f.writes[0].targeting_spec.vertical_sensitivity_id, '0');
+    for (const k of Object.keys(heldOnly)) assert.equal(k in f.writes[0].targeting_spec, false, k);
+    assert.deepEqual(f.writes[0].targeting_spec.age_groups, ['AGE_25_34', 'AGE_35_44']);
+    // TikTok keeps its own settings: the read-back finds them unchanged, and says so.
+    f.groups[300].targeting_spec = {...f.groups[300].targeting_spec, ...heldOnly};
+    const v = await f.verify(p.data.review_id);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 600));
+    assert.match(JSON.stringify(v.data), /Settings TikTok keeps itself were read back unchanged/);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a read-only setting TikTok changed is reported at the read-back as evidence, and the write still verifies', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = group({targeting_optimization_mode: 'MANUAL', targeting_spec: structuredClone(liveSpec)});
+    const p = await f.prepare({adgroup_id: '300', targeting_spec: {...updatable, age_groups: ['AGE_25_34']}});
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
+    assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
+    f.groups[300].targeting_spec = {...f.groups[300].targeting_spec, ...heldOnly, vertical_sensitivity_id: '5'};
+    const v = await f.verify(p.data.review_id);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 600));
+    const text = JSON.stringify(v.data);
+    assert.match(text, /TikTok changed settings it keeps itself/);
+    assert.match(text, /"vertical_sensitivity_id":\{"before":"0","after":"5"\}/);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a caller who sends a read-only setting is refused locally: TikTok’s update does not accept it, and it is set at create', async () => {
+  const f = fixture();
+  try {
+    f.groups[300] = group({targeting_optimization_mode: 'MANUAL', targeting_spec: structuredClone(liveSpec)});
+    for (const k of ['brand_safety_type', 'vertical_sensitivity_id', 'category_exclusion_ids', 'is_hfss']) {
+      const r = await f.prepare({
+        adgroup_id: '300',
+        targeting_spec: {...updatable, [k]: k === 'category_exclusion_ids' ? ['1'] : k === 'is_hfss' ? true : 'x'},
+      });
+      assert.equal(r.error?.code, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', k + JSON.stringify(r).slice(0, 300));
+      assert.match(r.error.message, /does not accept it/, k);
+      assert.match(r.error.message, /set when the ad group or its campaign is created/, k);
+      assert.equal(r.error.details.field, 'targeting_spec/' + k);
+    }
+    assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
   }
@@ -554,7 +602,7 @@ test('a setting no table lists refuses as AMCP’s own limit: it cannot restate 
       targeting_optimization_mode: 'MANUAL',
       targeting_spec: {...structuredClone(liveSpec), mystery_setting: ['1']},
     });
-    const r = await f.prepare({adgroup_id: '300', targeting_spec: {...liveSpec, age_groups: ['AGE_25_34']}});
+    const r = await f.prepare({adgroup_id: '300', targeting_spec: {...updatable, age_groups: ['AGE_25_34']}});
     assert.equal(r.error?.code, 'CAPABILITY_UNAVAILABLE', JSON.stringify(r).slice(0, 500));
     assert.match(r.error.message, /mystery_setting/);
     assert.match(r.error.message, /cannot restate/);
