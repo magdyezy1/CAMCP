@@ -1,6 +1,7 @@
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
+import {tiktokClearedText, tiktokFilled} from './tiktok-targeting-clear.js';
 
 /**
  * The classic ad group update, POST /v1.3/adgroup/update/ (r25-update-shapes, the lead's decision of 2026-12-03). TikTok's page "Update an ad group"
@@ -147,6 +148,63 @@ export function tiktokAdgroupWithoutUnchanged(plan: CompiledRequest, state: unkn
 }
 
 /**
+ * The targeting settings an update names whose value changes, each before and after, so a limit the update removes is seen (r25-targetclear-global; the
+ * Smart+ edit's `cleared (no limit)`, src/tiktok-smart-plus-targeting-edits.ts). TikTok's page "Update an ad group" (update-an-ad-group v1.3, read
+ * 2026-12-06) says a languages list may be empty or left out for no limit, gender GENDER_UNLIMITED is no limit, and age_groups takes [] in its age-restriction
+ * note: those three are called cleared. For the other lists (location_ids, the interests, the audiences, devices, carriers, ISPs) the page is silent
+ * on an empty list, so they are sent as given and shown before and after, with no claim that they clear: the read-back shows what the ad group holds.
+ */
+const documentedClears = ['languages', 'age_groups'];
+const targetingLists = [
+  'location_ids',
+  'interest_category_ids',
+  'interest_keyword_ids',
+  'audience_ids',
+  'excluded_audience_ids',
+  'device_model_ids',
+  'carrier_ids',
+  'isp_ids',
+];
+const sortedText = (v: unknown) => stable(Array.isArray(v) ? [...v].map(x => stable(x)).sort() : v);
+function classicTargetingChanges(body: JsonObject, row: JsonObject): JsonObject | undefined {
+  const fields: JsonObject = {},
+    cleared: string[] = [],
+    silent: string[] = [];
+  for (const k of [...documentedClears, 'gender', ...targetingLists]) {
+    if (!Object.hasOwn(body, k)) continue;
+    const before = row[k] ?? null,
+      after = body[k];
+    if (sortedText(before) === sortedText(after)) continue;
+    const clears =
+        tiktokFilled(before) &&
+        (k === 'gender'
+          ? after === 'GENDER_UNLIMITED'
+          : Array.isArray(after) && !after.length && documentedClears.includes(k)),
+      emptied = tiktokFilled(before) && Array.isArray(after) && !after.length;
+    fields[k] = {before, after: clears ? tiktokClearedText : after};
+    if (clears) cleared.push(k);
+    else if (emptied) silent.push(k);
+  }
+  if (!Object.keys(fields).length) return undefined;
+  return {
+    targeting_changes: fields,
+    ...(cleared.length || silent.length
+      ? {
+          widens_delivery:
+            'This update removes the limit of ' +
+            [...cleared, ...silent].join(', ') +
+            ', so the ad group can reach people it did not. It needs spend_change_confirmed.' +
+            (silent.length
+              ? ' TikTok’s page does not say whether an empty list clears ' +
+                silent.join(', ') +
+                ': it is sent as given, and the read-back shows what the ad group holds.'
+              : ''),
+        }
+      : {}),
+  };
+}
+
+/**
  * Fills a classic ad group update from the review's read and says what it did, or undefined when the request is not that update or there is nothing to
  * say. Called after the state read and before the review is fingerprinted (the provider's `writes.impact`), at prepare and again at execute, where the
  * body is already whole and nothing more is filled.
@@ -196,7 +254,8 @@ export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[
     ['bid_price', 'conversion_bid_price', 'deep_cpa_bid', 'roas_bid'].includes(k) && Number(row[k]) === 0;
   const fill = adgroupUpdateFields.filter(k => !Object.hasOwn(body, k) && !skip.has(k) && held(row[k]) && !none(k)),
     incremental = adgroupIncrementalFields.filter(k => Object.hasOwn(body, k));
-  if (!fill.length && !incremental.length) return undefined;
+  const targeting = classicTargetingChanges(body, row);
+  if (!fill.length && !incremental.length && !targeting) return undefined;
   // A search keyword goes back as the page's own fields, without the output keys a read adds (reject_info and the like).
   const keyword = (v: unknown) =>
     obj(v)
@@ -218,6 +277,7 @@ export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[
     effect:
       'TikTok replaces the whole ad group on an update, so a field the update leaves out may be reset. AMCP puts every field the update page lists that the ad group’s live read holds back into the request at its read value (restated_unchanged), and the read-back compares each one.',
     ...(fill.length ? {restated_unchanged: [{adgroup_id: id, fields: restated}]} : {}),
+    ...(targeting ?? {}),
     ...(incremental.length
       ? {
           incremental_fields: Object.fromEntries(

@@ -104,10 +104,32 @@ export function validateXTargetingState(plan: CompiledRequest, states: unknown[]
 export function xServingTargetingEdit(plan: CompiledRequest, state: readonly unknown[]): string | undefined {
   const first = state[0];
   const batch = plan.method === 'POST' && /^\/12\/batch\/accounts\/[^/]+\/targeting_criteria$/.test(plan.path);
+  const kind = xTargetingKind(plan);
+  // A deletion's state is the criterion and then its line item (xTargetingDeleteParentRead).
+  const parentActive = (s: unknown) => object(s) && object(s.data) && s.data.entity_status === 'ACTIVE';
+  if (kind === 'delete' && state.slice(1).some(parentActive))
+    return 'This removes a targeting criterion of a line item that is ACTIVE, which widens who it can reach (X: a line item with no criteria targets all users worldwide) and is served at once. Review before_state and provide spend_change_confirmed=true.';
   const serving = batch
     ? object(first) && Array.isArray(first.lines) && first.lines.some(l => object(l) && l.entity_status === 'ACTIVE')
-    : xTargetingKind(plan) === 'create' && object(first) && object(first.data) && first.data.entity_status === 'ACTIVE';
+    : kind === 'create' && parentActive(first);
   return serving
     ? 'This changes the targeting of a line item that is ACTIVE, so it serves a partly changed audience until the last criterion is applied. Review before_state and provide spend_change_confirmed=true.'
     : undefined;
+}
+/**
+ * After the read of a criterion to delete, the read of the line item it names (R2.5 r25-targetclear-global; the owner's rule that a fix found on one
+ * platform is applied to every provider whose API allows it): removing a criterion widens delivery, so on an ACTIVE line item it asks for
+ * spend_change_confirmed as a create does. X's DELETE (docs.x.com/x-ads-api/campaign-management/reference, read 2026-12-06) names only the criterion.
+ */
+export function xTargetingDeleteParentRead(
+  plan: CompiledRequest,
+  read: CompiledRequest,
+  data: unknown,
+): CompiledRequest[] {
+  if (xTargetingKind(plan) !== 'delete' || read.path !== plan.path) return [];
+  const row = object(data) && object(data.data) ? data.data : undefined,
+    lineItem = row?.line_item_id;
+  if (typeof lineItem !== 'string' || !nativeId.test(lineItem)) return [];
+  const account = plan.path.match(/^\/12\/accounts\/[^/]+/)![0];
+  return [{...read, path: account + '/line_items/' + lineItem, query: {}, stateRole: 'parent'}];
 }

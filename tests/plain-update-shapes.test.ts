@@ -547,6 +547,14 @@ test('an Apple ad group targeting edit lists the entries it drops from each dime
   assert.deepEqual(narrow.targeting_removed, {});
   assert.equal(narrow.widens_delivery, undefined);
   assert.equal(appleTargetingRemoved(group({locality: {include: ['a']}}), [])!.targeting_removed, 'unknown');
+  // r25-targetclear-global: an include list sent empty removes the limit it held, so it widens delivery (Apple's page is silent on an empty list: the read-back shows).
+  const emptied = appleTargetingRemoved(group({locality: {include: []}}), held)!;
+  assert.deepEqual(emptied.include_emptied, ['locality']);
+  assert.match(String(emptied.widens_delivery), /empties the include list of locality/);
+  assert.equal(
+    appleTargetingRemoved(group({minAge: {include: []}}), [{result: {id: 5, targeting: {}}}])!.widens_delivery,
+    undefined,
+  );
 });
 
 // The GTM restate fills a PUT from the review's state, which drops the names of `flatResourceTelemetry` at every depth. No writable Tag Manager property may
