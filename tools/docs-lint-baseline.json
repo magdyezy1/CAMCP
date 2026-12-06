@@ -700,10 +700,22 @@
       "raised": [
         "reference_words 168241 → 168444"
       ]
+    },
+    {
+      "reason": "r25-m4b-smartcopy: two reviewed copy-task routes add two source rows to the generated route anchor page",
+      "raised": [
+        "reference_words 168444 → 168445"
+      ]
+    },
+    {
+      "reason": "r25-m4b-smartcopy: copy task guide bullets and the campaign copy family rows",
+      "raised": [
+        "reference_words 168445 → 168446"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168444
+    "reference_words": 168446
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

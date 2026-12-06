@@ -2296,6 +2296,11 @@ export interface CreatedLookup {
   ): {found: JsonObject[]; expected: number; complete: boolean; undated?: JsonObject[]};
   /** The receipt a provider would have returned for these resources (what a plan's later steps reference). */
   receipt(found: JsonObject[]): JsonObject;
+  /**
+   * The lookup can show that an object exists but never that it does not (an asynchronous create: the object is built after the answer): an
+   * unresolved create of this lookup cannot be replaced, so the guard's refusal names the one exit that works, a changed request.
+   */
+  neverAbsent?: true;
 }
 
 // Wave 4c round 6 (w4c-arc6-versions): a provider's API version, tool notes, catalog listing, provider jobs outside

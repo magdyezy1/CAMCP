@@ -5,6 +5,7 @@ import {stateReadOf} from './family-kit.js';
 import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {providerFailure} from './tiktok-catalog-regions.js';
+import {tiktokCopyRequestIdRoutes} from './tiktok-copy-tasks.js';
 import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
@@ -476,7 +477,8 @@ const appListRoute = '/v1.3/app/list/',
   smartAdCreateRoute = '/v1.3/smart_plus/ad/create/',
   catalogGetRoute = '/v1.3/catalog/get/',
   productSetGetRoute = '/v1.3/catalog/set/get/',
-  minisRoute = '/v1.3/minis/get/';
+  minisRoute = '/v1.3/minis/get/',
+  keyedCopyRoutes: ReadonlySet<string> = new Set(tiktokCopyRequestIdRoutes);
 /**
  * Nobody types an app, or its attribution (r25-tracking-gaps item 4; owner 2026-12-01 and 2026-12-03). The answers read here are TikTok's own, from the
  * pages "Get the app list", "Get info of an app" and "Get available attribution sources and data sources for an app" (content_slug get-the-app-list,
@@ -1029,7 +1031,7 @@ async function fillProductSet(
   };
 }
 /**
- * The request_id of a Smart+ campaign or ad group create that names none (r25-request-id-fill; owner 2026-12-01: never make users type what AMCP
+ * The request_id of a Smart+ campaign or ad group create, or a campaign copy task create (r25-m4b-smartcopy), that names none (r25-request-id-fill; owner 2026-12-01: never make users type what AMCP
  * can make). TikTok's create pages make it required and use it to create the object once, so the contract refuses a create without it. Only these
  * two routes: a classic create takes the key optionally, and a key there switches off TikTok's own same-name refusal (src/write-review.ts, the
  * removed `dedupeBody`). The key comes from the review's ID (lead, 2026-12-05): TikTok de-duplicates by it with no stated window, so a key from the
@@ -1050,12 +1052,18 @@ function fillRequestId(
     // 1 to 2^63 - 1, never 0: the range the contract accepts.
     value = String((digest.readBigUInt64BE(0) % 9223372036854775807n) + 1n);
   complete(plan, advertiser, {body: {...b, request_id: value}});
+  // A copy task page says the key holds within a 10-second cache time, then a new request (last look, S3-2).
+  const holds = keyedCopyRoutes.has(routeOf(plan))
+    ? 'TikTok requires one on this create and holds it for 10 seconds only (after that the same key is a new request)'
+    : 'TikTok requires one on this create and uses it to create the object only once';
   return {
     value,
     message:
       'request_id ' +
       value +
-      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
+      ', filled by AMCP: ' +
+      holds +
+      '. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
   };
 }
 /** An inspect's judgement of a keyless Smart+ create (the hook of `ResourceBindingHooks.inspectProbe`): the same request with a key present, and what a prepare does. */
@@ -1066,7 +1074,7 @@ export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledReques
     plan.gateway !== gateway ||
     (plan.origin && plan.origin !== origin) ||
     plan.method !== 'POST' ||
-    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute) ||
+    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute && !keyedCopyRoutes.has(route)) ||
     !obj(b) ||
     b.request_id !== undefined
   )
@@ -1419,6 +1427,11 @@ export async function resolveTiktokAttached(
       request_id: {value: key.value},
       message: [key.message, app?.message].filter(m => typeof m === 'string').join(' '),
     };
+  }
+  // The two campaign copy task creates require the key too (r25-m4b-smartcopy): the same fill, with no discovery read of its own.
+  if (plan.method === 'POST' && keyedCopyRoutes.has(route)) {
+    const key = fillRequestId(plan, advertiser, stage.reviewId);
+    return key ? {advertiser_id: advertiser, request_id: {value: key.value}, message: key.message} : undefined;
   }
   if (plan.method === 'POST' && route === smartAdCreateRoute) return fillProductSet(plan, stage, advertiser);
   return undefined;
