@@ -28,6 +28,17 @@ export function helpCall(gateway: string, operation?: string): JsonObject | unde
     return {tool: gateway, arguments: {action: 'help', ...(operation === undefined ? {} : {topic: operation})}};
   return undefined;
 }
+/**
+ * The call that lists a gateway's actions (a refusal's list_call): LIST_ACTIONS where the gateway's published schema takes
+ * it, otherwise (DV360 gains it from AMCP, MCP-05, beyond its schema) the contracts ledger, which that schema-valid tool lists
+ * the same actions from. `published` is the gateway's input schema properties.
+ */
+export function listActionsCall(gateway: string, search: string, published?: JsonObject): JsonObject {
+  const actions: unknown = published?.action?.enum;
+  return !Array.isArray(actions) || actions.includes('LIST_ACTIONS')
+    ? {tool: gateway, arguments: {action: 'LIST_ACTIONS', search, limit: 20}}
+    : {tool: 'amcp_workspace', arguments: {action: 'contracts', gateway, search}};
+}
 /** `{list_call}` for a refusal's details, empty where the gateway has no help route. */
 export const listCall = (gateway: string, operation?: string): JsonObject => {
   const call = helpCall(gateway, operation);

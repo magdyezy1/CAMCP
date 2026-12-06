@@ -98,7 +98,12 @@ test('operation help describes each catalog action or refuses the name; it never
       assert.ok(bogus.error.details.did_you_mean.includes(catalog.actions[0].name));
       assert.ok(bogus.error.details.allowed.length <= 20);
       assert.equal(bogus.error.details.count >= catalog.actions.length, true);
-      assert.equal(bogus.error.details.list_call.arguments.action, 'LIST_ACTIONS');
+      // r25-toolhelp-enum: a gateway whose published schema lacks LIST_ACTIONS (DV360) lists through the contracts ledger,
+      // because a strict client refuses the call; the server still answers LIST_ACTIONS for it (below).
+      assert.equal(
+        bogus.error.details.list_call.arguments.action,
+        gateway === 'dv360_native_action' ? 'contracts' : 'LIST_ACTIONS',
+      );
       assert.ok(Buffer.byteLength(JSON.stringify(bogus)) < 3000);
       assert.match(bogus.error.next_action, /details\.list_call/);
     }
@@ -157,7 +162,10 @@ test('introspection shares the envelope, pages alike, and DV360 gains LIST_ACTIO
     assert.ok(Buffer.byteLength(JSON.stringify(typo)) < 3000, String(JSON.stringify(typo).length));
     assert.equal(typo.error.details.errors[0].allowed_count, 346);
     assert.ok(typo.error.details.did_you_mean.includes('DV360_ADVERTISERS_GET'));
-    assert.equal(typo.error.details.list_call.arguments.action, 'LIST_ACTIONS');
+    // r25-toolhelp-enum: DV360's published schema has no LIST_ACTIONS, so the refusal hands out the contracts ledger call.
+    assert.deepEqual(typo.error.details.list_call.tool, 'amcp_workspace');
+    assert.equal(typo.error.details.list_call.arguments.action, 'contracts');
+    assert.equal(typo.error.details.list_call.arguments.gateway, 'dv360_native_action');
     assert.match(typo.error.details.surface_revision, /^[0-9a-f]{16}$/);
     assert.match(typo.error.next_action, /list the tools again/);
     // Amazon Ads is not offered by default (CON-06): the call is refused before its action is read.

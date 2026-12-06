@@ -44,14 +44,13 @@ function surface(t, allowWrites) {
   const refused = (label, result) =>
     calls(result).flatMap(({path, call}) => {
       // A template ("<gateway>") is a shape to fill in, not a call. The one known call with no schema-valid route is a
-      // review's full_contract of a gateway the frozen amcp_tool_help schema does not list, and the LIST_ACTIONS that
-      // AMCP adds to DV360 beyond its published schema (pinned by tests/mcp-help-introspection.test.mjs); both reported.
+      // review's full_contract of a gateway the frozen amcp_tool_help schema does not list: amcp_workspace contracts
+      // lists action contracts, not the provider contract (no write scope text, no digest), so no valid route (reported).
       if (
         /"<[^"]*>"/.test(JSON.stringify(call.arguments)) ||
         (path.endsWith('.full_contract') &&
           call.arguments.operation === 'amcp_contract' &&
-          call.arguments.gateway === microsoft) ||
-        (call.tool === 'dv360_native_action' && call.arguments.action === 'LIST_ACTIONS')
+          call.arguments.gateway === microsoft)
       )
         return [];
       const tool = listed.get(call.tool);
@@ -77,14 +76,18 @@ for (const [name, allowWrites] of [
     assert.equal(frozen.includes(microsoft), false);
     assert.equal(frozen.includes('amcp_campaign'), false);
     const asks = [['amcp_tool_help', {}]];
-    for (const gateway of frozen)
-      if (f.listed.has(gateway)) {
-        asks.push(['amcp_tool_help', {gateway}]);
-        asks.push(['amcp_tool_help', {gateway, operation: 'no_such_operation'}]);
-      }
+    // Every listed tool: its gateway help, one real operation's help and a name it does not have (the lenient help
+    // answers all of them; the calls in its answers are what a strict client must be able to send).
+    for (const [gateway, tool] of f.listed) {
+      if (gateway === 'amcp_tool_help') continue;
+      const operation =
+        f.service.registry.catalogs.get(gateway)?.actions[0]?.name ??
+        tool.operations?.[0]?.operation ??
+        tool.inputSchema.properties?.action?.enum?.find(a => a !== 'help');
+      asks.push(['amcp_tool_help', {gateway}], ['amcp_tool_help', {gateway, operation: 'no_such_operation'}]);
+      if (operation) asks.push(['amcp_tool_help', {gateway, operation}]);
+    }
     asks.push(
-      ['amcp_tool_help', {gateway: microsoft}],
-      ['amcp_tool_help', {gateway: microsoft, operation: 'no_such_operation'}],
       [microsoft, {action: 'LIST_ACTIONS'}],
       [microsoft, {action: 'DESCRIBE_ACTION', target_action: 'no_such_action'}],
       [microsoft, {action: 'no_such_action'}],

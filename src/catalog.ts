@@ -11,7 +11,7 @@ import {actionAliasTable, type ActionAliasTable} from './action-aliases.js';
 import {unsupportedProviderAlias} from './retired-provider-actions.js';
 import {providerAdapters} from './provider-adapters.js';
 import {providerHooks, registeredProviderHooks} from './provider-hooks.js';
-import {listCall} from './help-route.js';
+import {listActionsCall, listCall} from './help-route.js';
 const addFormats = addFormatsModule as unknown as (ajv: Ajv) => void;
 /** Gateways whose captured schema lacks LIST_ACTIONS but which AMCP lists from its catalog (MCP-05). */
 export const listsActions = new Set(providerAdapters.filter(a => a.listsActions).map(a => a.gateway));
@@ -241,7 +241,7 @@ export class Registry {
       ...nameCandidates(value, names),
       list_call:
         catalog?.denominator_kind === 'LIST_ACTIONS' || listsActions.has(gateway)
-          ? {tool: gateway, arguments: {action: 'LIST_ACTIONS', search, limit: 20}}
+          ? listActionsCall(gateway, search, this.tools.get(gateway)?.inputSchema?.properties)
           : {tool: 'amcp_workspace', arguments: {action: 'contracts', gateway, search}},
     });
   }
