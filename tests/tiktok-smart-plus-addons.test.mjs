@@ -11,8 +11,8 @@ import {pushFixture, ad, post, texts, endCards} from './fixtures/tiktok-smart-pl
  * group includes the TikTok placement, and once added it cannot be removed or change type) and `ad_configuration.auto_disclaimer_types` (EMISSION or
  * DISCOUNT, with catalog creatives). The card is read from "Get portfolios or end cards within an ad account", as an end card is. The synthetic
  * advertiser is tests/fixtures/tiktok-smart-plus-push.mjs: 8890 is a Display Card portfolio (an add-on card), 8801 an end card, 8899 another
- * advertiser's. Playables on an app ad group are proved by the live check LV-43, as no app ad group is in this world: here the shape, the
- * refusal on a website group and the review's allowlist sentence are.
+ * advertiser's. Ad group 306 is an app install group (a playable is prepared and sent there); here also the shape, the refusal on a website
+ * group and the review's allowlist sentence. Whether TikTok serves the playable is the live check LV-43.
  */
 async function withFixture(body) {
   const f = pushFixture();
@@ -111,6 +111,17 @@ test('a playable on a website ad group is refused from the ad group read: the pa
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(r.error.details.field, 'playable_list');
     assert.match(r.error.message, /app promotion/);
+  }));
+
+test('a playable on an APP_INSTALL ad group is prepared, with playable_url in the request it sends', async () =>
+  withFixture(async f => {
+    // The WEB-group refusal is pinned just above (field playable_list, "app promotion").
+    const payload = spark({adgroup_id: '306', playable_list: [{playable_url: 'https://play.example.test/p.html'}]});
+    const p = await f.prepared(payload);
+    assert.deepEqual(p.data.creative_impact.playables?.playable_urls, ['https://play.example.test/p.html']);
+    const x = await f.execute(p.data.review_id);
+    assert.equal(x.success, true, JSON.stringify(x.error ?? x).slice(0, 600));
+    assert.deepEqual(f.writes[0].playable_list, [{playable_url: 'https://play.example.test/p.html'}]);
   }));
 
 // ---------------------------------------------------------------------------------------------------------------------------

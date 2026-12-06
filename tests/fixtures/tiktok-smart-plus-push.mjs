@@ -194,6 +194,16 @@ export function pushWorld() {
       placements: ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE'],
       operation_status: 'DISABLE',
     },
+    // r25-m4b-smartcreative: an app install ad group, where a playable is valid.
+    306: {
+      adgroup_id: '306',
+      campaign_id: '80',
+      promotion_type: 'APP_ANDROID',
+      optimization_goal: 'INSTALL',
+      app_id: '777',
+      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+      operation_status: 'DISABLE',
+    },
   };
   const campaigns = {
     80: {campaign_id: '80', operation_status: 'DISABLE'},
