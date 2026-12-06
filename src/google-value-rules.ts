@@ -6,8 +6,9 @@ import {violationSet} from './violation-set.js';
  * Google Ads conversion value rules and rule sets, per the v23 "Conversion value rules" guide, the ConversionValueRule
  * and ConversionValueRuleSet references and their GAQL fields (checked 2026-09-26). A rule changes reported conversion
  * values, and therefore value-based bidding, only once a rule set includes it; the set applies the first rule, in list
- * order, whose conditions match. SET actions are sent and Google's allowlist decides (r25-notqualified-global); itinerary conditions (allowlisted, fields
- * not qualified here), store-visit categories and NO_CONDITION sets stay outside this contract.
+ * order, whose conditions match. SET actions and travel itinerary conditions are sent and Google's allowlist decides
+ * (r25-notqualified-global, r25-google-crm-lists: ValueRuleItineraryCondition and its GAQL fields are documented in v23);
+ * store-visit categories and NO_CONDITION sets stay outside this contract.
  */
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 function invalid(message: string): never {
@@ -17,10 +18,13 @@ const conditions: Record<string, string> = {
   audienceCondition: 'AUDIENCE',
   deviceCondition: 'DEVICE',
   geoLocationCondition: 'GEO_LOCATION',
+  itineraryCondition: 'ITINERARY',
 };
 const devices = ['MOBILE', 'DESKTOP', 'TABLET'],
   matchTypes = ['ANY', 'LOCATION_OF_PRESENCE'],
-  dimensions = ['AUDIENCE', 'DEVICE', 'GEO_LOCATION'];
+  dimensions = ['AUDIENCE', 'DEVICE', 'GEO_LOCATION', 'ITINERARY'],
+  weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const int32 = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2147483647;
 function keys(v: JsonObject, allowed: string[], at: string) {
   const extra = Object.keys(v).find(k => !allowed.includes(k));
   if (extra) invalid('"' + at + '.' + extra + '" is outside the conversion value rule contract.');
@@ -40,11 +44,6 @@ export function assertGoogleValueRuleOperation(kind: string, op: JsonObject): vo
   if (kind !== 'conversionValueRules' && kind !== 'conversionValueRuleSets') return;
   const r = op.create ?? op.update;
   if (!obj(r)) return;
-  if (kind === 'conversionValueRules' && r.itineraryCondition !== undefined)
-    // QUEUED (r25-notqualified-global): the fields of itineraryCondition and their GAQL read-back are not qualified here, so AMCP does not send it; Google offers it to allowlisted accounts.
-    invalid(
-      'AMCP does not send travel itinerary conditions yet (Google offers them to allowlisted accounts only); use an audience, device or location condition.',
-    );
   if (kind === 'conversionValueRuleSets' && r.conversionActionCategories !== undefined)
     invalid(
       'conversionActionCategories is immutable and limited to store visits or sales; this contract covers rule sets for all conversion categories, so omit it.',
@@ -64,6 +63,34 @@ function condition(kind: string, v: unknown, customer: string) {
       );
     if (!(v.userLists?.length || v.userInterests?.length))
       invalid('An audience condition lists at least one user list or user interest of the selected customer.');
+  } else if (kind === 'itineraryCondition') {
+    // v23 ValueRuleItineraryCondition: advance_booking_window {min_days,max_days}, travel_length {min_nights,max_nights}, travel_start_day (weekday booleans).
+    keys(v, ['advanceBookingWindow', 'travelLength', 'travelStartDay'], kind);
+    const parts = ['advanceBookingWindow', 'travelLength', 'travelStartDay'].filter(k => v[k] !== undefined);
+    if (!parts.length)
+      invalid('An itinerary condition sets at least one of advanceBookingWindow, travelLength and travelStartDay.');
+    for (const [k, lo, hi] of [
+      ['advanceBookingWindow', 'minDays', 'maxDays'],
+      ['travelLength', 'minNights', 'maxNights'],
+    ] as const) {
+      const w = v[k];
+      if (w === undefined) continue;
+      if (!obj(w)) invalid(kind + '.' + k + ' must be an object.');
+      keys(w, [lo, hi], kind + '.' + k);
+      if (w[lo] === undefined && w[hi] === undefined) invalid(kind + '.' + k + ' sets ' + lo + ' or ' + hi + '.');
+      for (const f of [lo, hi])
+        if (w[f] !== undefined && !int32(w[f]))
+          invalid(kind + '.' + k + '.' + f + ' must be a whole number of 0 or more.');
+      if (w[lo] !== undefined && w[hi] !== undefined && w[lo] > w[hi])
+        invalid(kind + '.' + k + '.' + lo + ' must not exceed ' + hi + '.');
+    }
+    const d = v.travelStartDay;
+    if (d !== undefined) {
+      if (!obj(d)) invalid(kind + '.travelStartDay must be an object.');
+      keys(d, weekdays, kind + '.travelStartDay');
+      if (!Object.keys(d).length || !Object.values(d).every(x => typeof x === 'boolean'))
+        invalid(kind + '.travelStartDay sets weekdays (monday to sunday) to true or false.');
+    }
   } else if (kind === 'deviceCondition') {
     keys(v, ['deviceTypes'], kind);
     if (
@@ -108,7 +135,9 @@ export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creatin
     const used = Object.keys(conditions).filter(k => r[k] !== undefined);
     set.rule('conditions', () => {
       if (used.length > 2)
-        invalid('A rule has at most two of audienceCondition, deviceCondition and geoLocationCondition.');
+        invalid(
+          'A rule has at most two of audienceCondition, deviceCondition, geoLocationCondition and itineraryCondition.',
+        );
     });
     for (const k of used) set.rule(k, () => condition(k, r[k], customer));
     set.rule('status', () => {
@@ -139,7 +168,7 @@ export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creatin
         invalid(
           'dimensions lists one or two of ' +
             dimensions.join(', ') +
-            ' (the first is the primary dimension); NO_CONDITION and ITINERARY are not qualified.',
+            ' (the first is the primary dimension); NO_CONDITION is not qualified.',
         );
     });
     if (creating) {
@@ -219,6 +248,16 @@ export function googleValueRuleCanonical(resource: string, value: unknown): any 
     out.audienceCondition = Object.fromEntries(Object.entries(out.audienceCondition).map(([k, v]) => [k, sorted(v)]));
   if (obj(out.deviceCondition))
     out.deviceCondition = {...out.deviceCondition, deviceTypes: sorted(out.deviceCondition.deviceTypes)};
+  if (obj(out.itineraryCondition)) {
+    // proto3 scalars are not optional: a JSON read leaves out false and 0. Both sides drop false booleans and 0 numbers
+    // inside each part, then a part left empty, so a sent false or 0 equals its absent read; true and non-zero stay.
+    const i: JsonObject = {};
+    for (const [k, v] of Object.entries(out.itineraryCondition)) {
+      const part = obj(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== false && x !== 0)) : v;
+      if (!obj(part) || Object.keys(part).length) i[k] = part;
+    }
+    out.itineraryCondition = i;
+  }
   if (obj(out.geoLocationCondition)) {
     const g: JsonObject = {...out.geoLocationCondition};
     for (const k of ['geoTargetConstants', 'excludedGeoTargetConstants']) if (g[k] !== undefined) g[k] = sorted(g[k]);
@@ -260,6 +299,12 @@ export function googleValueRuleImpact(kind: string, body: JsonObject): JsonObjec
       ? {
           allowlist_note:
             'Google offers SET actions to allowlisted accounts only (and on store-visit sets). AMCP sends the action and Google decides: a refusal for that reason is Google’s answer about this account, not an error of the request.',
+        }
+      : {}),
+    ...(kind === 'conversionValueRules' && ops.some(op => (op.create ?? op.update)?.itineraryCondition !== undefined)
+      ? {
+          itinerary_allowlist_note:
+            'Google offers travel itinerary conditions to allowlisted accounts only. AMCP sends the condition and Google decides: a refusal for that reason is Google’s answer about this account, not an error of the request.',
         }
       : {}),
     verification: 'Exact selected-customer read-back; adjusted conversion values and bidding outcomes are not claimed.',

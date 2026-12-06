@@ -543,18 +543,18 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
-      "routes": 31,
-      "executable": 31,
-      "anchored_executable": 31,
+      "routes": 36,
+      "executable": 36,
+      "anchored_executable": 36,
       "read_unanchored": 0,
       "by_anchor_status": {
-        "vendor_spec": 31
+        "vendor_spec": 36
       },
       "executable_by_anchor_status": {
-        "vendor_spec": 31
+        "vendor_spec": 36
       },
       "target": {
-        "anchored_executable": 31,
+        "anchored_executable": 36,
         "met": true
       }
     },
@@ -2515,12 +2515,14 @@
     "meta_native_action//meta_video_id_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/meta_native_action/catalog-0004.json","reason":"sdk_has_no_request"}},
     "meta_native_action//meta_video_list": {"status":"native_read","anchor_status":"sdk_method","anchor":{"source":"facebook-python-business-sdk@26.0.2","method":"AdAccount.get_ad_videos","sha256":"dd0a0d1acbc9c3a690f20f8b4ec28c7868211688a9973885c607660865313df6"}},
     "meta_native_action//meta_video_upload": {"status":"media_workflow","anchor_status":"sdk_method","anchor":{"source":"facebook-python-business-sdk@26.0.2","method":"AdAccount.create_ad_video","sha256":"dd0a0d1acbc9c3a690f20f8b4ec28c7868211688a9973885c607660865313df6"}},
+    "microsoft_ads_native_action//AddAdGroupCriterions": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"AddAdGroupCriterions"}},
     "microsoft_ads_native_action//AddAdGroups": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"AddAdGroups"}},
     "microsoft_ads_native_action//AddAds": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"AddAds"}},
     "microsoft_ads_native_action//AddCampaignCriterions": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"AddCampaignCriterions"}},
     "microsoft_ads_native_action//AddCampaigns": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"AddCampaigns"}},
     "microsoft_ads_native_action//AddKeywords": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"AddKeywords"}},
     "microsoft_ads_native_action//DeleteAdExtensionsAssociations": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"DeleteAdExtensionsAssociations"}},
+    "microsoft_ads_native_action//DeleteAdGroupCriterions": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"DeleteAdGroupCriterions"}},
     "microsoft_ads_native_action//DeleteAdGroups": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"DeleteAdGroups"}},
     "microsoft_ads_native_action//DeleteAds": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"DeleteAds"}},
     "microsoft_ads_native_action//DeleteCampaignCriterions": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"DeleteCampaignCriterions"}},
@@ -2529,6 +2531,7 @@
     "microsoft_ads_native_action//GetAccount": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-customer-management-v13","method":"GetAccount"}},
     "microsoft_ads_native_action//GetAdExtensionsAssociations": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"GetAdExtensionsAssociations"}},
     "microsoft_ads_native_action//GetAdExtensionsByIds": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"GetAdExtensionsByIds"}},
+    "microsoft_ads_native_action//GetAdGroupCriterionsByIds": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"GetAdGroupCriterionsByIds"}},
     "microsoft_ads_native_action//GetAdGroupsByCampaignId": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"GetAdGroupsByCampaignId"}},
     "microsoft_ads_native_action//GetAdGroupsByIds": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"GetAdGroupsByIds"}},
     "microsoft_ads_native_action//GetAdsByAdGroupId": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"GetAdsByAdGroupId"}},
@@ -2542,8 +2545,10 @@
     "microsoft_ads_native_action//PollGenerateReport": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-reporting-v13","method":"PollGenerateReport"}},
     "microsoft_ads_native_action//SetAdExtensionsAssociations": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"SetAdExtensionsAssociations"}},
     "microsoft_ads_native_action//SubmitGenerateReport": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"microsoft-reporting-v13","method":"SubmitGenerateReport"}},
+    "microsoft_ads_native_action//UpdateAdGroupCriterions": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"UpdateAdGroupCriterions"}},
     "microsoft_ads_native_action//UpdateAdGroups": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"UpdateAdGroups"}},
     "microsoft_ads_native_action//UpdateAds": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"UpdateAds"}},
+    "microsoft_ads_native_action//UpdateCampaignCriterions": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"UpdateCampaignCriterions"}},
     "microsoft_ads_native_action//UpdateCampaigns": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"UpdateCampaigns"}},
     "microsoft_ads_native_action//UpdateKeywords": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"microsoft-campaign-management-v13","method":"UpdateKeywords"}},
     "reddit_native_action/reddit_account_ops/CREATE_SAVED_AUDIENCE": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Saved Audience"}},

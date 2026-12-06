@@ -1,11 +1,23 @@
 {
   "source": "https://learn.microsoft.com/en-us/advertising/",
-  "captured_at": "2026-10-17T18:45:59.511Z",
+  "captured_at": "2026-12-06T19:33:51.260Z",
   "evidence": "VENDOR_DOCUMENTED_NOT_AMCP_OBSERVED",
-  "document_sha256": "1b94df3bf6e23410fe7d46af70b77926a0d25556d2834cda147ab8d55186c649",
+  "document_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed",
   "document": {
     "version": "v13",
     "operations": {
+      "AddAdGroupCriterions": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/addadgroupcriterions?view=bingads-13",
+        "read_at": "2026-12-06T19:33:49.015Z",
+        "relies_on": [
+          "Ad group criteria are added with CriterionType Targets; AdGroupCriterionIds follows the request rows, null where a row was not added, and NestedPartialErrors lists the failures."
+        ],
+        "method": "POST",
+        "url": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+        "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+        "request_json": "{\n  \"AdGroupCriterions\": [\n    {\n      \"AdGroupId\": \"LongValueHere\",\n      \"Criterion\": {\n        \"Type\": \"AgeCriterion\",\n        \"AgeRange\": \"ValueHere\"\n      },\n      \"Id\": \"LongValueHere\",\n      \"Status\": \"ValueHere\",\n      \"Type\": \"BiddableAdGroupCriterion\",\n      \"CriterionBid\": {\n        \"Type\": \"BidMultiplier\",\n        \"Multiplier\": DoubleValueHere\n      },\n      \"CriterionCashback\": {\n        \"Type\": \"CashbackAdjustment\",\n        \"CashbackPercent\": DoubleValueHere\n      },\n      \"DestinationUrl\": \"ValueHere\",\n      \"EditorialStatus\": \"ValueHere\",\n      \"FinalAppUrls\": [\n        {\n          \"OsType\": \"ValueHere\",\n          \"Url\": \"ValueHere\"\n        }\n      ],\n      \"FinalMobileUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrlSuffix\": \"ValueHere\",\n      \"TrackingUrlTemplate\": \"ValueHere\",\n      \"UrlCustomParameters\": {\n        \"Parameters\": [\n          {\n            \"Key\": \"ValueHere\",\n            \"Value\": \"ValueHere\"\n          }\n        ]\n      }\n    }\n  ],\n  \"CriterionType\": \"ValueHere\"\n}",
+        "response_json": "{\n  \"AdGroupCriterionIds\": [\n    \"LongValueHere\"\n  ],\n  \"NestedPartialErrors\": [\n    {\n      \"BatchErrors\": [\n        {\n          \"Code\": IntValueHere,\n          \"Details\": \"ValueHere\",\n          \"ErrorCode\": \"ValueHere\",\n          \"FieldPath\": \"ValueHere\",\n          \"ForwardCompatibilityMap\": [\n            {\n              \"key\": \"ValueHere\",\n              \"value\": \"ValueHere\"\n            }\n          ],\n          \"Index\": IntValueHere,\n          \"Message\": \"ValueHere\",\n          \"Type\": \"EditorialError\",\n          \"Appealable\": \"ValueHere\",\n          \"DisapprovedText\": \"ValueHere\",\n          \"Location\": \"ValueHere\",\n          \"PublisherCountry\": \"ValueHere\",\n          \"ReasonCode\": IntValueHere\n        }\n      ],\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialErrorCollection\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
+      },
       "AddAdGroups": {
         "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/addadgroups?view=bingads-13",
         "read_at": "2026-09-29T10:44:16.533Z",
@@ -62,6 +74,18 @@
         "url": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdExtensionsAssociations",
         "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/AdExtensionsAssociations",
         "request_json": "{\n  \"AccountId\": \"LongValueHere\",\n  \"AdExtensionIdToEntityIdAssociations\": [\n    {\n      \"AdExtensionId\": \"LongValueHere\",\n      \"EntityId\": \"LongValueHere\"\n    }\n  ],\n  \"AssociationType\": \"ValueHere\"\n}",
+        "response_json": "{\n  \"PartialErrors\": [\n    {\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialError\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
+      },
+      "DeleteAdGroupCriterions": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/deleteadgroupcriterions?view=bingads-13",
+        "read_at": "2026-12-06T19:33:49.540Z",
+        "relies_on": [
+          "Ad group criteria are deleted with CriterionType Targets, by AdGroupId and AdGroupCriterionIds; the answer is PartialErrors."
+        ],
+        "method": "DELETE",
+        "url": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+        "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+        "request_json": "{\n  \"AdGroupCriterionIds\": [\n    \"LongValueHere\"\n  ],\n  \"AdGroupId\": \"LongValueHere\",\n  \"CriterionType\": \"ValueHere\"\n}",
         "response_json": "{\n  \"PartialErrors\": [\n    {\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialError\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
       },
       "DeleteAdGroups": {
@@ -138,6 +162,18 @@
         "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/AdExtensions/QueryByIds",
         "request_json": "{\n  \"AccountId\": \"LongValueHere\",\n  \"AdExtensionIds\": [\n    \"LongValueHere\"\n  ],\n  \"AdExtensionType\": \"ValueHere\",\n  \"ReturnAdditionalFields\": \"ValueHere\"\n}",
         "response_json": "{\n  \"AdExtensions\": [\n    {\n      \"DevicePreference\": \"LongValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Id\": \"LongValueHere\",\n      \"Scheduling\": {\n        \"DayTimeRanges\": [\n          {\n            \"Day\": \"ValueHere\",\n            \"EndHour\": IntValueHere,\n            \"EndMinute\": \"ValueHere\",\n            \"StartHour\": IntValueHere,\n            \"StartMinute\": \"ValueHere\"\n          }\n        ],\n        \"EndDate\": {\n          \"Day\": IntValueHere,\n          \"Month\": IntValueHere,\n          \"Year\": IntValueHere\n        },\n        \"StartDate\": {\n          \"Day\": IntValueHere,\n          \"Month\": IntValueHere,\n          \"Year\": IntValueHere\n        },\n        \"UseSearcherTimeZone\": \"ValueHere\"\n      },\n      \"Status\": \"ValueHere\",\n      \"Type\": \"ActionAdExtension\",\n      \"Version\": IntValueHere,\n      \"ActionType\": \"ValueHere\",\n      \"FinalMobileUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrlSuffix\": \"ValueHere\",\n      \"Language\": \"ValueHere\",\n      \"TrackingUrlTemplate\": \"ValueHere\",\n      \"UrlCustomParameters\": {\n        \"Parameters\": [\n          {\n            \"Key\": \"ValueHere\",\n            \"Value\": \"ValueHere\"\n          }\n        ]\n      }\n    }\n  ],\n  \"PartialErrors\": [\n    {\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialError\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
+      },
+      "GetAdGroupCriterionsByIds": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/getadgroupcriterionsbyids?view=bingads-13",
+        "read_at": "2026-12-06T19:33:48.791Z",
+        "relies_on": [
+          "Targets is not allowed on this read: each criterion type is read with its own CriterionType; AdGroupCriterionIds null returns every criterion of that type of the ad group."
+        ],
+        "method": "POST",
+        "url": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions/QueryByIds",
+        "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions/QueryByIds",
+        "request_json": "{\n  \"AdGroupCriterionIds\": [\n    \"LongValueHere\"\n  ],\n  \"AdGroupId\": \"LongValueHere\",\n  \"CriterionType\": \"ValueHere\",\n  \"ReturnAdditionalFields\": \"ValueHere\"\n}",
+        "response_json": "{\n  \"AdGroupCriterions\": [\n    {\n      \"AdGroupId\": \"LongValueHere\",\n      \"Criterion\": {\n        \"Type\": \"AgeCriterion\",\n        \"AgeRange\": \"ValueHere\"\n      },\n      \"Id\": \"LongValueHere\",\n      \"Status\": \"ValueHere\",\n      \"Type\": \"BiddableAdGroupCriterion\",\n      \"CriterionBid\": {\n        \"Type\": \"BidMultiplier\",\n        \"Multiplier\": DoubleValueHere\n      },\n      \"CriterionCashback\": {\n        \"Type\": \"CashbackAdjustment\",\n        \"CashbackPercent\": DoubleValueHere\n      },\n      \"DestinationUrl\": \"ValueHere\",\n      \"EditorialStatus\": \"ValueHere\",\n      \"FinalAppUrls\": [\n        {\n          \"OsType\": \"ValueHere\",\n          \"Url\": \"ValueHere\"\n        }\n      ],\n      \"FinalMobileUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrlSuffix\": \"ValueHere\",\n      \"TrackingUrlTemplate\": \"ValueHere\",\n      \"UrlCustomParameters\": {\n        \"Parameters\": [\n          {\n            \"Key\": \"ValueHere\",\n            \"Value\": \"ValueHere\"\n          }\n        ]\n      }\n    }\n  ]\n}"
       },
       "GetAdGroupsByCampaignId": {
         "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/getadgroupsbycampaignid?view=bingads-13",
@@ -260,6 +296,18 @@
         "request_json": "{\n  \"ReportRequest\": {\n    \"ExcludeColumnHeaders\": \"ValueHere\",\n    \"ExcludeReportFooter\": \"ValueHere\",\n    \"ExcludeReportHeader\": \"ValueHere\",\n    \"Format\": \"ValueHere\",\n    \"FormatVersion\": \"ValueHere\",\n    \"ReportName\": \"ValueHere\",\n    \"ReturnOnlyCompleteData\": \"ValueHere\",\n    \"Type\": \"AccountPerformanceReportRequest\",\n    \"Aggregation\": \"ValueHere\",\n    \"Columns\": [\n      \"ValueHere\"\n    ],\n    \"Filter\": {\n      \"AccountStatus\": \"ValueHere\",\n      \"AdDistribution\": \"ValueHere\",\n      \"DeviceOS\": \"ValueHere\",\n      \"DeviceType\": \"ValueHere\"\n    },\n    \"Scope\": {\n      \"AccountIds\": [\n        \"LongValueHere\"\n      ]\n    },\n    \"Time\": {\n      \"CustomDateRangeEnd\": {\n        \"Day\": IntValueHere,\n        \"Month\": IntValueHere,\n        \"Year\": IntValueHere\n      },\n      \"CustomDateRangeStart\": {\n        \"Day\": IntValueHere,\n        \"Month\": IntValueHere,\n        \"Year\": IntValueHere\n      },\n      \"PredefinedTime\": \"ValueHere\",\n      \"ReportTimeZone\": \"ValueHere\"\n    }\n  }\n}",
         "response_json": "{\n  \"ReportRequestId\": \"ValueHere\"\n}"
       },
+      "UpdateAdGroupCriterions": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/updateadgroupcriterions?view=bingads-13",
+        "read_at": "2026-12-06T19:33:49.284Z",
+        "relies_on": [
+          "Ad group criteria are updated with CriterionType Targets; each row names its AdGroupId and Id, and the biddable criterion states its CriterionBid. The answer carries NestedPartialErrors only."
+        ],
+        "method": "PUT",
+        "url": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+        "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+        "request_json": "{\n  \"AdGroupCriterions\": [\n    {\n      \"AdGroupId\": \"LongValueHere\",\n      \"Criterion\": {\n        \"Type\": \"AgeCriterion\",\n        \"AgeRange\": \"ValueHere\"\n      },\n      \"Id\": \"LongValueHere\",\n      \"Status\": \"ValueHere\",\n      \"Type\": \"BiddableAdGroupCriterion\",\n      \"CriterionBid\": {\n        \"Type\": \"BidMultiplier\",\n        \"Multiplier\": DoubleValueHere\n      },\n      \"CriterionCashback\": {\n        \"Type\": \"CashbackAdjustment\",\n        \"CashbackPercent\": DoubleValueHere\n      },\n      \"DestinationUrl\": \"ValueHere\",\n      \"EditorialStatus\": \"ValueHere\",\n      \"FinalAppUrls\": [\n        {\n          \"OsType\": \"ValueHere\",\n          \"Url\": \"ValueHere\"\n        }\n      ],\n      \"FinalMobileUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrlSuffix\": \"ValueHere\",\n      \"TrackingUrlTemplate\": \"ValueHere\",\n      \"UrlCustomParameters\": {\n        \"Parameters\": [\n          {\n            \"Key\": \"ValueHere\",\n            \"Value\": \"ValueHere\"\n          }\n        ]\n      }\n    }\n  ],\n  \"CriterionType\": \"ValueHere\"\n}",
+        "response_json": "{\n  \"NestedPartialErrors\": [\n    {\n      \"BatchErrors\": [\n        {\n          \"Code\": IntValueHere,\n          \"Details\": \"ValueHere\",\n          \"ErrorCode\": \"ValueHere\",\n          \"FieldPath\": \"ValueHere\",\n          \"ForwardCompatibilityMap\": [\n            {\n              \"key\": \"ValueHere\",\n              \"value\": \"ValueHere\"\n            }\n          ],\n          \"Index\": IntValueHere,\n          \"Message\": \"ValueHere\",\n          \"Type\": \"EditorialError\",\n          \"Appealable\": \"ValueHere\",\n          \"DisapprovedText\": \"ValueHere\",\n          \"Location\": \"ValueHere\",\n          \"PublisherCountry\": \"ValueHere\",\n          \"ReasonCode\": IntValueHere\n        }\n      ],\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialErrorCollection\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
+      },
       "UpdateAdGroups": {
         "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/updateadgroups?view=bingads-13",
         "read_at": "2026-09-29T10:44:16.533Z",
@@ -277,6 +325,19 @@
         "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/Ads",
         "request_json": "{\n  \"AdGroupId\": \"LongValueHere\",\n  \"Ads\": [\n    {\n      \"AdFormatPreference\": \"ValueHere\",\n      \"DevicePreference\": \"LongValueHere\",\n      \"EditorialStatus\": \"ValueHere\",\n      \"FinalAppUrls\": [\n        {\n          \"OsType\": \"ValueHere\",\n          \"Url\": \"ValueHere\"\n        }\n      ],\n      \"FinalMobileUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrls\": [\n        \"ValueHere\"\n      ],\n      \"FinalUrlSuffix\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Id\": \"LongValueHere\",\n      \"Status\": \"ValueHere\",\n      \"TrackingUrlTemplate\": \"ValueHere\",\n      \"Type\": \"AppInstall\",\n      \"UrlCustomParameters\": {\n        \"Parameters\": [\n          {\n            \"Key\": \"ValueHere\",\n            \"Value\": \"ValueHere\"\n          }\n        ]\n      },\n      \"AppPlatform\": \"ValueHere\",\n      \"AppStoreId\": \"ValueHere\",\n      \"Text\": \"ValueHere\",\n      \"Title\": \"ValueHere\"\n    }\n  ]\n}",
         "response_json": "{\n  \"PartialErrors\": [\n    {\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialError\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
+      },
+      "UpdateCampaignCriterions": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/updatecampaigncriterions?view=bingads-13",
+        "read_at": "2026-12-06T19:33:48.326Z",
+        "relies_on": [
+          "Criteria are updated with CriterionType Targets, at most 100 per request; each row names its CampaignId and Id, and the biddable criterion states its CriterionBid.",
+          "The answer carries NestedPartialErrors only, not aligned with the rows."
+        ],
+        "method": "PUT",
+        "url": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/CampaignCriterions",
+        "sandbox_url": "https://campaign.api.sandbox.bingads.microsoft.com/CampaignManagement/v13/CampaignCriterions",
+        "request_json": "{\n  \"CampaignCriterions\": [\n    {\n      \"CampaignId\": \"LongValueHere\",\n      \"Criterion\": {\n        \"Type\": \"AgeCriterion\",\n        \"AgeRange\": \"ValueHere\"\n      },\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Id\": \"LongValueHere\",\n      \"Status\": \"ValueHere\",\n      \"Type\": \"BiddableCampaignCriterion\",\n      \"CriterionBid\": {\n        \"Type\": \"BidMultiplier\",\n        \"Multiplier\": DoubleValueHere\n      },\n      \"CriterionCashback\": {\n        \"Type\": \"CashbackAdjustment\",\n        \"CashbackPercent\": DoubleValueHere\n      }\n    }\n  ],\n  \"CriterionType\": \"ValueHere\"\n}",
+        "response_json": "{\n  \"NestedPartialErrors\": [\n    {\n      \"BatchErrors\": [\n        {\n          \"Code\": IntValueHere,\n          \"Details\": \"ValueHere\",\n          \"ErrorCode\": \"ValueHere\",\n          \"FieldPath\": \"ValueHere\",\n          \"ForwardCompatibilityMap\": [\n            {\n              \"key\": \"ValueHere\",\n              \"value\": \"ValueHere\"\n            }\n          ],\n          \"Index\": IntValueHere,\n          \"Message\": \"ValueHere\",\n          \"Type\": \"EditorialError\",\n          \"Appealable\": \"ValueHere\",\n          \"DisapprovedText\": \"ValueHere\",\n          \"Location\": \"ValueHere\",\n          \"PublisherCountry\": \"ValueHere\",\n          \"ReasonCode\": IntValueHere\n        }\n      ],\n      \"Code\": IntValueHere,\n      \"Details\": \"ValueHere\",\n      \"ErrorCode\": \"ValueHere\",\n      \"FieldPath\": \"ValueHere\",\n      \"ForwardCompatibilityMap\": [\n        {\n          \"key\": \"ValueHere\",\n          \"value\": \"ValueHere\"\n        }\n      ],\n      \"Index\": IntValueHere,\n      \"Message\": \"ValueHere\",\n      \"Type\": \"EditorialErrorCollection\",\n      \"Appealable\": \"ValueHere\",\n      \"DisapprovedText\": \"ValueHere\",\n      \"Location\": \"ValueHere\",\n      \"PublisherCountry\": \"ValueHere\",\n      \"ReasonCode\": IntValueHere\n    }\n  ]\n}"
       },
       "UpdateCampaigns": {
         "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/updatecampaigns?view=bingads-13",
@@ -298,6 +359,26 @@
       }
     },
     "references": {
+      "AgeCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/agecriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:50.502Z",
+        "relies_on": [
+          "AgeRange is one of the listed ranges and is immutable after add; ad group age criteria override the campaign’s; the bid multiplier runs -90 to 900."
+        ],
+        "title": "AgeCriterion Data Object - Campaign Management",
+        "characters": 2759,
+        "content_sha256": "ecf53aa6eead3a8630e413efeb0a02ce142a29643175861170515bbe773213aa"
+      },
+      "BiddableAdGroupCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/biddableadgroupcriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:49.814Z",
+        "relies_on": [
+          "A targeted (positive) ad group criterion is a BiddableAdGroupCriterion; AdGroupId and Criterion are required on add, Id and Status are read-only, and CriterionBid is its optional bid multiplier."
+        ],
+        "title": "BiddableAdGroupCriterion Data Object - Campaign Management",
+        "characters": 21323,
+        "content_sha256": "3f5dc347f4cc49ecf4513ad7ed923ecb193efd460a1f64a042dfe317e195acac"
+      },
       "BiddableCampaignCriterion": {
         "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/biddablecampaigncriterion?view=bingads-13",
         "read_at": "2026-10-12T21:45:31.932Z",
@@ -329,6 +410,36 @@
         "title": "CampaignCriterionType Value Set - Campaign Management",
         "characters": 16382,
         "content_sha256": "41c00e4aed493f727cd96e54f519d0ac896aa0b1ee723cbb3d59291a7baa7ae8"
+      },
+      "DayTimeCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/daytimecriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:51.246Z",
+        "relies_on": [
+          "Day is Sunday to Saturday; FromHour runs 0 to 23 and ToHour 0 to 24 (24 needs ToMinute Zero); minutes are Zero, Fifteen, Thirty or FortyFive; to change a range, delete it and add the new one; the bid multiplier runs -90 to 900."
+        ],
+        "title": "DayTimeCriterion Data Object - Campaign Management",
+        "characters": 3946,
+        "content_sha256": "fed8c613a4c4f17843e560c50660311f2477fe504f8af8ee7b193add155192f4"
+      },
+      "DeviceCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/devicecriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:50.963Z",
+        "relies_on": [
+          "DeviceName is Computers, Smartphones or Tablets, added all three together; the bid multiplier runs -100 (excludes the device) to 900; a device criterion is immutable apart from its multiplier."
+        ],
+        "title": "DeviceCriterion Data Object - Campaign Management",
+        "characters": 4715,
+        "content_sha256": "1516e0511ac9933e8cf98684858e2dd2aa4f75b9c4fdef4afd3c9534f2e675fb"
+      },
+      "GenderCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/gendercriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:50.735Z",
+        "relies_on": [
+          "GenderType is Male or Female on a Search campaign and is immutable after add; ad group gender criteria override the campaign’s; the bid multiplier runs -90 to 900."
+        ],
+        "title": "GenderCriterion Data Object - Campaign Management",
+        "characters": 2806,
+        "content_sha256": "73fe41032428eb7d30a06eedd85e380931d663eab25a4ae047044a0d38b534c8"
       },
       "GeographicalLocationCodes": {
         "page": "https://learn.microsoft.com/en-us/advertising/guides/geographical-location-codes?view=bingads-13",
@@ -365,6 +476,16 @@
         "characters": 4839,
         "content_sha256": "f266e8e2c951b90240e734ae093394acd0b74b5c7fe318cd26237e33a94ce4d2"
       },
+      "NegativeAdGroupCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/negativeadgroupcriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:50.052Z",
+        "relies_on": [
+          "An excluded ad group criterion is a NegativeAdGroupCriterion; Search ad groups exclude locations."
+        ],
+        "title": "NegativeAdGroupCriterion Data Object - Campaign Management",
+        "characters": 2780,
+        "content_sha256": "f2d3e6537356f3bacf55171c11bc7b20b7d90c2b882b2e1ffe81a5dd210aabf9"
+      },
       "NegativeCampaignCriterion": {
         "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/negativecampaigncriterion?view=bingads-13",
         "read_at": "2026-10-12T21:45:32.307Z",
@@ -374,6 +495,16 @@
         "title": "NegativeCampaignCriterion Data Object - Campaign Management",
         "characters": 3370,
         "content_sha256": "5d68465ccf8401cc2cd9db8675c0b3b4932917109806d0adfdf855c0de436ede"
+      },
+      "RadiusCriterion": {
+        "page": "https://learn.microsoft.com/en-us/advertising/campaign-management-service/radiuscriterion?view=bingads-13",
+        "read_at": "2026-12-06T19:33:50.283Z",
+        "relies_on": [
+          "LatitudeDegrees runs -85 to 85 and LongitudeDegrees -180 to 180; Radius is a whole number of 1 to 500 miles or 1 to 800 kilometers (RadiusUnit); Name is optional text of at most 50 characters; every value is immutable after add."
+        ],
+        "title": "RadiusCriterion Data Object - Campaign Management",
+        "characters": 6134,
+        "content_sha256": "57f9cf3dd04828850b9a416722040d96ed62bce60502b99ded0eee0a1e0a20e4"
       },
       "ShowAdsToYourTargetAudience": {
         "page": "https://learn.microsoft.com/en-us/advertising/guides/show-ads-target-audience?view=bingads-13",

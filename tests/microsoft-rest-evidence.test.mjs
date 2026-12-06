@@ -70,14 +70,22 @@ test('CMP-03: the location-criterion operations and the data-object pages and gu
   assert.match(operations.GetCampaignCriterionsByIds.url, /\/CampaignCriterions\/QueryByIds$/);
   assert.ok(fields(operations.AddCampaignCriterions.response_json).includes('NestedPartialErrors'));
   const references = envelope.document.references;
+  // r25-ms-criteria: the criterion types and the ad group pages joined the pin.
   assert.deepEqual(Object.keys(references).sort(), [
+    'AgeCriterion',
     'BidMultiplier',
+    'BiddableAdGroupCriterion',
     'BiddableCampaignCriterion',
     'CampaignCriterionType',
+    'DayTimeCriterion',
+    'DeviceCriterion',
+    'GenderCriterion',
     'GeographicalLocationCodes',
     'LocationCriterion',
     'LocationIntentCriterion',
+    'NegativeAdGroupCriterion',
     'NegativeCampaignCriterion',
+    'RadiusCriterion',
     'ShowAdsToYourTargetAudience',
   ]);
   // The two guides: the targeting guide states the premise of owner decision P7, the location codes guide where
@@ -106,17 +114,29 @@ test('CMP-03: the location-criterion operations and the data-object pages and gu
     .filter(name => pinned[name].relies_on)
     .sort();
   assert.deepEqual(ruled, [
+    'AddAdGroupCriterions',
     'AddCampaignCriterions',
+    'AgeCriterion',
     'BidMultiplier',
+    'BiddableAdGroupCriterion',
     'BiddableCampaignCriterion',
     'CampaignCriterionType',
+    'DayTimeCriterion',
+    'DeleteAdGroupCriterions',
     'DeleteCampaignCriterions',
+    'DeviceCriterion',
+    'GenderCriterion',
     'GeographicalLocationCodes',
+    'GetAdGroupCriterionsByIds',
     'GetCampaignCriterionsByIds',
     'LocationCriterion',
     'LocationIntentCriterion',
+    'NegativeAdGroupCriterion',
     'NegativeCampaignCriterion',
+    'RadiusCriterion',
     'ShowAdsToYourTargetAudience',
+    'UpdateAdGroupCriterions',
+    'UpdateCampaignCriterions',
   ]);
   for (const name of ruled) {
     assert.ok(pinned[name].relies_on.length && pinned[name].relies_on.every(r => typeof r === 'string' && r), name);

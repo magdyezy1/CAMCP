@@ -221,9 +221,9 @@ test('only documented ADD and MULTIPLY rules with at most two conditions are acc
         /at most two/,
       ],
       'itinerary': [
-        {action: {operation: 'ADD', value: 1}, itineraryCondition: {travelLength: {minNights: 1}}},
-        // r25-notqualified-global: AMCP's own gap (queued), stated as such; Google's allowlist is named as the reason it is rarely needed.
-        /AMCP does not send travel itinerary conditions yet/,
+        // r25-google-crm-lists: itinerary conditions are sent now; a window that runs backwards is a plain value error.
+        {action: {operation: 'ADD', value: 1}, itineraryCondition: {travelLength: {minNights: 5, maxNights: 1}}},
+        /minNights must not exceed maxNights/,
       ],
       'another customer audience': [
         {action: {operation: 'ADD', value: 1}, audienceCondition: {userLists: ['customers/999/userLists/77']}},

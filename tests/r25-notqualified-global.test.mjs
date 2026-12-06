@@ -1,8 +1,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertDV360AdAsset} from '../dist/src/dv360-ad-assets.js';
-import {assertGoogleUserListOperation} from '../dist/src/google-user-lists.js';
-import {assertGoogleValueRuleOperation, assertGoogleValueRuleRecord} from '../dist/src/google-value-rules.js';
+import {
+  assertGoogleUserListOperation,
+  assertGoogleUserListRecord,
+  googleUserListCanonical,
+  googleUserListImpact,
+} from '../dist/src/google-user-lists.js';
+import {
+  assertGoogleValueRuleRecord,
+  googleValueRuleCanonical,
+  googleValueRuleImpact,
+} from '../dist/src/google-value-rules.js';
+import {differing} from '../dist/src/verification-reads.js';
 import {xCatalogIngestion} from '../dist/src/x-catalog-ingestion.js';
 import {redditPublicUrl} from '../dist/src/reddit-post-creation.js';
 import {assertRedditWrite} from '../dist/src/reddit-writes.js';
@@ -54,23 +64,94 @@ test('DV360 image ad asset: adAssets.create takes video assets only (the platfor
   route(v, /ad_asset/);
 });
 
-test('Google Customer Match list creation: an AMCP gap (Google accepts it), a plain refusal that names the route for an existing list', () => {
-  const e = caught(() => assertGoogleUserListOperation('userLists', {create: {crmBasedUserList: {}}}));
-  const v = entries(e)[0];
-  assert.match(v.message, /not offered here/);
-  assert.match(v.message, /DATA_MANAGER_INGEST_AUDIENCE_MEMBERS/);
-  assert.doesNotMatch(v.message, /not qualified/);
-  // Not impossible: the platform can do it, AMCP does not (yet). QUEUED: Customer Match list creation.
-  assert.notEqual(v.kind, 'impossible');
-  assert.notEqual(e.details.kind, 'impossible');
+// r25-google-crm-lists: the two queued items are sent now (Google decides eligibility and the allowlist).
+test('Google Customer Match list creation: sent, validated against v23 CrmBasedUserListInfo, reviewed as an empty list loaded by the Data Manager route', () => {
+  assert.doesNotThrow(() => assertGoogleUserListOperation('userLists', {create: {crmBasedUserList: {}}}));
+  const ok = (r, creating = true) => assertGoogleUserListRecord('userLists', r, creating);
+  const base = {name: 'Customers', membershipStatus: 'OPEN'};
+  assert.doesNotThrow(() => ok({...base, membershipLifeSpan: 540, crmBasedUserList: {uploadKeyType: 'CONTACT_INFO'}}));
+  assert.doesNotThrow(() =>
+    ok({...base, crmBasedUserList: {uploadKeyType: 'MOBILE_ADVERTISING_ID', appId: 'com.example.app'}}),
+  );
+  const bad = (r, pattern) => assert.match(caught(() => ok({...base, ...r})).message, pattern);
+  bad({crmBasedUserList: {}}, /uploadKeyType is required/);
+  bad({crmBasedUserList: {uploadKeyType: 'MOBILE_ADVERTISING_ID'}}, /appId is required/);
+  bad({crmBasedUserList: {uploadKeyType: 'CRM_ID', appId: 'x'}}, /appId applies only/);
+  bad({crmBasedUserList: {uploadKeyType: 'CRM_ID', dataSourceType: 'NOPE'}}, /dataSourceType/);
+  bad({crmBasedUserList: {uploadKeyType: 'CRM_ID'}, membershipLifeSpan: 541}, /0 to 540/);
+  bad({crmBasedUserList: {uploadKeyType: 'CRM_ID'}, ruleBasedUserList: {}}, /exactly one/);
+  const impact = googleUserListImpact({
+    operations: [{create: {...base, crmBasedUserList: {uploadKeyType: 'CONTACT_INFO'}}}],
+  });
+  const l = impact.lists[0];
+  assert.equal(l.customer_match.data_source_type, 'FIRST_PARTY');
+  assert.match(l.purpose, /starts empty/);
+  assert.match(l.loaded_by, /DATA_MANAGER_INGEST_AUDIENCE_MEMBERS/);
+  assert.match(l.google_decides, /terms accepted/);
+  assert.equal(
+    googleUserListCanonical({membershipLifeSpan: '30', crmBasedUserList: {uploadKeyType: 'CRM_ID'}}).membershipLifeSpan,
+    30,
+  );
 });
 
-test('Google value rules: itinerary is AMCP’s own gap, stated as such, and a SET action is accepted (Google’s allowlist decides)', () => {
-  const itinerary = caught(() =>
-    assertGoogleValueRuleOperation('conversionValueRules', {create: {itineraryCondition: {}}}),
+test('Customer Match membershipLifeSpan: 0-540 only (v23 UserList; infinite membership ended 2025-04-07), so 541, 9999 and 10000 fail', () => {
+  const base = {name: 'Customers', membershipStatus: 'OPEN', crmBasedUserList: {uploadKeyType: 'CRM_ID'}};
+  for (const n of [0, 540])
+    assert.doesNotThrow(() => assertGoogleUserListRecord('userLists', {...base, membershipLifeSpan: n}, true));
+  for (const n of [541, 9999, 10000])
+    assert.throws(() => assertGoogleUserListRecord('userLists', {...base, membershipLifeSpan: n}, true), /0 to 540/);
+});
+
+test('Google itinerary read-back: proto3 defaults (false, 0) left out of a JSON read do not make a false mismatch', () => {
+  const canon = v => googleValueRuleCanonical('conversion_value_rule', v);
+  const expected = {
+    itineraryCondition: {
+      travelStartDay: {monday: true, tuesday: false},
+      advanceBookingWindow: {minDays: 0, maxDays: 30},
+      travelLength: {minNights: 0},
+    },
+  };
+  const read = {
+    itineraryCondition: {travelStartDay: {monday: true}, advanceBookingWindow: {maxDays: 30}},
+  };
+  assert.deepEqual(differing(canon(expected), canon(read)), []);
+  const wrong = structuredClone(read);
+  wrong.itineraryCondition.travelStartDay.monday = false;
+  assert.notDeepEqual(differing(canon(expected), canon(wrong)), []);
+});
+
+test('Google value rules: itinerary conditions and SET actions are sent (Google’s allowlist decides), with the itinerary fields checked', () => {
+  const rec = r =>
+    assertGoogleValueRuleRecord('conversionValueRules', {action: {operation: 'ADD', value: 1}, ...r}, true, '123');
+  assert.doesNotThrow(() =>
+    rec({
+      itineraryCondition: {
+        advanceBookingWindow: {minDays: 1, maxDays: 30},
+        travelLength: {minNights: 2},
+        travelStartDay: {friday: true, saturday: true},
+      },
+    }),
   );
-  assert.match(itinerary.message, /AMCP does not send travel itinerary conditions yet/);
-  assert.doesNotMatch(itinerary.message, /not qualified/);
+  assert.throws(() => rec({itineraryCondition: {}}), /at least one of advanceBookingWindow/);
+  assert.throws(
+    () => rec({itineraryCondition: {travelStartDay: {funday: true}}}),
+    /outside the conversion value rule contract/,
+  );
+  assert.throws(() => rec({itineraryCondition: {advanceBookingWindow: {minDays: 9, maxDays: 1}}}), /must not exceed/);
+  assert.throws(
+    () =>
+      rec({
+        itineraryCondition: {travelLength: {minNights: 1}},
+        deviceCondition: {deviceTypes: ['MOBILE']},
+        geoLocationCondition: {geoTargetConstants: ['geoTargetConstants/1'], geoMatchType: 'ANY'},
+      }),
+    /at most two/,
+  );
+  const impact = googleValueRuleImpact('conversionValueRules', {
+    operations: [{create: {action: {operation: 'ADD', value: 1}, itineraryCondition: {travelLength: {minNights: 1}}}}],
+  });
+  assert.match(impact.itinerary_allowlist_note, /allowlisted accounts only/);
+  assert.deepEqual(impact.items[0].conditions, ['itineraryCondition']);
   assert.doesNotThrow(() =>
     assertGoogleValueRuleRecord('conversionValueRules', {action: {operation: 'SET', value: 1}}, true, '123'),
   );

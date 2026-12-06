@@ -7,7 +7,9 @@ import {violationSet} from './violation-set.js';
  * FlexibleRuleUserListInfo, FlexibleRuleOperandInfo, UserListRuleInfo and rule item references, the user_list GAQL
  * field reference and the "Visitors to your website" guide (checked 2026-09-26). membership_life_span is ignored for
  * rule-based lists, so each rule states its lookback window; flexible rules support only OR of ANDs; a date rule's
- * value overrides offset_in_days. Customer Match, lookalike, logical and basic lists, and removal, stay outside.
+ * value overrides offset_in_days. Customer Match lists are created empty from CrmBasedUserListInfo (r25-google-crm-lists,
+ * v23 UserList, CrmBasedUserListInfo and the key and source enums); people are loaded through the Data Manager route.
+ * Lookalike, logical and basic lists, and removal, stay outside.
  */
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const order = (a: unknown, b: unknown) => {
@@ -57,23 +59,15 @@ export function assertGoogleUserListOperation(kind: string, op: JsonObject): voi
   const r = op.create ?? op.update;
   if (obj(r)) {
     set.rule('create', () => {
-      const other = [
-        'crmBasedUserList',
-        'logicalUserList',
-        'basicUserList',
-        'lookalikeUserList',
-        'similarUserList',
-      ].find(k => r[k] !== undefined);
-      // People are loaded into an existing Customer Match list through the Data Manager route (src/google-data-manager.ts); creating the list itself is not offered here.
-      if (other === 'crmBasedUserList')
-        // AMCP's gap, not Google's (Google Ads accepts crmBasedUserList): plain, never impossible. QUEUED: Customer Match list creation (full coverage).
-        invalid(
-          'Creating a Customer Match list is not offered here; load people into an existing Customer Match list with DATA_MANAGER_INGEST_AUDIENCE_MEMBERS, or create a rule-based list.',
-        );
-      if (other) invalid('"' + other + '" lists are not qualified; create a rule-based list.');
+      const other = ['logicalUserList', 'basicUserList', 'lookalikeUserList', 'similarUserList'].find(
+        k => r[k] !== undefined,
+      );
+      // A Customer Match list (crmBasedUserList) is created here (r25-google-crm-lists); people are loaded into it afterwards through the Data Manager route (src/google-data-manager.ts).
+      if (other) invalid('"' + other + '" lists are not qualified; create a rule-based or a Customer Match list.');
     });
+    // Customer Match lists take membershipLifeSpan (0-540 days, checked with the record); other lists ignore it.
     set.rule('membershipLifeSpan', () => {
-      if (r.membershipLifeSpan !== undefined)
+      if (r.membershipLifeSpan !== undefined && r.crmBasedUserList === undefined)
         invalid('membershipLifeSpan is ignored for rule-based lists; set lookbackWindowDays on each rule instead.');
     });
   }
@@ -191,6 +185,40 @@ function operand(op: unknown, at: string, set: RuleSet) {
     (items as unknown[]).forEach((item: unknown, j: number) => ruleItem(item, gat + '.ruleItems[' + j + ']', set));
   });
 }
+const uploadKeys = ['CONTACT_INFO', 'CRM_ID', 'MOBILE_ADVERTISING_ID'];
+const sources = ['FIRST_PARTY', 'THIRD_PARTY_CREDIT_BUREAU', 'THIRD_PARTY_PARTNER_DATA', 'THIRD_PARTY_VOTER_FILE'];
+/** v23 CrmBasedUserListInfo: the upload key type is required on create and one list holds one kind of key; app_id for mobile IDs. */
+function crmRecord(r: JsonObject, set: RuleSet): void {
+  const c = r.crmBasedUserList;
+  if (!set.rule('crmBasedUserList', () => !obj(c) && invalid('crmBasedUserList must be an object.'))) return set.done();
+  const b = c as JsonObject;
+  set.rule('crmBasedUserList', () => keys(b, ['uploadKeyType', 'appId', 'dataSourceType'], 'crmBasedUserList'));
+  set.rule('crmBasedUserList.uploadKeyType', () => {
+    if (!uploadKeys.includes(b.uploadKeyType))
+      invalid('crmBasedUserList.uploadKeyType is required: one of ' + uploadKeys.join(', ') + '.');
+  });
+  set.rule('crmBasedUserList.appId', () => {
+    const mobile = b.uploadKeyType === 'MOBILE_ADVERTISING_ID';
+    if (mobile && (typeof b.appId !== 'string' || !b.appId))
+      invalid(
+        'crmBasedUserList.appId is required for MOBILE_ADVERTISING_ID (the App Store ID or the Android package name).',
+      );
+    if (!mobile && b.appId !== undefined && uploadKeys.includes(b.uploadKeyType))
+      invalid('crmBasedUserList.appId applies only to MOBILE_ADVERTISING_ID lists.');
+  });
+  set.rule('crmBasedUserList.dataSourceType', () => {
+    if (b.dataSourceType !== undefined && !sources.includes(b.dataSourceType))
+      invalid('crmBasedUserList.dataSourceType is one of ' + sources.join(', ') + ' (FIRST_PARTY when omitted).');
+  });
+  set.rule('membershipLifeSpan', () => {
+    const n = r.membershipLifeSpan;
+    if (n !== undefined && !(typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 540))
+      invalid(
+        'membershipLifeSpan is a whole number of days from 0 to 540 (Google ended infinite membership for Customer Match lists on 2025-04-07).',
+      );
+  });
+  set.done();
+}
 /** Record checks after the generic field checks: an open rule-based list with explicit operators and lookback windows. */
 export function assertGoogleUserListRecord(kind: string, r: JsonObject, creating: boolean): void {
   if (kind !== 'userLists') return;
@@ -209,6 +237,16 @@ export function assertGoogleUserListRecord(kind: string, r: JsonObject, creating
       );
   });
   if (!creating) return set.done();
+  if (
+    !set.rule('ruleBasedUserList', () => {
+      if ((r.ruleBasedUserList === undefined) === (r.crmBasedUserList === undefined))
+        invalid(
+          'Send exactly one of ruleBasedUserList (website or app visitors) and crmBasedUserList (Customer Match).',
+        );
+    })
+  )
+    return set.done();
+  if (r.crmBasedUserList !== undefined) return crmRecord(r, set);
   const rb = r.ruleBasedUserList;
   if (!set.rule('ruleBasedUserList', () => !obj(rb) && invalid('ruleBasedUserList must be an object.')))
     return set.done();
@@ -301,6 +339,14 @@ export function googleUserListCanonical(value: unknown): any {
   if (!obj(value)) return value;
   const out: JsonObject = {...value},
     rb = out.ruleBasedUserList;
+  // int64 reads as a string; an omitted data source is FIRST_PARTY (v23 CrmBasedUserListInfo).
+  if (
+    out.membershipLifeSpan !== undefined &&
+    out.membershipLifeSpan !== null &&
+    /^\d+$/.test(String(out.membershipLifeSpan))
+  )
+    out.membershipLifeSpan = Number(out.membershipLifeSpan);
+  if (obj(out.crmBasedUserList)) out.crmBasedUserList = {dataSourceType: 'FIRST_PARTY', ...out.crmBasedUserList};
   if (obj(rb)) {
     const c: JsonObject = {...rb};
     if (['REQUESTED', 'FINISHED', 'FAILED'].includes(c.prepopulationStatus)) c.prepopulationStatus = 'REQUESTED';
@@ -332,6 +378,22 @@ export function googleUserListImpact(body: JsonObject): JsonObject {
             lookback_window_days: (f.inclusiveOperands ?? []).map((o: JsonObject) => Number(o.lookbackWindowDays)),
           }
         : {}),
+      ...(r.crmBasedUserList
+        ? {
+            customer_match: {
+              upload_key_type: r.crmBasedUserList.uploadKeyType,
+              data_source_type: r.crmBasedUserList.dataSourceType ?? 'FIRST_PARTY',
+              ...(r.crmBasedUserList.appId !== undefined ? {app_id: r.crmBasedUserList.appId} : {}),
+              membership_life_span_days: r.membershipLifeSpan ?? null,
+            },
+            purpose:
+              'A Customer Match list: it starts empty and holds people only once they are uploaded; nothing is loaded or targeted by this write.',
+            loaded_by:
+              'Load people with DATA_MANAGER_INGEST_AUDIENCE_MEMBERS (Data Manager route); its own review covers what is uploaded.',
+            google_decides:
+              'Google requires the Customer Match terms accepted and an eligible account; a refusal for that reason is Google’s answer about this account, not an error of the request.',
+          }
+        : {}),
       ...(r.ruleBasedUserList?.prepopulationStatus === 'REQUESTED'
         ? {prepopulation: 'Matching visitors from the last 30 days are added (Display Network only).'}
         : {}),
@@ -343,7 +405,7 @@ export function googleUserListImpact(body: JsonObject): JsonObject {
     scope: 'userLists',
     may_affect_serving: ops.some(op => op.update?.membershipStatus === 'CLOSED'),
     effect:
-      'Creates or edits rule-based remarketing lists. Lists collect visitors through the Google tag; nothing is targeted until a campaign or ad group criterion uses the list. Closing a list stops it collecting and it can no longer be targeted.',
+      'Creates or edits rule-based remarketing lists, or creates an empty Customer Match list. Lists collect visitors through the Google tag; nothing is targeted until a campaign or ad group criterion uses the list. Closing a list stops it collecting and it can no longer be targeted.',
     lists,
     verification:
       'Exact selected-customer user list read-back; list size, tag installation and eligibility are not claimed.',

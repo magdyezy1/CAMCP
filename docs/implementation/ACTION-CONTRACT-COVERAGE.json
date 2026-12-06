@@ -204,10 +204,10 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
-      "actions": 31,
+      "actions": 36,
       "counts": {
-        "native_read": 15,
-        "reviewed_write_family": 16
+        "native_read": 16,
+        "reviewed_write_family": 20
       },
       "captured_catalog_complete": false,
       "provider_api_coverage": "unknown",
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3265,
-    "pinned": 3163,
-    "locally_qualified": 2661,
+    "catalog": 3270,
+    "pinned": 3168,
+    "locally_qualified": 2666,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -61512,6 +61512,28 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "AddAdGroupCriterions",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+      "status": "reviewed_write_family",
+      "implementation": "src/microsoft-campaign-criteria.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft-campaign-criteria.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "family": "microsoft_location_targets",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "AddAdGroupCriterions"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "AddAdGroups",
       "aliases": [],
       "method": "POST",
@@ -61640,6 +61662,28 @@
       "anchor": {
         "source": "microsoft-campaign-management-v13",
         "method": "DeleteAdExtensionsAssociations"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "DeleteAdGroupCriterions",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+      "status": "reviewed_write_family",
+      "implementation": "src/microsoft-campaign-criteria.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft-campaign-criteria.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "family": "microsoft_location_targets",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "DeleteAdGroupCriterions"
       }
     },
     {
@@ -61819,6 +61863,29 @@
       "anchor": {
         "source": "microsoft-campaign-management-v13",
         "method": "GetAdExtensionsByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetAdGroupCriterionsByIds",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions/QueryByIds",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetAdGroupCriterionsByIds"
       }
     },
     {
@@ -62121,6 +62188,28 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "UpdateAdGroupCriterions",
+      "aliases": [],
+      "method": "PUT",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroupCriterions",
+      "status": "reviewed_write_family",
+      "implementation": "src/microsoft-campaign-criteria.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft-campaign-criteria.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "family": "microsoft_location_targets",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "UpdateAdGroupCriterions"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "UpdateAdGroups",
       "aliases": [],
       "method": "PUT",
@@ -62161,6 +62250,28 @@
       "anchor": {
         "source": "microsoft-campaign-management-v13",
         "method": "UpdateAds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "UpdateCampaignCriterions",
+      "aliases": [],
+      "method": "PUT",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/CampaignCriterions",
+      "status": "reviewed_write_family",
+      "implementation": "src/microsoft-campaign-criteria.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft-campaign-criteria.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "family": "microsoft_location_targets",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "UpdateCampaignCriterions"
       }
     },
     {
