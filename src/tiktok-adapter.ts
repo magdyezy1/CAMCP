@@ -146,7 +146,7 @@ import {object} from './write-common.js';
 import type {CampaignPreflightContext, DependencyEvidenceContext, MutationResponse} from './provider-adapter.js';
 import {tiktokReportRoute} from './tiktok-report-jobs.js';
 import {tiktokAdPreviews} from './tiktok-ad-previews.js';
-import {tiktokOverQps, tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
+import {tiktokAllowlistOnlyRefusal, tiktokOverQps, tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
 import {tiktokActivatesUnderServingParent, tiktokServingChildImpact} from './tiktok-serving-children.js';
 import {tiktokBulk} from './tiktok-bulk-edits.js';
 
@@ -193,6 +193,9 @@ function classifyTikTokError(input: ProviderErrorInput, context: ProviderErrorCo
   // Search campaign type. Request access or choose a type your account supports."). It is the same refusal, so it has the class of 40118; the pair is
   // observed, not in TikTok's return-code table (`documented` is false), and only this sentence of the generic code 40002 is read as one.
   if (code === 40002 && searchTypeAccessRefusal(errorObject(input.body).message))
+    return {...base, code: 'PROVIDER_ACCESS_DENIED', layer: 'app_eligibility', retryable: false, documented: false};
+  // r25-tiktok-error-truths F3 (observed live on production): "<Feature> is an allowlist-only feature" under 40002 is the allowlist refusal, the class of 40118.
+  if (code === 40002 && tiktokAllowlistOnlyRefusal(errorObject(input.body).message))
     return {...base, code: 'PROVIDER_ACCESS_DENIED', layer: 'app_eligibility', retryable: false, documented: false};
   // r25-tiktok-error-truths F1 (observed live 2026-12-06, not in the return-code table): 40002 "OVER_QPS_LIMIT." is a throttle, classified as 40100 is.
   if (tiktokOverQps(code, errorObject(input.body).message))

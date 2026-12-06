@@ -5,7 +5,7 @@ import {classifyProviderError} from '../dist/src/provider-error-taxonomy.js';
 import {tiktokRejectionIsNonApplied} from '../dist/src/tiktok-write-rejection.js';
 import {assetTypeNotHeld, tiktokCatalogBindingHooks} from '../dist/src/tiktok-catalog-scope.js';
 import {attachedCandidates, attachedFrom, attachedMissing} from '../dist/src/attached-candidates.js';
-import {MirrorError, errorResult} from '../dist/src/errors.js';
+import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {Store} from '../dist/src/store.js';
 import {AssetDiscovery} from '../dist/server/asset-discovery.js';
@@ -234,6 +234,54 @@ test('S3-4: a complete catalogs group that skipped a Business Center never remov
   } finally {
     f.store.close();
   }
+});
+
+const allowlistOnly =
+  'Copy API is an allowlist-only feature. Please contact your TikTok representative if you want to access it.';
+test('F3: 40002 "<Feature> is an allowlist-only feature" is an access refusal, not a refused parameter; any other 40002 and the throttle keep their class', () => {
+  for (const readOnly of [true, false]) {
+    const c = classify({code: 40002, message: allowlistOnly, data: {}}, readOnly);
+    assert.deepEqual(
+      [c.code, c.layer, c.retryable, c.documented, c.providerCode],
+      ['PROVIDER_ACCESS_DENIED', 'app_eligibility', false, false, 40002],
+    );
+  }
+  // not anchored on the sentence: a 40002 that mentions an allowlist elsewhere is what it was
+  for (const message of [
+    'ad_name: the allowlist-only feature name is not allowed',
+    'Your budget must be $50 or more. This is an allowlist-only feature.',
+    'Creative is on the allowlist',
+  ])
+    assert.equal(classify({code: 40002, message}, true).code, 'PLATFORM_ERROR', message);
+  assert.equal(classify(qps, true).code, 'PLATFORM_RATE_LIMIT');
+  // a write refused so is still recorded rejected (nothing applied), and a copy of the same sentence under another code is no access refusal
+  const plan = {gateway: 'tiktok_native_action', method: 'POST', readOnly: false, path: '/v1.3/smart_plus/campaign/copy_task/create/'};
+  assert.equal(tiktokRejectionIsNonApplied(plan, 200, {code: 40002, message: allowlistOnly, data: {}}), true);
+  assert.equal(classify({code: 40000, message: allowlistOnly}, true).layer === 'app_eligibility', false);
+  // the advice: no parameter is at fault, preparing again will not help, and the TikTok representative is named
+  const advice = errorRemedy(
+    new MirrorError('PROVIDER_ACCESS_DENIED', 'x', {
+      layer: 'app_eligibility',
+      provider_code: 40002,
+      provider_message: allowlistOnly,
+      submission: 'rejected',
+      http_status: 200,
+    }),
+  );
+  assert.equal(advice.owner, 'provider_or_account_admin');
+  assert.equal(advice.mutation_retry_safe, false);
+  assert.match(advice.action, /not on its allowlist/);
+  assert.match(advice.action, /No parameter of the request is at fault/);
+  assert.match(advice.action, /TikTok representative/);
+  assert.doesNotMatch(advice.action, /Correct the request/);
+  assert.match(advice.action, /nothing was created or changed/);
+  // the same refusal of another message keeps the generic advice of its code
+  assert.doesNotMatch(
+    errorRemedy(
+      new MirrorError('PROVIDER_ACCESS_DENIED', 'x', {layer: 'app_eligibility', provider_code: 40118, provider_message: 'x'}),
+    ).action,
+    /No parameter of the request is at fault/,
+  );
 });
 
 test('S2-2: the answers of failed and skipped Business Centers are marked as provider text', () => {

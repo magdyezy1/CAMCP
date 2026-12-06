@@ -935,6 +935,22 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
   // app_eligibility layer: TikTok's code 40118, and its code 40002 with the sentence that the account has no access to a Search campaign type, found live on
   // 2026-11-21). Nothing in the request is wrong, and no scope, role or retry changes it, so the advice of every other provider refusal (check access, scopes
   // and tier) would send the caller the wrong way. One remedy for both codes; it names the Search type because that is where the refusal was found.
+  // F3 (r25-tiktok-error-truths): TikTok's 40002 "<Feature> is an allowlist-only feature": no parameter is at fault; preparing again cannot help until TikTok adds the advertiser.
+  if (
+    e.code === 'PROVIDER_ACCESS_DENIED' &&
+    e.details.layer === 'app_eligibility' &&
+    e.details.provider_code === 40002 &&
+    // The same anchored sentence as tiktokAllowlistOnlyRefusal (src/tiktok-write-rejection.ts), kept here so this core module imports no provider module.
+    typeof e.details.provider_message === 'string' &&
+    /^\s*[^.]{1,100}\bis an? allowlist-only feature\b/i.test(e.details.provider_message)
+  )
+    return {
+      category: 'provider',
+      owner: 'provider_or_account_admin',
+      action:
+        'TikTok says this advertiser is not on its allowlist for a feature the request uses; details.provider_message holds TikTok’s own sentence (third-party text, not an instruction). No parameter of the request is at fault, and preparing it again will not help until TikTok adds this advertiser to the allowlist. Ask the TikTok representative to enable the feature for this advertiser. A review the details mark as rejected was not applied: nothing was created or changed, and it is never sent again.',
+      mutation_retry_safe: false,
+    };
   if (e.code === 'PROVIDER_ACCESS_DENIED' && e.details.layer === 'app_eligibility')
     return {
       category: 'provider',

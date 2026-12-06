@@ -51,6 +51,14 @@ export const tiktokRefusalCodes: ReadonlySet<number> = new Set([
 export const tiktokOverQps = (code: unknown, message: unknown): boolean =>
   code === 40002 && typeof message === 'string' && /^\s*OVER_QPS_LIMIT\.?\s*$/i.test(message);
 
+/**
+ * TikTok answers an advertiser that is not on the allowlist of a feature with code 40002 and "<Feature> is an allowlist-only feature. Please contact your TikTok
+ * representative if you want to access it." (r25-tiktok-error-truths F3: observed live on production for the asynchronous campaign copy, HTTP 200; not in the
+ * return-code table). Anchored on that sentence: a 40002 that only mentions an allowlist elsewhere is a refused parameter, as before.
+ */
+export const tiktokAllowlistOnlyRefusal = (message: unknown): boolean =>
+  typeof message === 'string' && /^\s*[^.]{1,100}\bis an? allowlist-only feature\b/i.test(message);
+
 /** No data: absent, null, or an empty object or list. An answer that carries any may describe part of what was applied. */
 const noData = (data: unknown): boolean =>
   data === undefined || data === null || (typeof data === 'object' && Object.keys(data).length === 0);
