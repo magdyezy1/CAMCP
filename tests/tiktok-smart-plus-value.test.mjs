@@ -243,7 +243,11 @@ test('the roas_bid edit rules stay: VO_MIN_ROAS groups only, 0.01 to 1,000, one 
     // The update page (update-an-upgraded-smart-ad-group/v1.3, read 2026-12-06) takes neither deep_bid_type nor vbo_window, and the create page
     // says a vbo_window cannot be updated once set: both are refused before any read.
     for (const field of ['deep_bid_type', 'vbo_window']) {
-      const r = await f.prepare({adgroup_id: '400', roas_bid: 3, [field]: field === 'vbo_window' ? 'ZERO_DAY' : 'DEFAULT'});
+      const r = await f.prepare({
+        adgroup_id: '400',
+        roas_bid: 3,
+        [field]: field === 'vbo_window' ? 'ZERO_DAY' : 'DEFAULT',
+      });
       assert.ok(r.error, field + ' is refused');
       assert.match(JSON.stringify(r.error), new RegExp(field), field + ' is named');
     }

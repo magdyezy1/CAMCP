@@ -88273,7 +88273,8 @@
         "tests/tiktok-smart-plus-adgroup-updates.test.mjs",
         "tests/tiktok-smart-plus-schedule-edits.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
-        "tests/tiktok-smart-plus-targeting-edits.test.mjs"
+        "tests/tiktok-smart-plus-targeting-edits.test.mjs",
+        "tests/tiktok-smart-plus-value.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroup_edits",
@@ -88828,7 +88829,8 @@
         "tests/tiktok-smart-plus-adgroup-updates.test.mjs",
         "tests/tiktok-smart-plus-schedule-edits.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
-        "tests/tiktok-smart-plus-targeting-edits.test.mjs"
+        "tests/tiktok-smart-plus-targeting-edits.test.mjs",
+        "tests/tiktok-smart-plus-value.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroup_edits",

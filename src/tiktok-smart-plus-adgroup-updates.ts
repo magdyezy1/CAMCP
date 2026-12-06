@@ -896,7 +896,9 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
       ? bid === 'roas_bid'
         ? 'Changes the target ROAS of this ad group' +
           (siblings.length
-            ? '; TikTok updates the bid of the ' + siblings.length + ' other ad group(s) in the campaign to the new value.'
+            ? '; TikTok updates the bid of the ' +
+              siblings.length +
+              ' other ad group(s) in the campaign to the new value.'
             : '.')
         : bid && siblings.length
           ? 'Changes the bid of this ad group and, as TikTok documents, of ' +
