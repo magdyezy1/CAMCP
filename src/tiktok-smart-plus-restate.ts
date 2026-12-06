@@ -451,8 +451,8 @@ const partnerKeys = ['viewability_postbid_partner', 'brand_safety_postbid_partne
  * to the read is a restate, exempt from any typing; a key that differs is a change, and the page listing it does not make it qualified. Qualified, at the
  * values the earlier contract took: the CTA portfolio, the two automatic switches, the UTM parameters, `product_info_enabled` UNSET or NON_CATALOG (CATALOG
  * needs a catalog ad group), `product_info` (with the limits of its page), `product_specific_type` UNSET, `catalog_creative_toggle` false, `dark_post_status`
- * (its own rule), and in `tracking_info` the pixel, a partner at UNSET and a tracking URL that is HTTPS without credentials. Every other key that differs
- * is refused as not qualified, naming it. Judged at prepare and at execute, where the read is.
+ * (its own rule), and in `tracking_info` the pixel, a partner (DOUBLE_VERIFY, IAS, ZEFR or UNSET) and a tracking URL (any absolute URL without credentials; no https rule). A wrong
+ * value of those is a plain value error. Every other key that differs is refused as not qualified, naming it. Judged at prepare and at execute, where the read is.
  */
 export function changedKeyViolations(current: JsonObject, config: JsonObject): Violation[] {
   const found: Violation[] = [],
@@ -473,6 +473,9 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
           },
         ],
       });
+  // A value error of a key AMCP does qualify: the sentence names the allowed values, and nothing says the key is unqualified.
+  const wrongValue = (path: string, why: string) =>
+    found.push({field: 'ad_configuration.' + path, message: 'ad_configuration.' + path + ' ' + why});
   const free = [
     'call_to_action_id',
     'creative_auto_add_toggle',
@@ -499,7 +502,8 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
     } else if (key === 'product_specific_type') {
       if (value !== 'UNSET') refuse(key, 'can only be UNSET without a catalog.');
     } else if (key === 'catalog_creative_toggle') {
-      if (value !== false) refuse(key, 'can only be false: catalogs are not qualified.');
+      if (value !== false)
+        refuse(key, 'can only be false without a catalog: the catalog creatives need a catalog ad group.');
     } else if (key === 'tracking_info') {
       const before = obj(current.tracking_info) ? current.tracking_info : {};
       for (const [k, v] of Object.entries(obj(value) ? value : {})) {
@@ -508,9 +512,9 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
         if (partnerKeys.includes(k)) {
           // r25-m4b-smartcreative (A13): DOUBLE_VERIFY, IAS and ZEFR are the page's partners (allowlist-only: TikTok's answer decides).
           if (v !== 'UNSET' && !trackingPartners.includes(v as string))
-            refuse('tracking_info.' + k, 'can only be DOUBLE_VERIFY, IAS, ZEFR or UNSET.');
+            wrongValue('tracking_info.' + k, 'can only be DOUBLE_VERIFY, IAS, ZEFR or UNSET.');
         } else if (urlKeys.includes(k)) {
-          if (!cleanUrl(v)) refuse('tracking_info.' + k, 'must be an absolute URL without credentials.');
+          if (!cleanUrl(v)) wrongValue('tracking_info.' + k, 'must be an absolute URL without credentials.');
         } else refuse('tracking_info.' + keyName(k), 'cannot be changed.');
       }
     } else if (!free.includes(key)) refuse(keyName(key), 'cannot be changed.');

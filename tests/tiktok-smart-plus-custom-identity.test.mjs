@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {pushFixture, ad, post, video, texts} from './fixtures/tiktok-smart-plus-push.mjs';
+import {changedKeyViolations} from '../dist/src/tiktok-smart-plus-restate.js';
 
 /**
  * Non-Spark Smart+ ads under a custom identity, and the standard call_to_action_list (package r25-m4b-smartcreative; matrix A4, A6, E12).
@@ -310,14 +311,69 @@ test('a Spark edit that names aigc_disclosure_type, or a creative with no identi
     assert.equal(aigc.error.details.field, 'creative_list[0].creative_info.aigc_disclosure_type');
     assert.equal(
       aigc.error.message,
-      '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; custom identities are not qualified: creative_list[0].creative_info.aigc_disclosure_type.',
+      '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; a custom identity (CUSTOMIZED_USER) goes in ad_configuration, and its creatives name no identity: creative_list[0].creative_info.aigc_disclosure_type.',
     );
     const bare = await f.prepare({smart_plus_ad_id: '5110', creative_list: [plain('v-3', 'img-5')]}, EDIT);
     assertRefused(bare, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(
       bare.error.message,
-      'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post: creative_list[0].creative_info.identity_type.',
+      'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); a custom identity (CUSTOMIZED_USER) goes in ad_configuration and its creatives name no identity, and an authorization-code identity names an existing post: creative_list[0].creative_info.identity_type.',
     );
+  }));
+
+// A wrong value of a qualified key is a plain value error: no "qualifies no change", no impossible kind, no not_qualified alternative.
+test('a wrong tracking partner or URL is a plain value error; a truly unqualified key keeps its refusal', () => {
+  const held = {tracking_info: {viewability_postbid_partner: 'UNSET'}};
+  const partner = changedKeyViolations(held, {
+    tracking_info: {viewability_postbid_partner: 'INTEGRAL_AD_SCIENCE'},
+  });
+  assert.equal(partner.length, 1);
+  assert.equal(partner[0].field, 'ad_configuration.tracking_info.viewability_postbid_partner');
+  assert.match(partner[0].message, /DOUBLE_VERIFY, IAS, ZEFR or UNSET/);
+  const url = changedKeyViolations(held, {tracking_info: {click_tracking_url: 'not a url'}});
+  assert.match(url[0].message, /absolute URL without credentials/);
+  for (const v of [...partner, ...url]) {
+    assert.doesNotMatch(v.message, /qualifies no change/);
+    assert.notEqual(v.kind, 'impossible');
+    assert.equal(v.alternatives, undefined);
+  }
+  assert.deepEqual(changedKeyViolations(held, {tracking_info: {viewability_postbid_partner: 'IAS'}}), []);
+  // Catalog ads are qualified (r25-smartplus-catalog-3a): the toggle on an ad without a catalog says what it needs, not that catalogs are unqualified.
+  const toggle = changedKeyViolations({}, {catalog_creative_toggle: true});
+  assert.match(toggle[0].message, /need a catalog ad group/);
+  assert.doesNotMatch(toggle[0].message, /catalogs are not qualified/);
+  const other = changedKeyViolations({}, {ad_name_unlisted: 'x'});
+  assert.equal(other[0].kind, 'impossible');
+  assert.equal(other[0].alternatives[0].kind, 'not_qualified');
+  assert.match(other[0].message, /qualifies no change/);
+});
+
+// The live finding: CUSTOMIZED_USER put in creative_info was told "custom identities are not qualified", which stopped being true.
+test('CUSTOMIZED_USER in a creative points to ad_configuration, at the create and at the edit, for an upload and for a post', async () =>
+  withFixture(async f => {
+    const upload = {
+      creative_info: {...plain().creative_info, identity_type: 'CUSTOMIZED_USER', identity_id: 'custom-1'},
+    };
+    const postCi = {
+      creative_info: {
+        ad_format: 'SINGLE_VIDEO',
+        tiktok_item_id: '9001',
+        identity_type: 'CUSTOMIZED_USER',
+        identity_id: 'x',
+      },
+    };
+    for (const [r, kind] of [
+      [await f.prepare(ad([upload])), 'upload'],
+      [await f.prepare(ad([postCi])), 'post'],
+      [await f.prepare({smart_plus_ad_id: '5110', creative_list: [upload]}, EDIT), 'upload'],
+      [await f.prepare({smart_plus_ad_id: '5110', creative_list: [postCi]}, EDIT), 'post'],
+    ]) {
+      const text = JSON.stringify(r.error);
+      assert.doesNotMatch(text, /custom identities are not qualified/, kind);
+      assert.match(text, /a custom identity \(CUSTOMIZED_USER\) goes in ad_configuration/, kind + text.slice(0, 400));
+      if (kind === 'post') assert.match(text, /made of uploads, never an existing post/, text.slice(0, 400));
+      else assert.match(text, /its creatives name no identity/, text.slice(0, 400));
+    }
   }));
 
 test('an end card request that names an absent card keeps its sentence and key, and an absent add-on card says add-on', async () =>
