@@ -471,6 +471,28 @@ test('the Pangle block list survives an AUTOMATIC restatement, and a spec withou
   );
 });
 
+test('while the mode stays, every setting the read holds that AMCP knows is kept and admitted: a Mini’s gender and ZIP codes (S1-R2)', () => {
+  const mini = group({
+    targeting_spec: {location_ids: ['6252001'], languages: ['en'], gender: 'GENDER_FEMALE', zipcode_ids: ['90210']},
+  });
+  assert.throws(
+    () => prerequisites({targeting_spec: {location_ids: ['6252001'], languages: ['en']}}, mini),
+    e => e.details.fix[0].value.gender === 'GENDER_FEMALE' && e.details.fix[0].value.zipcode_ids[0] === '90210',
+  );
+  assert.doesNotThrow(() =>
+    prerequisites(
+      {targeting_spec: {location_ids: ['6252001'], languages: ['en'], gender: 'GENDER_FEMALE', zipcode_ids: ['90210']}},
+      mini,
+    ),
+  );
+  // A key the ad group does not hold is still another mode's and refused; a change of mode restates by the new mode's list.
+  refused(
+    () =>
+      prerequisites({targeting_spec: {location_ids: ['6252001'], languages: ['en'], gender: 'GENDER_MALE'}}, group()),
+    'targeting_spec/gender',
+  );
+});
+
 test('the rules the ad group edit already had still hold beside the new ones', () => {
   // Nothing to change, an unknown key, a bad name and a bad bid are still refused (the older suites pin each; this one pins that they still sit together).
   refused(() => assertTiktokSmartPlusAdgroupUpdate(plan({}), plan({}).body), 'Send at least one of');

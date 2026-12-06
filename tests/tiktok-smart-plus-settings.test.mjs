@@ -492,6 +492,29 @@ test('the ceiling helper: goal-based worst case, safe ceiling at create and at a
   );
 });
 
+test('a scheduled budget on an ad group on SCALE_BUDGET counts its ceiling, not the bare amount (S1-R1)', () => {
+  const g = {
+    adgroup_id: '300',
+    budget_mode: 'BUDGET_MODE_DAY',
+    budget: 100,
+    budget_auto_adjust_strategy: 'SCALE_BUDGET',
+    scale_budget_setting: {target_cpa: 4, increase_budget: 900},
+  };
+  const a = tiktokSmartPlusBudgetPolicyAmounts(
+    budgetPlan({scheduled_budget: [{adgroup_id: '300', scheduled_budget: 100}]}),
+    [{data: {list: [g]}}],
+  );
+  assert.deepEqual([a.amounts[0].key, a.amounts[0].amount, a.old[0].amount], ['adgroup:300:ceiling', 1000, 1000]);
+  // No finite budget to compare with: refused, not asserted away.
+  assert.throws(
+    () =>
+      tiktokSmartPlusBudgetPolicyAmounts(budgetPlan({scheduled_budget: [{adgroup_id: '300', scheduled_budget: 100}]}), [
+        {data: {list: [{...g, budget: undefined}]}},
+      ]),
+    e => e.code === 'POLICY_BASELINE_REQUIRED',
+  );
+});
+
 test('a scale_budget_setting alone is judged against the campaign: handed back when it is not on SCALE_BUDGET, accepted when it is', () => {
   const setting = {target_cpa: 4, increase_budget: 9};
   assert.doesNotThrow(() =>

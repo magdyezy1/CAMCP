@@ -76,8 +76,15 @@ const label = (mode: string, suggest: boolean) =>
       ? 'AUTOMATIC targeting with audience suggestions'
       : 'AUTOMATIC targeting without audience suggestions';
 
-function checkKeys(spec: JsonObject, mode: string, suggest: boolean, catalog: boolean, invalid: Invalid): void {
-  const allowed = editKeys(mode, suggest, catalog),
+function checkKeys(
+  spec: JsonObject,
+  mode: string,
+  suggest: boolean,
+  catalog: boolean,
+  invalid: Invalid,
+  held: string[] = [],
+): void {
+  const allowed = [...editKeys(mode, suggest, catalog), ...held],
     bad = Object.keys(spec).find(k => !allowed.includes(k));
   if (bad)
     invalid(
@@ -207,8 +214,13 @@ export function targetingEditPrerequisites(
       'Ad group ' + id + ' uses MANUAL targeting, which takes no audience suggestions.',
     );
   if (!campaign) throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + id + ' was not read.');
+  const changed = mode !== curMode || (b.suggestion_audience_enabled !== undefined && suggest !== curSuggest),
+    // While the mode and the suggestions stay, every setting TikTok returned that AMCP knows is the ad group's own (a Mini's gender and ZIP codes included):
+    // it is admitted and kept, because dropping one would widen delivery and refusing it would refuse what the ad group holds.
+    heldKeys = changed ? [] : Object.keys(cur).filter(k => known.has(k) && filled(cur[k])),
+    allowed = [...editKeys(mode, suggest, catalog), ...heldKeys];
   if (sent) {
-    checkKeys(sent, mode, suggest, catalog, invalid);
+    checkKeys(sent, mode, suggest, catalog, invalid, heldKeys);
     if (Array.isArray(sent.age_groups) && sent.age_groups.includes('AGE_13_17') && !tiktokSmartPlusAppAdgroup(g))
       invalid('targeting_spec/age_groups', 'Only app promotion ad groups may target 13 to 17 year olds.');
     for (const k of echoed)
@@ -247,15 +259,17 @@ export function targetingEditPrerequisites(
         lost.join(', ') +
         '), which a restated targeting would lose. Edit its targeting where they were set.',
     );
-  const allowed = editKeys(mode, suggest, catalog),
-    kept: JsonObject = {};
+  const kept: JsonObject = {};
   for (const k of allowed) if (filled(cur[k])) kept[k] = cur[k];
-  const changed = mode !== curMode || (b.suggestion_audience_enabled !== undefined && suggest !== curSuggest),
-    missing = Object.keys(kept).filter(k => sent?.[k] === undefined);
+  const missing = Object.keys(kept).filter(k => sent?.[k] === undefined);
   if (missing.length && (sent || changed))
     handBack(plan, missing, {...kept, ...(sent ?? {})}, b.targeting_optimization_mode as string | undefined);
   // Judged after the hand-back: a spec without locations is handed back with the ad group's own, and refused plainly only where it has none to keep.
-  if (sent && sent.location_ids === undefined && !(sent.zipcode_ids !== undefined && catalog))
+  if (
+    sent &&
+    sent.location_ids === undefined &&
+    !(sent.zipcode_ids !== undefined && (catalog || allowed.includes('zipcode_ids')))
+  )
     invalid(
       'targeting_spec/location_ids',
       'The restated targeting needs location_ids, and ad group ' + id + ' has none to keep.',

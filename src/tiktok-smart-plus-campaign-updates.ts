@@ -309,7 +309,7 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
           b.campaign_id +
           ' excludes ' +
           left.length +
-          ' audience(s) this list leaves out, and TikTok may take a list as the whole one, so AMCP never sends part of one. Send the complete list (details.fix) as excluded_audience_ids; details.next_call is that call. Nothing was sent.',
+          ' audience(s) this list leaves out, and TikTok may take a list as the whole one, so AMCP never sends part of one. Send the complete list (details.fix) as excluded_audience_ids; details.next_call is that call. AMCP does not remove an excluded audience (not qualified: removal widens who the campaign reaches). Nothing was sent.',
         {
           field: 'excluded_audience_ids',
           fix_base: 'payload',

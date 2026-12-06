@@ -186,7 +186,11 @@ export function tiktokSmartPlusBudgetPolicyAmounts(plan: CompiledRequest, before
       path = '/' + field + '/' + i + '/' + field;
     // A scheduled amount is a new daily amount. Against a lifetime budget or none of its own (campaign budget optimization: the ad group's maximum daily
     // budget control) there is no daily amount to compare it with, so it is judged whole against the caps and refused where a cap needs a baseline.
-    if (field === 'scheduled_budget' && g?.budget_mode !== 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET') {
+    // An ad group on SCALE_BUDGET holds BUDGET_MODE_DAY: its daily budget is as comparable as a dynamic daily one, and its ceiling counts.
+    if (
+      field === 'scheduled_budget' &&
+      !['BUDGET_MODE_DYNAMIC_DAILY_BUDGET', 'BUDGET_MODE_DAY'].includes(String(g?.budget_mode))
+    ) {
       amounts.push({
         path,
         key: 'adgroup:' + r.adgroup_id + (g?.budget_mode === 'BUDGET_MODE_TOTAL' ? ':scheduled' : ':max_daily'),
@@ -196,9 +200,18 @@ export function tiktokSmartPlusBudgetPolicyAmounts(plan: CompiledRequest, before
       return;
     }
     // The ad group's held strategy counts too: its ceiling of a day, not the budget alone (the helper reads it from the ad group row).
-    const p = ceilingPolicyAmounts('adgroup', r.adgroup_id, {budget: r.value}, g, false)!;
-    amounts.push({...p.amounts[0], path} as (typeof amounts)[number]);
-    old.push({...p.old![0], path} as (typeof old)[number]);
+    const p = ceilingPolicyAmounts('adgroup', r.adgroup_id, {budget: r.value}, g, false),
+      now = p?.old?.[0],
+      next = p?.amounts[0];
+    if (!now || !next)
+      throw new MirrorError(
+        'POLICY_BASELINE_REQUIRED',
+        'The current budget of Smart+ ad group ' + r.adgroup_id + ' is not a finite native amount.',
+        {field: path},
+        409,
+      );
+    amounts.push({...next, path} as (typeof amounts)[number]);
+    old.push({...now, path} as (typeof old)[number]);
   });
   return {creating: false, amounts, old};
 }
