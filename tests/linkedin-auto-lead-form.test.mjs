@@ -240,6 +240,21 @@ test('with no lead form attached, what LinkedIn lacks is said plainly and no ID 
   } finally {
     unfinished.store.close();
   }
+  // A list that hit a read limit: a Sync meets the same limit, so no Sync is suggested (r25-tiktok-error-truths, every provider).
+  const capped = world([
+    attachedGroup('lead_forms', [form(F1, A)], {
+      complete: false,
+      error: 'Some accounts could not be read.',
+      diagnostics: [{account_id: A, code: 'ASSET_SYNC_LIMIT', message: 'Synthetic limit'}],
+    }),
+  ]);
+  try {
+    const r = await preview(capped, brief());
+    assert.match(r.data.provenance.not_attached.lead_form_id, /hit a read limit/);
+    assert.doesNotMatch(r.data.provenance.not_attached.lead_form_id, /Sync the login/);
+  } finally {
+    capped.store.close();
+  }
   // A list never read: nothing is filled and the sentence sends the person to Sync.
   const unread = world([]);
   try {

@@ -5,6 +5,7 @@ import {stateReadOf} from './family-kit.js';
 import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {providerFailure} from './tiktok-catalog-regions.js';
+import {tiktokCopyRequestIdRoutes} from './tiktok-copy-tasks.js';
 import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
@@ -290,7 +291,9 @@ async function admitStore(
       );
     const only = usable[0];
     if (!only || lookup.state !== 'read')
-      throw refusal(attachedMissing(lookup.state, 'TikTok Shop store', tiktokStoreLacks), {account_id: advertiser});
+      throw refusal(attachedMissing(lookup.state, 'TikTok Shop store', tiktokStoreLacks, lookup.reasons), {
+        account_id: advertiser,
+      });
     const bc = bcOfStore(only)!;
     if (!(await storeHeld(plan, stage, advertiser, only, bc)))
       throw refusal(notConfirmed('store', only.id, only.proof), {account_id: advertiser});
@@ -476,7 +479,8 @@ const appListRoute = '/v1.3/app/list/',
   smartAdCreateRoute = '/v1.3/smart_plus/ad/create/',
   catalogGetRoute = '/v1.3/catalog/get/',
   productSetGetRoute = '/v1.3/catalog/set/get/',
-  minisRoute = '/v1.3/minis/get/';
+  minisRoute = '/v1.3/minis/get/',
+  keyedCopyRoutes: ReadonlySet<string> = new Set(tiktokCopyRequestIdRoutes);
 /**
  * Nobody types an app, or its attribution (r25-tracking-gaps item 4; owner 2026-12-01 and 2026-12-03). The answers read here are TikTok's own, from the
  * pages "Get the app list", "Get info of an app" and "Get available attribution sources and data sources for an app" (content_slug get-the-app-list,
@@ -732,7 +736,11 @@ async function fillCatalog(
   // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
   const why = incompleteWhy(lookup, typed),
     // What TikTok answered for each failed Business Center, in every refusal of an incomplete list (a live check shows it).
-    failedDetails = lookup.failures?.length ? {failed_business_centers: lookup.failures} : {};
+    // and each Business Center TikTok answered cannot hold catalogs at all (skipped, not failed), with TikTok's code and message (r25-tiktok-error-truths F2).
+    failedDetails = {
+      ...(lookup.failures?.length ? {failed_business_centers: lookup.failures} : {}),
+      ...(lookup.skipped?.length ? {skipped_business_centers: lookup.skipped} : {}),
+    };
   if (!lookup.candidates.length)
     // One code for every F2 refusal (review S3-3 of 3a): the fix is a catalog, a Sync or the typed IDs, not the body.
     throw refusal(
@@ -746,7 +754,7 @@ async function fillCatalog(
       {
         field: 'catalog_id',
         account_id: advertiser,
-        ...(lookup.failures?.length ? {failed_business_centers: lookup.failures} : {}),
+        ...failedDetails,
       },
     );
   if (lookup.candidates.length > catalogCandidateLimit)
@@ -819,11 +827,29 @@ async function fillCatalog(
 /**
  * Why a catalog list that could not be read to its end could not (live finding F2 and review S1-1, 2026-12-05): the codes of the failures the sync stored
  * (`AttachedLookup.reasons`). A cap (`ASSET_SYNC_LIMIT`: a Business Center that lists more catalogs, or advertisers, than one run reads, mostly other advertisers') is
- * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. Any other failure may be transient, and a
- * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
+ * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. A failure a Sync or a retry can fix (a credential
+ * or access code, a throttle, TikTok's own outage, a timeout: `syncFixable`, or a failure the sync marked retryable) suggests a Sync. Any other failure (a refused
+ * parameter, an answer AMCP could not use) is met again by the next Sync, so it says what TikTok answered (its numeric code only; its text is in the details, marked
+ * untrusted) and offers the IDs (r25-tiktok-error-truths F2, S1-1). A Business Center is named only when the caller typed it. Undefined for a list that was read, and for
+ * one that says nothing of why.
  */
+const syncFixable = new Set([
+  'AUTH_EXPIRED',
+  'REAUTHORIZATION_REQUIRED',
+  'PROVIDER_ACCESS_DENIED',
+  'PROVIDER_PERMISSION_MISSING',
+  'INSUFFICIENT_SCOPE',
+  'PLATFORM_RATE_LIMIT',
+  'UPSTREAM_UNAVAILABLE',
+  'UPSTREAM_ERROR',
+]);
 const incompleteWhy = (
-  lookup: {state: string; reasons?: readonly string[]; where?: readonly string[]},
+  lookup: {
+    state: string;
+    reasons?: readonly string[];
+    where?: readonly string[];
+    failures?: readonly {code?: string; retryable?: boolean}[];
+  },
   typed: string | undefined,
 ): string | undefined => {
   if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
@@ -833,15 +859,30 @@ const incompleteWhy = (
       : lookup.where?.length
         ? ' (Business Center ' + lookup.where.slice(0, 5).join(', ') + ')'
         : '';
+  // Only TikTok's own numeric codes are said to be TikTok's: an AMCP code (ASSET_RESPONSE_INVALID) is not an answer of TikTok.
+  const codes = [
+      ...new Set((lookup.failures ?? []).map(f => f.code).filter((c): c is string => !!c && /^[0-9]{1,9}$/.test(c))),
+    ],
+    answered = codes.length
+      ? ' (TikTok answered ' + codes.join(', ') + '; its message is in details.failed_business_centers)'
+      : '';
   return lookup.reasons.includes('ASSET_SYNC_LIMIT')
     ? 'TikTok’s catalog lists for this login are longer than one read covers' +
         bc +
         ': a Business Center lists more catalogs, mostly other advertisers’, than AMCP can match to advertisers in one run, so it cannot say which catalog belongs to this advertiser, and a Sync reads the same cap again. Send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them), or ask an administrator to bind the catalog to this advertiser.'
-    : 'A Business Center of this login could not be read to the end' +
+    : lookup.reasons.some(r => syncFixable.has(r)) || lookup.failures?.some(f => f.retryable === true)
+      ? 'A Business Center of this login could not be read to the end' +
         bc +
         ' (' +
         lookup.reasons.join(', ') +
-        '), so AMCP cannot say which catalog belongs to this advertiser. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself.';
+        '), so AMCP cannot say which catalog belongs to this advertiser. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself.'
+      : 'A Business Center of this login could not be read to the end' +
+        bc +
+        ' (' +
+        lookup.reasons.join(', ') +
+        ')' +
+        answered +
+        ', so AMCP cannot say which catalog belongs to this advertiser. A Sync would read the same answer again: send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them).';
 };
 const catalogLead = (b: JsonObject, campaign: JsonObject): string =>
   'Smart+ campaign ' +
@@ -990,7 +1031,7 @@ async function fillProductSet(
   };
 }
 /**
- * The request_id of a Smart+ campaign or ad group create that names none (r25-request-id-fill; owner 2026-12-01: never make users type what AMCP
+ * The request_id of a Smart+ campaign or ad group create, or a campaign copy task create (r25-m4b-smartcopy), that names none (r25-request-id-fill; owner 2026-12-01: never make users type what AMCP
  * can make). TikTok's create pages make it required and use it to create the object once, so the contract refuses a create without it. Only these
  * two routes: a classic create takes the key optionally, and a key there switches off TikTok's own same-name refusal (src/write-review.ts, the
  * removed `dedupeBody`). The key comes from the review's ID (lead, 2026-12-05): TikTok de-duplicates by it with no stated window, so a key from the
@@ -1011,12 +1052,18 @@ function fillRequestId(
     // 1 to 2^63 - 1, never 0: the range the contract accepts.
     value = String((digest.readBigUInt64BE(0) % 9223372036854775807n) + 1n);
   complete(plan, advertiser, {body: {...b, request_id: value}});
+  // A copy task page says the key holds within a 10-second cache time, then a new request (last look, S3-2).
+  const holds = keyedCopyRoutes.has(routeOf(plan))
+    ? 'TikTok requires one on this create and holds it for 10 seconds only (after that the same key is a new request)'
+    : 'TikTok requires one on this create and uses it to create the object only once';
   return {
     value,
     message:
       'request_id ' +
       value +
-      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
+      ', filled by AMCP: ' +
+      holds +
+      '. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
   };
 }
 /** An inspect's judgement of a keyless Smart+ create (the hook of `ResourceBindingHooks.inspectProbe`): the same request with a key present, and what a prepare does. */
@@ -1027,7 +1074,7 @@ export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledReques
     plan.gateway !== gateway ||
     (plan.origin && plan.origin !== origin) ||
     plan.method !== 'POST' ||
-    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute) ||
+    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute && !keyedCopyRoutes.has(route)) ||
     !obj(b) ||
     b.request_id !== undefined
   )
@@ -1380,6 +1427,11 @@ export async function resolveTiktokAttached(
       request_id: {value: key.value},
       message: [key.message, app?.message].filter(m => typeof m === 'string').join(' '),
     };
+  }
+  // The two campaign copy task creates require the key too (r25-m4b-smartcopy): the same fill, with no discovery read of its own.
+  if (plan.method === 'POST' && keyedCopyRoutes.has(route)) {
+    const key = fillRequestId(plan, advertiser, stage.reviewId);
+    return key ? {advertiser_id: advertiser, request_id: {value: key.value}, message: key.message} : undefined;
   }
   if (plan.method === 'POST' && route === smartAdCreateRoute) return fillProductSet(plan, stage, advertiser);
   return undefined;

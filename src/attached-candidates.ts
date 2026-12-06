@@ -53,7 +53,9 @@ export interface AttachedLookup {
   /** The containers (Business Center IDs) whose read failed, when the diagnostics name them. */
   readonly where?: readonly string[];
   /** What TikTok answered for each failed container: its numeric code and message as the diagnostic holds them (no token or request), so a live check shows it. */
-  readonly failures?: readonly {container?: string; code?: string; message?: string}[];
+  readonly failures?: readonly {container?: string; code?: string; message?: string; retryable?: boolean}[];
+  /** Containers the platform answered that they cannot hold this kind at all (not failures): its code and message, so a live check shows it. */
+  readonly skipped?: readonly {container?: string; code?: string; message?: string}[];
 }
 
 export interface AttachedQuery {
@@ -128,7 +130,21 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
       (!diagnostics.length ||
         diagnostics.some(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted)) &&
       !(Array.isArray(group.diagnostics) && group.diagnostics.length > 0 && !diagnostics.length);
-  if (!failed) return {candidates, state: 'read'};
+  // Containers the platform says cannot hold this kind at all (TikTok's asset_type refusal, r25-tiktok-error-truths F2): no failure, named with the platform's code and message.
+  const clip = (v: unknown, n: number): string | undefined =>
+      typeof v === 'string' || typeof v === 'number'
+        ? String(v)
+            .replace(/[\r\n]+/g, ' ')
+            .slice(0, n)
+        : undefined,
+    skipped = (Array.isArray(group.skipped) ? group.skipped.filter(object) : []).slice(0, 5).map(d => {
+      const container = clip(d.container, 32),
+        code = clip(d.code, 64),
+        message = clip(d.message, 200);
+      return {...(container ? {container} : {}), ...(code ? {code} : {}), ...(message ? {message} : {})};
+    }),
+    skippedPart = skipped.length ? {skipped} : {};
+  if (!failed) return {candidates, state: 'read', ...skippedPart};
   const mine = diagnostics.filter(
       d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted,
     ),
@@ -147,25 +163,26 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
           .filter((c): c is string => c !== undefined),
       ),
     ];
-  const clip = (v: unknown, n: number): string | undefined =>
-      typeof v === 'string' || typeof v === 'number'
-        ? String(v)
-            .replace(/[\r\n]+/g, ' ')
-            .slice(0, n)
-        : undefined,
-    failures = mine.slice(0, 5).map(d => {
-      const p = object(d.provider) ? d.provider : {},
-        container = clip(d.parent_id, 32),
-        code = clip(p.code ?? d.code, 64),
-        message = clip(p.message ?? d.message, 200);
-      return {...(container ? {container} : {}), ...(code ? {code} : {}), ...(message ? {message} : {})};
-    });
+  const failures = mine.slice(0, 5).map(d => {
+    const p = object(d.provider) ? d.provider : {},
+      container = clip(d.parent_id, 32),
+      code = clip(p.code ?? d.code, 64),
+      message = clip(p.message ?? d.message, 200);
+    return {
+      ...(container ? {container} : {}),
+      ...(code ? {code} : {}),
+      ...(message ? {message} : {}),
+      // A temporary failure (a throttle, TikTok's own outage, a timeout) is met differently by a later read (r25-tiktok-error-truths S1-1).
+      ...(d.retryable === true ? {retryable: true} : {}),
+    };
+  });
   return {
     candidates,
     state: 'incomplete',
     ...(reasons.length ? {reasons} : {}),
     ...(where.length ? {where} : {}),
     ...(failures.length ? {failures} : {}),
+    ...skippedPart,
   };
 }
 
@@ -182,7 +199,17 @@ export function attachedCandidates(store: Store, actor: Actor, query: AttachedQu
   const doc = store.documents(actor.tenantId, 'website_assets').find(d => d.id === login.id);
   // r25-auto-fresh: a resolver read also starts the background refresh of attachments a day old or more.
   store.attachmentsRead?.(login, doc);
-  return attachedFrom(doc, login.gateway, query);
+  const found = attachedFrom(doc, login.gateway, query);
+  // A member limited to an access set learns no Business Center ID of the login (the website hides them the same way, r25-tiktok-error-truths S2-3):
+  // the code and the message of each failure and skip stay, the container goes.
+  if (actor.accessSetId === undefined) return found;
+  const {where: _where, failures, skipped, ...rest} = found,
+    bare = (rows?: readonly {container?: string}[]) => rows?.map(({container: _c, ...row}) => row);
+  return {
+    ...rest,
+    ...(failures ? {failures: bare(failures)} : {}),
+    ...(skipped ? {skipped: bare(skipped)} : {}),
+  } as AttachedLookup;
 }
 
 /**
@@ -203,8 +230,20 @@ export function foundAutomatically(label: string, candidate: {readonly id: strin
 }
 
 /** What a person is told when nothing can be filled: nothing attached and why (what the platform lacks), or not known yet. */
-export function attachedMissing(state: AttachedState, label: string, lacks: string): string {
+export function attachedMissing(
+  state: AttachedState,
+  label: string,
+  lacks: string,
+  reasons?: readonly string[],
+): string {
   if (state === 'read') return lacks;
+  // A read cap (ASSET_SYNC_LIMIT) is met again by every Sync, so no Sync is suggested for it (r25-tiktok-error-truths S2-5, applied to every provider).
+  if (state === 'incomplete' && reasons?.includes('ASSET_SYNC_LIMIT'))
+    return (
+      'The last read of this account’s ' +
+      label +
+      ' list hit a read limit, so AMCP cannot say which one belongs to it, and a Sync reads the same limit again. Send the ID yourself, or ask an administrator to bind it.'
+    );
   return state === 'incomplete'
     ? 'The last read of this account’s ' +
         label +
@@ -228,10 +267,13 @@ export function chooseCandidate(
   what: Parameters<typeof choiceRefusal>[0],
   shown: (c: AttachedCandidate) => {id: string; name?: string},
   nextCall: (shownId: string) => JsonObject,
-): {candidate: AttachedCandidate} | {state: AttachedState} {
+): {candidate: AttachedCandidate} | {state: AttachedState; reasons?: readonly string[]} {
   const rows = lookup.candidates.filter(usable);
   if (rows.length > 1) throw choiceRefusal(what, rows.map(shown), nextCall);
-  return rows.length === 1 && lookup.state === 'read' ? {candidate: rows[0]!} : {state: lookup.state};
+  // `reasons` (why an incomplete list is) lets the refusal say no Sync helps for a read limit (r25-tiktok-error-truths S2-5).
+  return rows.length === 1 && lookup.state === 'read'
+    ? {candidate: rows[0]!}
+    : {state: lookup.state, ...(lookup.reasons?.length ? {reasons: lookup.reasons} : {})};
 }
 
 /**

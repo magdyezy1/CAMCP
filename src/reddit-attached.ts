@@ -72,9 +72,13 @@ export async function resolveRedditAttached(
     );
     // Required by Reddit: nothing found is a refusal that says why (the shape check would refuse it too, without saying what Reddit lacks).
     if (!('candidate' in got))
-      throw new MirrorError('INVALID_REDDIT_MUTATION', attachedMissing(got.state, 'Reddit pixel', pixelLacks), {
-        field: 'conversion_pixel_id',
-      });
+      throw new MirrorError(
+        'INVALID_REDDIT_MUTATION',
+        attachedMissing(got.state, 'Reddit pixel', pixelLacks, got.reasons),
+        {
+          field: 'conversion_pixel_id',
+        },
+      );
     next.conversion_pixel_id = got.candidate.id;
     said.push(foundAutomatically('Reddit pixel', got.candidate));
     found.pixel = named(got.candidate);
@@ -210,9 +214,13 @@ export function completeRedditArguments(
     id => stage.callWith('profile_id', id),
   );
   if (!('candidate' in got))
-    throw new MirrorError('MISSING_PARAMETER', attachedMissing(got.state, 'Reddit profile', profileLacks), {
-      parameter: 'profile_id',
-    });
+    throw new MirrorError(
+      'MISSING_PARAMETER',
+      attachedMissing(got.state, 'Reddit profile', profileLacks, got.reasons),
+      {
+        parameter: 'profile_id',
+      },
+    );
   return {
     arguments: {
       ...args,

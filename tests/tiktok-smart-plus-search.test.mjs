@@ -1245,9 +1245,12 @@ test('a list cannot restate a keyword that carries a field this edit does not kn
   const writes = f.writes.length;
   for (const search_keywords of [[...keywords.slice(0, 2), ...more], keywords.slice(0, 2)]) {
     const r = await f.prepare('tiktok_smart_plus_adgroup_update', edit('7100', {search_keywords}));
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', {writes: () => f.writes.length - writes});
+    // AMCP's own limit (contract, AMCP), not the caller's mistake: no advice to correct the argument, and Ads Manager is the way.
+    assertRefused(r, 'CAPABILITY_UNAVAILABLE', {writes: () => f.writes.length - writes});
     assert.equal(r.error.details.field, 'search_keywords');
-    assert.match(r.error.message, /a setting this edit does not know/);
+    assert.match(r.error.message, /a setting AMCP cannot restate yet/);
+    assert.match(r.error.message, /Ads Manager/);
+    assert.equal(r.error.remedy.category, 'contract');
     assert.equal(r.error.details.fix, undefined, 'there is no list to hand back that keeps it');
   }
   // Its name and its automated switch are not the list: they are edited as for any ad group.

@@ -176,9 +176,13 @@ export async function resolveGoogleAttached(
   );
   // Required by Google: nothing found is a refusal that says why (the write's own check would refuse it too, without saying what Google lacks).
   if (!('candidate' in got))
-    throw new MirrorError(shape.code, attachedMissing(got.state, 'Merchant Center link', lacksOf(shape.field)), {
-      field: shape.field,
-    });
+    throw new MirrorError(
+      shape.code,
+      attachedMissing(got.state, 'Merchant Center link', lacksOf(shape.field), got.reasons),
+      {
+        field: shape.field,
+      },
+    );
   // Google's own list, read again just now through the review's reader, must still name the link (a stored row can be a day old).
   const customer = plan.accountId.replaceAll('-', ''),
     read = readOf(plan, {

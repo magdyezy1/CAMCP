@@ -2264,6 +2264,30 @@
     {
       "gateway": "tiktok_native_action",
       "arguments": {
+        "action": "tiktok_campaign_copy_task_create",
+        "account_id": "123",
+        "payload": {
+          "campaign_id": "1800000000000001",
+          "operation_status": "DISABLE",
+          "campaign_name": "Copy of a manual campaign"
+        }
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_smart_plus_campaign_copy_task_create",
+        "account_id": "123",
+        "payload": {
+          "campaign_id": "1800000000000002",
+          "operation_status": "DISABLE",
+          "campaign_name": "Copy of a Smart+ campaign"
+        }
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
         "action": "tiktok_smart_plus_adgroup_create",
         "account_id": "123",
         "payload": {

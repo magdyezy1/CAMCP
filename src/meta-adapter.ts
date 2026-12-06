@@ -85,9 +85,10 @@ import {metaBulk} from './meta-bulk-edits.js';
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 
 // Meta Graph and Marketing API error codes (developers.facebook.com: Graph API "Handling Errors" and Marketing API
-// "Rate Limiting", read 2026-10-08). Only these documented codes are mapped; every other Meta code keeps its HTTP
-// classification with layer `unknown`.
-const metaThrottles = new Set([4, 17, 613, 80000, 80003, 80004, 80014]);
+// "Rate Limiting", read 2026-10-08, and again 2026-12-06 by r25-tiktok-error-truths: https://developers.facebook.com/docs/graph-api/overview/rate-limiting/,
+// which also lists 32 (Pages API, user token), 80001 (Pages), 80002 (Instagram), 80005 (LeadGen), 80006 (Messenger), 80008 (WhatsApp Business Management) and
+// 80009 (Catalog Management)). Only these documented codes are mapped; every other Meta code keeps its HTTP classification with layer `unknown`.
+const metaThrottles = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]);
 /** The ad-account-level throttle subcodes Meta documents for codes 17 and 613. */
 const metaAccountSubcodes = new Set([2446079, 1487742]);
 /** A Meta refusal, classified from its documented codes (PRV-01); every Meta refusal is classified here. */
@@ -103,7 +104,8 @@ function classifyMetaError(input: ProviderErrorInput, context: ProviderErrorCont
   if (code !== undefined && (code === 10 || (code >= 200 && code <= 299)))
     return {...meta, code: 'PROVIDER_PERMISSION_MISSING', layer: 'consent', retryable: false, documented: true};
   if (code !== undefined && metaThrottles.has(code)) {
-    const account = code >= 80000 || (subcode !== undefined && metaAccountSubcodes.has(subcode));
+    // 32 is a Pages-API limit of the user or app token, never of the whole login: the plan's ad account is the narrowest scope here.
+    const account = code >= 80000 || code === 32 || (subcode !== undefined && metaAccountSubcodes.has(subcode));
     return {
       ...meta,
       code: 'PLATFORM_RATE_LIMIT',

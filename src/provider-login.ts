@@ -268,6 +268,8 @@ export interface AssetGroup {
   complete: boolean;
   error?: string;
   diagnostics?: JsonObject[];
+  /** Containers the provider answered cannot hold this kind at all (TikTok's asset_type refusal): not failures; `{container, code, message}` each. */
+  skipped?: JsonObject[];
   /** Google: false when some sub-manager could not be read, so its clients show the root as their manager. */
   hierarchyComplete?: boolean;
 }
