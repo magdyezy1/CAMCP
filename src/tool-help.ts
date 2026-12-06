@@ -6,7 +6,7 @@ import {guardInput, sha256, stable} from './security.js';
 import {registeredProviderHooks} from './provider-hooks.js';
 import {mediaDiscovery} from './media-routing.js';
 import {conditionalProgramDescription} from './conditional-programs.js';
-import {providerContractView} from './contract-evidence.js';
+import {providerContractSummary, providerContractView} from './contract-evidence.js';
 import {guidanceDiscovery, guideTopic} from './guidance.js';
 import type {ContractProfile} from './contract-profile.js';
 import {contractProfileTopic} from './mcp-profile-help.js';
@@ -171,7 +171,7 @@ export function surfaceBlock(ctx: HelpContext): JsonObject {
       'The tools this connection lists now. The captured tool_count and gateways above are the compatibility catalog. A different surface_revision means tool definitions changed: list the tools again.',
   };
 }
-const helpArguments = ['gateway', 'operation', 'topic', 'include_guidance'];
+const helpArguments = ['gateway', 'operation', 'topic', 'include_guidance', 'include_contract'];
 /**
  * The extension gateways: providers whose tool and catalog are AMCP's own contracts rather than captured ones (their
  * catalog hooks, ARC-01 phase B: Microsoft Advertising), in the provider hooks registry's order.
@@ -208,6 +208,14 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
   set.rule('include_guidance', () => {
     if (input.include_guidance !== undefined && typeof input.include_guidance !== 'boolean')
       throw new MirrorError('INVALID_ARGUMENT', 'include_guidance is true or false.', {field: 'include_guidance'});
+  });
+  set.rule('include_contract', () => {
+    if (input.include_contract !== undefined && typeof input.include_contract !== 'boolean')
+      throw new MirrorError('INVALID_ARGUMENT', 'include_contract is true or false.', {field: 'include_contract'});
+    if (input.include_contract === true && (input.gateway === undefined || input.operation !== undefined))
+      throw new MirrorError('INVALID_ARGUMENT', 'include_contract belongs to gateway help: name a gateway, no operation.', {
+        field: 'include_contract',
+      });
   });
   set.rule('topic', () => {
     if (input.topic !== undefined && (input.gateway !== undefined || input.operation !== undefined))
@@ -272,6 +280,8 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
         operation: 'An action or operation of that gateway.',
         topic: '"guides", "guides/<name>" (a section index) or "guides/<name>/<section id>" (one section).',
         include_guidance: 'true adds the guide list and extension gateways to gateway or operation help.',
+        include_contract:
+          'true, with a gateway, returns only that gateway’s whole provider contract (amcp_contract), every write-scope clause in full. Default gateway help lists the clauses by their opening words.',
         meaning:
           'The captured input schema is kept unchanged for compatibility; these arguments are accepted beyond it.',
       },
@@ -288,10 +298,16 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
       list_call: {tool: 'amcp_tool_help', arguments: {}},
       surface_revision: surfaceRevision(listed),
     });
+  if (input.include_contract === true) {
+    const whole = providerContractView(input.gateway);
+    if (!whole)
+      throw new MirrorError('INVALID_ARGUMENT', 'This gateway has no provider contract.', {field: 'include_contract'});
+    return {gateway: input.gateway, amcp_contract: whole};
+  }
   const help = ctx.registry.help({gateway: input.gateway, operation: input.operation}, ctx.options),
     media = mediaDiscovery(input.gateway, ctx.profile),
     program = conditionalProgramDescription(ctx.registry, input.gateway, input.operation);
-  const contract = providerContractView(input.gateway);
+  const contract = providerContractSummary(input.gateway);
   if (input.operation !== undefined) {
     // Whether AMCP runs it, from the contracts ledger; a direct gateway's action reads as DESCRIBE_ACTION answers it,
     // and the two context operations AMCP implements itself are described as implemented (MCP-10).
