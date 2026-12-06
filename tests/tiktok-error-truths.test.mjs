@@ -8,6 +8,14 @@ import {attachedCandidates, attachedFrom, attachedMissing} from '../dist/src/att
 import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {Store} from '../dist/src/store.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {readOnlyPolicy} from '../dist/src/preflight.js';
+import {createHttpApp} from '../dist/server/http-app.js';
+import {WebStore} from '../dist/server/web-store.js';
+import {platforms} from '../dist/server/platform-oauth.js';
+import {listenForFetch} from '../dist/tests/http-listener.js';
 import {AssetDiscovery} from '../dist/server/asset-discovery.js';
 
 /**
@@ -125,6 +133,14 @@ function fixture(centers) {
           message: refusal.replaceAll('CATALOG', q.asset_type),
           request_id: 'synthetic',
         });
+      // TikTok contradicts itself: page 1 lists a catalog and announces a second page, which then refuses the asset type
+      if (c === 'page2')
+        return Number(q.page) === 1
+          ? json({
+              code: 0,
+              data: {list: [{asset_id: '7100', asset_name: 'Shop'}], page_info: {page: 1, total_page: 2}},
+            })
+          : json({code: 40002, message: refusal.replaceAll('CATALOG', q.asset_type), request_id: 'synthetic'});
       if (c === 'denied') return json({code: 40001, message: 'No permission', request_id: 'synthetic'});
       if (c === 'broken') return json({code: 40000, message: 'synthetic failure', request_id: 'synthetic'});
       return json(
@@ -205,6 +221,32 @@ test('F2: a real failure and a denied Business Center are what they were: failed
   }
 });
 
+test('S2-A: an asset_type refusal on page 2 is a failure, not a skip: the group is incomplete, the catalogs are a choice, nothing is filled', async () => {
+  const f = fixture({9001: 'page2', 9002: ['7200']});
+  try {
+    const group = await sync(f, 'catalogs');
+    assert.equal(group.complete, false);
+    assert.equal(group.skipped, undefined);
+    assert.deepEqual(
+      group.diagnostics.map(d => d.parent_id),
+      ['9001'],
+    );
+    const lookup = attachedFrom({groups: [group]}, 'tiktok_native_action', q);
+    assert.equal(lookup.state, 'incomplete');
+    assert.deepEqual(lookup.where, ['9001']);
+    assert.deepEqual(
+      lookup.candidates.map(c => c.id),
+      ['7200'],
+    );
+    // an incomplete group removes no binding: the website passes complete false, and the hook is not reached
+    const links = await sync(fixture({9001: 'page2'}), 'business_center_links');
+    assert.equal(links.skipped, undefined);
+    assert.equal(links.complete, false);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('S2-5: the Meta throttle codes of the Graph API Rate Limiting page are throttles: a read may retry, a write never does', () => {
   for (const code of [4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]) {
     const body = {error: {message: 'synthetic', type: 'OAuthException', code}};
@@ -231,6 +273,53 @@ test('S2-5: the Meta throttle codes of the Graph API Rate Limiting page are thro
   );
 });
 
+test('S3-C: a Meta code 32 (Pages API, user token) cools the ad account of the request only, never the whole login', async () => {
+  const connection = {
+      id: 'c',
+      tenantId: 't',
+      gateway: 'meta_native_action',
+      accounts: ['123', '456'],
+      label: 'test',
+      enabled: true,
+      scopes: [],
+    },
+    plan = account => ({
+      gateway: 'meta_native_action',
+      action: 'list',
+      method: 'GET',
+      path: '/v26.0/act_' + account + '/campaigns',
+      query: {limit: 1},
+      headers: {},
+      readOnly: true,
+      destructive: false,
+      requiresConfirmation: false,
+      accountId: account,
+      evidence: 'TEST',
+      warnings: [],
+    }),
+    seen = [];
+  const transport = new NativeTransport(
+    async url => {
+      seen.push(String(url));
+      return String(url).includes('act_123')
+        ? new Response(JSON.stringify({error: {message: 'synthetic', type: 'OAuthException', code: 32}}), {
+            status: 400,
+            headers: {'Content-Type': 'application/json'},
+          })
+        : new Response(JSON.stringify({data: []}), {status: 200, headers: {'Content-Type': 'application/json'}});
+    },
+    async () => {},
+  );
+  const credentials = {accessToken: 'TEST_CREDENTIAL_NOT_REAL'};
+  await assert.rejects(transport.request(plan('123'), connection, credentials), e => e.code === 'PLATFORM_RATE_LIMIT');
+  assert.equal(
+    (await transport.request(plan('456'), connection, credentials)).data.data.length,
+    0,
+    'another ad account of the login is still served',
+  );
+  assert.ok(seen.some(u => u.includes('act_456')));
+});
+
 test('S3-4: a complete catalogs group that skipped a Business Center never removes the bindings recorded for it; the others still go', () => {
   const f = fixture({9001: 'refuses'});
   const asset = (bc, id) => ({parentId: tt, containerId: bc, id, proof: '/v1.3/bc/asset/advertiser/assigned/'});
@@ -255,6 +344,92 @@ test('S3-4: a complete catalogs group that skipped a Business Center never remov
   }
 });
 
+test('S3-A: through the website’s automatic run, the bindings of a skipped Business Center survive and those of a fully read one go', async () => {
+  const adv = '7000000000001',
+    held = {id: 'tt-login', tenantId: 'local', gateway: 'tiktok_native_action', accounts: [adv]},
+    password = 'synthetic-error-truths-owner',
+    origin = 'https://amcp.shop',
+    store = new Store(':memory:', key),
+    authEnv = {AMCP_EMAIL_API_KEY: 'synthetic-email-key', AMCP_EMAIL_FROM: 'AMCP <accounts@example.test>'};
+  for (const p of platforms) {
+    authEnv['AMCP_' + p.env + '_CLIENT_ID'] = 'synthetic-' + p.id + '-client';
+    authEnv['AMCP_' + p.env + '_CLIENT_SECRET'] = 'synthetic-' + p.id + '-secret';
+  }
+  store.putConnection(
+    owner,
+    {...held, accounts: [], enabled: false, label: 'Synthetic TikTok', scopes: []},
+    {accessToken: 'synthetic-access'},
+  );
+  store.putDocument('local', 'website_assets', 'tt-login', {
+    groups: [
+      {
+        kind: 'ad_accounts',
+        complete: true,
+        checkedAt: Date.now(),
+        assets: [{id: adv, kind: 'ad_accounts', name: 'Advertiser', source: 'vendor'}],
+      },
+    ],
+    selected: [],
+    lastSync: Date.now(),
+  });
+  // earlier runs recorded a binding in the Business Center that now refuses the type (9001) and one in another that lists nothing now (9002)
+  const asset = (bc, id) => ({parentId: adv, containerId: bc, id, proof: '/v1.3/bc/asset/advertiser/assigned/'});
+  tiktokCatalogBindingHooks.attach(store, held, {
+    kind: 'catalogs',
+    assets: [asset('9001', '7100000000001'), asset('9002', '7200000000001')],
+    complete: true,
+    readAt: Date.now(),
+  });
+  const fetcher = async input => {
+    const url = new URL(String(input)),
+      path = url.pathname.replace('/open_api', ''),
+      query = Object.fromEntries(url.searchParams);
+    if (url.hostname !== 'business-api.tiktok.com') return json({id: 'mail'});
+    if (path === '/v1.3/bc/get/')
+      return json(
+        pageOf(
+          ['9001', '9002'].map(bc_id => ({bc_info: {bc_id, name: 'BC ' + bc_id}})),
+          query,
+        ),
+      );
+    if (path === '/v1.3/bc/asset/get/')
+      return query.bc_id === '9001'
+        ? json({code: 40002, message: refusal.replaceAll('CATALOG', query.asset_type), request_id: 'synthetic'})
+        : json(pageOf([], query));
+    return json({code: 0, message: 'OK', request_id: 'r', data: {list: [], page_info: {page: 1, total_page: 1}}});
+  };
+  const options = {origin, masterKey: key, adminPassword: password, fetcher, authEnv},
+    web = new WebStore(store, options),
+    service = new MirrorService(new Registry(), store, undefined, undefined, readOnlyPolicy),
+    app = createHttpApp(service, store, {website: options}),
+    listener = await listenForFetch(app),
+    base = 'http://127.0.0.1:' + listener.address().port;
+  try {
+    const login = await fetch(base + '/api/session', {
+        method: 'POST',
+        headers: {Origin: origin, 'Content-Type': 'application/json'},
+        body: JSON.stringify({password}),
+      }),
+      session = {Cookie: login.headers.get('set-cookie').split(';')[0], 'X-AMCP-CSRF': (await login.json()).csrf},
+      picked = await fetch(base + '/api/connections/tt-login/assets', {
+        method: 'PATCH',
+        headers: {Origin: origin, 'Content-Type': 'application/json', ...session},
+        body: JSON.stringify({selected: ['ad_accounts:' + adv]}),
+      });
+    assert.equal(picked.status, 200, await picked.clone().text());
+    await app.locals.website.attachIdle();
+    assert.deepEqual(
+      tiktokCatalogBindingHooks.list(store, {...held, accounts: [adv]}).map(b => b.bc_id + ':' + b.catalog_id),
+      ['9001:7100000000001'],
+    );
+  } finally {
+    const end = new Promise(r => listener.close(() => r()));
+    listener.closeAllConnections();
+    await end;
+    store.close();
+  }
+});
+
 const allowlistOnly =
   'Copy API is an allowlist-only feature. Please contact your TikTok representative if you want to access it.';
 test('F3: 40002 "<Feature> is an allowlist-only feature" is an access refusal, not a refused parameter; any other 40002 and the throttle keep their class', () => {
@@ -270,6 +445,8 @@ test('F3: 40002 "<Feature> is an allowlist-only feature" is an access refusal, n
     'ad_name: the allowlist-only feature name is not allowed',
     'Your budget must be $50 or more. This is an allowlist-only feature.',
     'Creative is on the allowlist',
+    // caller text quoted in the first sentence: the phrase does not end it
+    'ad_name: "Spring is an allowlist-only feature, really" is not allowed',
   ])
     assert.equal(classify({code: 40002, message}, true).code, 'PLATFORM_ERROR', message);
   assert.equal(classify(qps, true).code, 'PLATFORM_RATE_LIMIT');

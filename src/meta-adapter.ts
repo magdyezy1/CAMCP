@@ -104,7 +104,8 @@ function classifyMetaError(input: ProviderErrorInput, context: ProviderErrorCont
   if (code !== undefined && (code === 10 || (code >= 200 && code <= 299)))
     return {...meta, code: 'PROVIDER_PERMISSION_MISSING', layer: 'consent', retryable: false, documented: true};
   if (code !== undefined && metaThrottles.has(code)) {
-    const account = code >= 80000 || (subcode !== undefined && metaAccountSubcodes.has(subcode));
+    // 32 is a Pages-API limit of the user or app token, never of the whole login: the plan's ad account is the narrowest scope here.
+    const account = code >= 80000 || code === 32 || (subcode !== undefined && metaAccountSubcodes.has(subcode));
     return {
       ...meta,
       code: 'PLATFORM_RATE_LIMIT',

@@ -57,7 +57,7 @@ export const tiktokOverQps = (code: unknown, message: unknown): boolean =>
  * return-code table). Anchored on that sentence: a 40002 that only mentions an allowlist elsewhere is a refused parameter, as before.
  */
 export const tiktokAllowlistOnlyRefusal = (message: unknown): boolean =>
-  typeof message === 'string' && /^\s*[^.]{1,100}\bis an? allowlist-only feature\b/i.test(message);
+  typeof message === 'string' && /^\s*[^.]{1,100}\bis an? allowlist-only feature(?:\.|\s*$)/i.test(message);
 
 /** No data: absent, null, or an empty object or list. An answer that carries any may describe part of what was applied. */
 const noData = (data: unknown): boolean =>

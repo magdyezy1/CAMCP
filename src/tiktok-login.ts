@@ -163,6 +163,8 @@ async function tiktokStores(c: DiscoveryContext): Promise<WorkspaceAsset[] | Ass
   });
 }
 
+/** The page a tiktokList read failed on, by error: a skip (F2) is honoured only for page 1, as in `readIds` (last look S2-A). */
+const failedPage = new WeakMap<object, number>();
 /** A page of a Business Center read: TikTok's envelope (code 0) and its `data.list`, followed by `page_info.total_page`. */
 async function tiktokList(
   c: DiscoveryContext,
@@ -173,7 +175,12 @@ async function tiktokList(
 ) {
   const out: JsonObject[] = [];
   for (let page = 1; page <= 10; page++) {
-    const body = (await c.request(c.plan(path, {...query, page, page_size: pageSize}))).data as JsonObject,
+    const body = (
+        await c.request(c.plan(path, {...query, page, page_size: pageSize})).catch((e: unknown) => {
+          if (e && typeof e === 'object') failedPage.set(e, page);
+          throw e;
+        })
+      ).data as JsonObject,
       data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
       rows = data ? rowsOf(data) : undefined;
     if (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object'))
@@ -209,7 +216,8 @@ const assignmentReadsPerRun = 200;
  */
 function skippedContainer(e: unknown, bc: string, asked: string): JsonObject | undefined {
   const said = tiktokAnswerOf(e);
-  return said && assetTypeNotHeld(said.code, said.message, asked)
+  // A refusal on a later page contradicts the pages before it: the list was only partly read, so it is a failure, not a skip.
+  return said && failedPage.get(e as object) === 1 && assetTypeNotHeld(said.code, said.message, asked)
     ? {container: bc, code: String(said.code), message: said.message.slice(0, 200)}
     : undefined;
 }

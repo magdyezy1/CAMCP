@@ -942,7 +942,7 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
     e.details.provider_code === 40002 &&
     // The same anchored sentence as tiktokAllowlistOnlyRefusal (src/tiktok-write-rejection.ts), kept here so this core module imports no provider module.
     typeof e.details.provider_message === 'string' &&
-    /^\s*[^.]{1,100}\bis an? allowlist-only feature\b/i.test(e.details.provider_message)
+    /^\s*[^.]{1,100}\bis an? allowlist-only feature(?:\.|\s*$)/i.test(e.details.provider_message)
   )
     return {
       category: 'provider',

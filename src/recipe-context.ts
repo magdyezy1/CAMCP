@@ -99,7 +99,8 @@ function targetAttached(
   const doc = inventory.find(d => d.id === connectionId),
     candidates: JsonObject = {},
     total: JsonObject = {},
-    incomplete: string[] = [];
+    incomplete: string[] = [],
+    capped: string[] = [];
   for (const [input, a] of Object.entries(spec)) {
     const found = attachedFrom(doc, gateway, {
       connection_id: connectionId,
@@ -107,7 +108,11 @@ function targetAttached(
       kind: a.kind,
       exclude_status: a.exclude_status,
     });
-    if (found.state === 'incomplete') incomplete.push(input);
+    if (found.state === 'incomplete') {
+      incomplete.push(input);
+      // A read cap is met again by every Sync: the lacking sentence says so (attachedMissing).
+      if (found.reasons?.includes('ASSET_SYNC_LIMIT')) capped.push(input);
+    }
     // A candidate as the listing and the fill read it: its ID, name, the read that proved it, its container and what the platform's read
     // said of it (an identity's type and Business Center, r25-auto-tiktok), flat; only those the input can use at all.
     const rows: JsonObject[] = found.candidates
@@ -127,6 +132,7 @@ function targetAttached(
     ...(Object.keys(candidates).length ? {candidates} : {}),
     ...(Object.keys(total).length ? {candidates_total: total} : {}),
     ...(incomplete.length ? {candidates_incomplete: incomplete} : {}),
+    ...(capped.length ? {candidates_incomplete_limit: capped} : {}),
   };
 }
 export function recipeContext(
@@ -526,7 +532,13 @@ function attachedInputs(context: JsonObject, business: JsonObject, options: Json
         read: only.proof,
         statement: foundAutomatically(a.label, {id: only.id, proof: only.proof}),
       };
-    } else lacking[input] = attachedMissing(incomplete ? 'incomplete' : 'read', a.label, a.lacks);
+    } else
+      lacking[input] = attachedMissing(
+        incomplete ? 'incomplete' : 'read',
+        a.label,
+        a.lacks,
+        ((target.candidates_incomplete_limit ?? []) as string[]).includes(input) ? ['ASSET_SYNC_LIMIT'] : undefined,
+      );
   }
   return {business: filled, found, lacking, sourced};
 }
