@@ -462,7 +462,8 @@ test('Reddit write: every entity rule together, with the paused-creation code be
     'INVALID_REDDIT_MUTATION',
     ['request'],
     undefined,
-    'request',
+    // An ad without its post is impossible through this call (r25-notqualified-global: it carries the post route), so it leads the envelope.
+    'data.ad_group_id',
   );
   assert.ok(limit.details.violations.some(v => v.code === 'INVALID_ARGUMENT'));
   // S2-2: on an update, a key the parent/type rule refused is not judged again by its value rule.

@@ -41,7 +41,7 @@ export function assertGoogleValueRuleOperation(kind: string, op: JsonObject): vo
   const r = op.create ?? op.update;
   if (!obj(r)) return;
   if (kind === 'conversionValueRules' && r.itineraryCondition !== undefined)
-    invalid('Travel itinerary conditions are allowlist-only and not qualified.');
+    invalid('Travel itinerary conditions are offered to allowlisted Google Ads accounts only.');
   if (kind === 'conversionValueRuleSets' && r.conversionActionCategories !== undefined)
     invalid(
       'conversionActionCategories is immutable and limited to store visits or sales; this contract covers rule sets for all conversion categories, so omit it.',
@@ -99,8 +99,8 @@ export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creatin
           'SET actions are allowlist-only or limited to store-visit sets; use ADD or MULTIPLY.',
           [
             {
-              kind: 'not_qualified',
-              text: 'Google offers SET actions to allowlisted accounts and store-visit sets only, and AMCP does not qualify them; ADD or MULTIPLY are the qualified operations.',
+              kind: 'amcp_route',
+              text: 'Google offers SET actions to allowlisted accounts and store-visit sets only; use an ADD or MULTIPLY action in this same call.',
             },
           ],
         );

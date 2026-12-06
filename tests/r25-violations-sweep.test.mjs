@@ -342,7 +342,7 @@ test('impossible rules come first with their alternatives (DV360, Google, TikTok
     ),
     'INVALID_GOOGLE_VALUE_RULE',
     'action',
-    'not_qualified',
+    'amcp_route',
   );
   // TikTok rule audience: identity fields after a bad name
   const aud = body => ({

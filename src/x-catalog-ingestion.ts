@@ -39,7 +39,7 @@ export function xCatalogIngestion(input: JsonObject) {
   set.rule('allow_upsert', () => {
     if (input.allow_upsert !== true)
       bad(
-        'X imports require explicit upsert approval: X updates matching product IDs. Create-only imports are not qualified.',
+        'X imports require explicit upsert approval: X updates matching product IDs and has no create-only import mode.',
         'INVALID_X_CATALOG_IMPORT',
       );
   });

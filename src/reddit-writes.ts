@@ -12,7 +12,7 @@ import {MirrorError} from './errors.js';
 import {assertTextLimits, textsOver} from './text-limits.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal, readOf} from './family-kit.js';
 import {recordedWriteGrant} from './provider-grants.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 const kinds = ['campaigns', 'ad_groups', 'ads', 'saved_audiences'];
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail: OneCodeRefusal = familyCodeError('INVALID_REDDIT_MUTATION');
@@ -122,8 +122,17 @@ export function assertRedditWrite(plan: CompiledRequest) {
     if (route.kind === 'ads')
       set.rule('data.ad_group_id', () => {
         if (!identifier(d.ad_group_id) || !identifier(d.post_id))
-          fail(
-            'Reviewed ad creation requires an existing ad_group_id and post_id. Media/Reddit Max templates are separate, unqualified workflows.',
+          // Carried as an impossible rule because only those carry alternatives (src/violation-set.ts): no argument of this call makes an ad without a post.
+          impossibleRule(
+            'INVALID_REDDIT_MUTATION',
+            'data.ad_group_id',
+            'Reviewed ad creation requires an existing ad_group_id and post_id; a media ad is made from a post, so create the post first.',
+            [
+              {
+                kind: 'amcp_route',
+                text: 'Create the post first (Reddit post creation takes media URLs), then create the ad with its post_id.',
+              },
+            ],
           );
       });
     set.rule('data.conversion_pixel_id', () => {

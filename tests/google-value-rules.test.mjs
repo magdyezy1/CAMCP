@@ -220,7 +220,7 @@ test('only documented ADD and MULTIPLY rules with at most two conditions are acc
       ],
       'itinerary': [
         {action: {operation: 'ADD', value: 1}, itineraryCondition: {travelLength: {minNights: 1}}},
-        /allowlist-only/,
+        /offered to allowlisted Google Ads accounts only/,
       ],
       'another customer audience': [
         {action: {operation: 'ADD', value: 1}, audienceCondition: {userLists: ['customers/999/userLists/77']}},

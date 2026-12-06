@@ -680,7 +680,7 @@ export const criteoCampaignImpact = {
   units:
     'All three limits are decimal amounts in the selected account currency. Owner maximum applies to each limit; the cumulative daily reservation conservatively sums every positive limit increase, without netting decreases. It is not measured spend.',
   workflow:
-    'Read current account/campaign/balance and complete line-item membership; preserve every writable PUT field. Budget overrides, automatic/uncapped pacing, preferred campaigns, type changes, retailer assignment, funding changes and deletion are not qualified by this family.',
+    'Read current account/campaign/balance and complete line-item membership; preserve every writable PUT field. Budget overrides are their own family (criteo_budget_overrides); automatic/uncapped pacing, preferred campaigns, type changes, retailer assignment, funding changes and deletion are not qualified by this family.',
   limits:
     'One campaign, up to 50 account-owned standard Criteo-budget Onsite balances, 1000 dependent line items, 16 reads, 8 MiB and 60 seconds. Read the account currency and timezone; enter explicit offset timestamps and attribution values. Native advertiser/retailer eligibility remains a provider check.',
   recovery:

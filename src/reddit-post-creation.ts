@@ -105,7 +105,7 @@ export function redditPublicUrl(value: unknown, media = false): URL {
     invalid('Do not forward OAuth credentials in a creative URL.');
   if (media && ['drive.google.com', 'docs.google.com', 'drive.usercontent.google.com'].includes(host))
     invalid(
-      'Drive sharing/download pages are not qualified native Reddit media URLs. Use a provider-accessible media asset; private Drive needs the server-side media bridge, not an LLM download.',
+      'Drive sharing/download pages are web pages, not media files Reddit can fetch. Use a public media URL; private Drive needs the server-side media bridge, not an LLM download.',
     );
   return u;
 }

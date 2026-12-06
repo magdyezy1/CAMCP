@@ -6,13 +6,13 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {pinnedJson} from './pinned-json.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * YouTube video ad assets of DV360 advertisers on Display & Video 360 API v4, per the pinned Discovery document (AdAsset,
  * adAssets.create, bulkCreate, get and list) and "Create ad assets" of the Demand Gen guide (checked 2026-09-27).
  * - Demand Gen ads reference ad assets by ID. YouTube video assets are created from a YouTube video ID; image assets are
- *   uploaded as media (not qualified here) and the API does not read them back.
+ *   uploaded as media (amcp_media, dv360_target ad_asset) and the API does not read them back.
  * - An optional attestation labels an asset as created or edited with AI where local rules require it.
  * - An asset serves nothing on its own.
  */
@@ -97,9 +97,19 @@ export function assertDV360AdAsset(p: CompiledRequest): void {
     )
       return;
     set.rule(at + '.adAssetType', () => {
+      // adAssets.create and bulkCreate take YouTube video assets (the pinned AdAsset model); an image ad asset is uploaded as media (adAssets:uploadAdAsset),
+      // which amcp_media does with dv360_target ad_asset (src/media-routing.ts).
       if (a.adAssetType !== 'AD_ASSET_TYPE_YOUTUBE_VIDEO')
-        invalid(
-          'Only YouTube video assets are created this way; image assets are uploaded as media, which is not qualified.',
+        impossibleRule(
+          'INVALID_DV360_AD_ASSET',
+          at + '.adAssetType',
+          'Only YouTube video assets are created this way; DV360 takes an image ad asset as an upload.',
+          [
+            {
+              kind: 'amcp_route',
+              text: 'Upload the image with amcp_media, platform dv360 and dv360_target ad_asset (up to 5120 KB).',
+            },
+          ],
         );
     });
     const named = set.rule(at + '.youtubeVideoAsset', () => {
