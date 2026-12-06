@@ -712,10 +712,16 @@
       "raised": [
         "reference_words 168445 → 168446"
       ]
+    },
+    {
+      "reason": "r25-ms-criteria: the Microsoft criteria section (all criterion types at campaign and ad group, spend rules, limits), about 290 words, which the owner's full-coverage rule requires users to be able to read",
+      "raised": [
+        "reference_words 168446 → 168737"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168446
+    "reference_words": 168737
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
