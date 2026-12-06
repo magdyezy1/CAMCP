@@ -17,6 +17,7 @@ import {
   guidanceResources,
   readGuidance,
 } from '../dist/src/guidance.js';
+import {providerContractReference} from '../dist/src/contract-evidence.js';
 import {serverInstructionsFor} from '../dist/src/tool-annotations.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {assertNamesNoProvider} from './helpers/shared-module-seams.mjs';
@@ -188,6 +189,19 @@ test('descriptions, instructions and handed-out discovery calls fit their listed
       }
       const google = await f.call('amcp_tool_help', {gateway: 'google_ads_native_action'});
       assert.equal(google.success, true, JSON.stringify(google.error));
+      // r25-tiktok-help-budget: the pointer to a gateway's whole contract is a handed-out discovery call, in default help and in review references.
+      validateCall(google.data.amcp_contract.full_contract);
+      const gateways = tools.find(tool => tool.name === 'amcp_tool_help').inputSchema.properties.gateway.enum;
+      let pointers = 0;
+      for (const gateway of gateways) {
+        const reference = providerContractReference(gateway);
+        if (!reference) continue;
+        validateCall(reference.full_contract);
+        const summary = await f.call('amcp_tool_help', {gateway});
+        if (summary.success) validateCall(summary.data.amcp_contract.full_contract);
+        pointers++;
+      }
+      assert.ok(pointers >= 8, 'pointers checked: ' + pointers);
       // Captured google_ads_v23_* action IDs and historical version notes remain compatible; active claims are current.
       assert.doesNotMatch(
         google.data.description.replaceAll('google_ads_v23_', ''),

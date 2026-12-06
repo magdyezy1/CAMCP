@@ -6,7 +6,7 @@ import {guardInput, sha256, stable} from './security.js';
 import {registeredProviderHooks} from './provider-hooks.js';
 import {mediaDiscovery} from './media-routing.js';
 import {conditionalProgramDescription} from './conditional-programs.js';
-import {providerContractSummary, providerContractView} from './contract-evidence.js';
+import {contractOperation, providerContractSummary, providerContractView} from './contract-evidence.js';
 import {guidanceDiscovery, guideTopic} from './guidance.js';
 import type {ContractProfile} from './contract-profile.js';
 import {contractProfileTopic} from './mcp-profile-help.js';
@@ -212,13 +212,14 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
   set.rule('include_contract', () => {
     if (input.include_contract !== undefined && typeof input.include_contract !== 'boolean')
       throw new MirrorError('INVALID_ARGUMENT', 'include_contract is true or false.', {field: 'include_contract'});
-    if (input.include_contract === true && (input.gateway === undefined || input.operation !== undefined))
+    if (
+      input.include_contract === true &&
+      (input.gateway === undefined || (input.operation !== undefined && input.operation !== contractOperation))
+    )
       throw new MirrorError(
         'INVALID_ARGUMENT',
-        'include_contract belongs to gateway help: name a gateway, no operation.',
-        {
-          field: 'include_contract',
-        },
+        'include_contract belongs to gateway help: name a gateway, and no operation but "' + contractOperation + '".',
+        {field: 'include_contract'},
       );
   });
   set.rule('topic', () => {
@@ -253,9 +254,14 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
     input.include_guidance === true
       ? {amcp_guidance: global.amcp_guidance, amcp_extensions: global.amcp_extensions}
       : {};
+  // The whole provider contract: operation "amcp_contract" (a listed argument, so a client that checks tools/list accepts it) or its alias include_contract.
+  const wantsContract = input.include_contract === true || input.operation === contractOperation;
+  const noContract = (field: string) =>
+    new MirrorError('INVALID_ARGUMENT', 'This gateway has no provider contract.', {field});
   const listed = ctx.listed(),
     own = ctx.firstParty().find(t => t.name === input.gateway);
   if (own) {
+    if (wantsContract) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
     const actions: string[] = own.inputSchema.properties?.action?.enum ?? [];
     if (input.operation !== undefined && !actions.includes(input.operation))
       throw new MirrorError('UNKNOWN_OPERATION', 'Unknown action of this AMCP tool.', {
@@ -271,6 +277,7 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
     };
   }
   if (input.gateway === 'amcp_tool_help') {
+    if (wantsContract) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
     if (input.operation !== undefined)
       throw new MirrorError('UNKNOWN_OPERATION', 'amcp_tool_help has no operations.', {field: 'operation'});
     const self = listed.find(t => t.name === 'amcp_tool_help')!;
@@ -284,8 +291,8 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
         operation: 'An action or operation of that gateway.',
         topic: '"guides", "guides/<name>" (a section index) or "guides/<name>/<section id>" (one section).',
         include_guidance: 'true adds the guide list and extension gateways to gateway or operation help.',
-        include_contract:
-          'true, with a gateway, returns only that gateway’s whole provider contract (amcp_contract), every write-scope clause in full. Default gateway help names the write-scope families by neutral labels only.',
+        'operation "amcp_contract"':
+          'With a gateway that has a provider contract, returns only that contract (amcp_contract), every write-scope clause in full. include_contract: true is an alias. Default gateway help names the write-scope families by neutral labels only.',
         meaning:
           'The captured input schema is kept unchanged for compatibility; these arguments are accepted beyond it.',
       },
@@ -302,11 +309,10 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
       list_call: {tool: 'amcp_tool_help', arguments: {}},
       surface_revision: surfaceRevision(listed),
     });
-  if (input.include_contract === true) {
+  if (wantsContract) {
     const whole = providerContractView(input.gateway);
-    if (!whole)
-      throw new MirrorError('INVALID_ARGUMENT', 'This gateway has no provider contract.', {field: 'include_contract'});
-    return {gateway: input.gateway, amcp_contract: whole};
+    if (!whole) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
+    return {gateway: input.gateway, amcp_contract: whole, ...extras};
   }
   const help = ctx.registry.help({gateway: input.gateway, operation: input.operation}, ctx.options),
     media = mediaDiscovery(input.gateway, ctx.profile),

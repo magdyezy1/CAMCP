@@ -35,7 +35,7 @@ export const writeScopeFamilies: Readonly<Record<string, readonly string[]>> = {
     'Audience creation and edits',
     'Custom conversions and pixels',
     'Budgets and scheduling',
-    'Pause, enable and delete',
+    'Status changes of Upgraded Smart+ objects',
     'Upgraded Smart+ campaigns',
     'Upgraded Smart+ ad groups',
     'Upgraded Smart+ ads and Spark Ads',
@@ -92,7 +92,7 @@ export const writeScopeFamilies: Readonly<Record<string, readonly string[]>> = {
     'Saved audiences',
     'Conversion pixels',
     'Posts, community promotion and comments',
-    'Lead forms',
+    'Withdrawn lead forms',
   ],
   dv360_native_action: [
     'Campaigns, insertion orders, line items and creatives',

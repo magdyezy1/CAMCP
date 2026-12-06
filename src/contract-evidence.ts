@@ -129,13 +129,15 @@ export function providerContractView(gateway?: string, plan?: CompiledRequest): 
   };
 }
 const writeScopePrefix = 'Implemented and tested locally; not verified against a live account: ';
+/** The reserved value of amcp_tool_help's listed `operation` argument that returns a gateway's whole provider contract; no catalog operation has this name. */
+export const contractOperation = 'amcp_contract';
 /**
  * The one call that returns a gateway's whole provider contract, every write-scope clause in full (r25-tiktok-help-budget). The contract is
  * `data.amcp_contract` of its answer (the {success, data, meta} envelope, MCP-05); the pointer says no more, to keep a review's reference under 800 bytes.
  */
 export const fullContractCall = (gateway?: string): JsonObject => ({
   tool: 'amcp_tool_help',
-  arguments: {gateway, include_contract: true},
+  arguments: {gateway, operation: contractOperation},
 });
 /** The clauses of a write scope: split at "; " outside parentheses, so clauses.join("; ") is the text unchanged. */
 export function writeScopeClauses(scope: string): string[] {
