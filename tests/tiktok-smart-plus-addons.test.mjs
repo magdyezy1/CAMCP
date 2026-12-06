@@ -91,7 +91,8 @@ test('the shape of playable_list: 1 to 5 distinct https links, refused before an
       'an empty list': [],
       'six playables (the page: at most 5)': [1, 2, 3, 4, 5, 6].map(link),
       'the same playable twice': [link(1), link(1)],
-      'a plain http link': [{playable_url: 'http://play.example.test/p.html'}],
+      // The pages set no scheme rule for playable_url (S2-3): a link needs a host and no spaces or credentials.
+      'text that is no link': [{playable_url: 'play it'}],
       'a link with credentials': [{playable_url: 'https://user:pass@play.example.test/p.html'}],
       'a string': ['https://play.example.test/p.html'],
       'another key': [{playable_url: 'https://play.example.test/p.html', name: 'x'}],
@@ -151,7 +152,7 @@ test('the shape of a disclaimer: its type, its text of at most 90 characters, it
         {disclaimer_type: 'TEXT_LINK', disclaimer_text: {text: 'Terms apply'}},
         'disclaimer.disclaimer_clickable_texts',
       ],
-      'a link that is not https': [textLink('http://shop.example.test/terms'), 'disclaimer.disclaimer_clickable_texts'],
+      'a link that is no URL': [textLink('terms of the offer'), 'disclaimer.disclaimer_clickable_texts'],
       'four clickable texts': [
         {
           ...textLink(),
@@ -180,19 +181,53 @@ test('a disclaimer is refused where the ad group leaves out the TikTok placement
       assert.equal((await f.prepare(spark({adgroup_id: group, disclaimer: textOnly()}))).success, true, group);
   }));
 
-test('a disclaimer can be added to an ad that holds none, and an ad that holds one cannot change or remove it', async () =>
+// update-an-upgraded-smart-ad (read 2026-12-06): "You can only add a new disclaimer to an ad that does not already have one, or update the text (and url,
+// if applicable) of an existing disclaimer", and "nor can you change its disclaimer_type".
+test('a disclaimer is added to an ad that holds none, including one whose read names no typed disclaimer', async () =>
   withFixture(async f => {
+    f.ads[5100].disclaimer = {};
     const p = await f.prepared({smart_plus_ad_id: '5100', disclaimer: textOnly()}, EDIT);
     assert.equal(p.data.creative_impact.disclaimer.disclaimer_type, 'TEXT_ONLY');
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.deepEqual(f.ads[5100].disclaimer, textOnly());
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
-    // Now the ad holds one: another disclaimer (or a type change) is refused with nothing sent.
-    const again = await f.prepare({smart_plus_ad_id: '5100', disclaimer: textLink()}, EDIT);
-    assertRefused(again, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
-    assert.equal(again.error.details.field, 'disclaimer');
-    assert.match(again.error.message, /already holds a disclaimer/);
+  }));
+
+test('the text of a disclaimer the ad holds is updated at its own type, sent once and read back', async () =>
+  withFixture(async f => {
+    f.ads[5100].disclaimer = textOnly();
+    const next = textOnly('Terms apply. See the new offer page.');
+    const p = await f.prepared({smart_plus_ad_id: '5100', disclaimer: next}, EDIT);
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    assert.equal(f.writes.length, 1);
+    assert.deepEqual(f.ads[5100].disclaimer, next);
+    const v = await f.verify(p.data.review_id);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
+  }));
+
+test('a change of the type of a disclaimer the ad holds is refused with its own field and nothing sent', async () =>
+  withFixture(async f => {
+    f.ads[5100].disclaimer = textOnly();
+    const r = await f.prepare({smart_plus_ad_id: '5100', disclaimer: textLink()}, EDIT);
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(r.error.details.field, 'disclaimer.disclaimer_type');
+    assert.match(r.error.message, /does not change its disclaimer_type/);
+    // Removal is no request: a null disclaimer is refused by shape with the page's sentence.
+    const e = await f.prepare({smart_plus_ad_id: '5100', disclaimer: null}, EDIT);
+    assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.match(e.error.message, /cannot be removed/);
+  }));
+
+// S2-3: the limits are TikTok's characters (not doubled for CJK), and the pages set no https rule for a disclaimer link.
+test('a disclaimer of 50 CJK characters and one with an http link are accepted', async () =>
+  withFixture(async f => {
+    assert.equal((await f.prepare(spark({disclaimer: textOnly('条'.repeat(50))}))).success, true);
+    assert.equal(
+      (await f.prepare(spark({disclaimer: textLink('http://shop.example.test/terms')}))).success,
+      true,
+    );
+    assertRefused(await f.prepare(spark({disclaimer: textOnly('条'.repeat(91))})), 'INVALID_TIKTOK_SMART_PLUS_AD');
   }));
 
 test('an add-on card is edited into an ad, read in the same portfolio list and read back', async () =>

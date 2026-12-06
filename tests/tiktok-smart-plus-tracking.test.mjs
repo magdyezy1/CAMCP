@@ -562,7 +562,18 @@ test('S3-6: the exemption from the spend field-name match is for the two postbid
     spendConfirmationError(over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'UNSET')),
     undefined,
   );
-  assert.equal(spendConfirmationError({...bidBesidePartner, readRestated: true}), undefined);
+  // r25-m4b-smartcreative (S1-1): `readRestated` no longer exempts a partner. A partner is the read's own only when the ad's read holds that value (judged
+  // with the state, and failing closed with none); one the read holds asks for nothing, and one it does not hold asks.
+  const readOf = partner => [
+    {data: {list: [{smart_plus_ad_id: '5200', ad_configuration: {tracking_info: {viewability_postbid_partner: partner}}}]}},
+  ];
+  assert.equal(spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('IAS')), undefined, 'the read already holds IAS');
+  assertRefused(spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('UNSET')), 'SPEND_CONFIRMATION_REQUIRED', {
+    message: /spend_change_confirmed/,
+  });
+  assertRefused(spendConfirmationError({...bidBesidePartner, readRestated: true}), 'SPEND_CONFIRMATION_REQUIRED', {
+    message: /spend_change_confirmed/,
+  });
   // A plan that carries no partner is judged by the whole rule, as for every family: a rename asks for nothing, a name or an active status asks.
   const plain = spendPlan({smart_plus_ad_id: '5200', ad_name: 'Renamed'});
   assert.equal(spendConfirmationError(plain), undefined);
@@ -1614,7 +1625,9 @@ test('review S1-1: a key that differs from the read must be one AMCP qualifies; 
       'ad_configuration.tracking_info.impression_tracking_url',
     );
     await refused(
-      {tracking_info: {viewability_postbid_partner: 'IAS'}},
+      // r25-m4b-smartcreative: DOUBLE_VERIFY, IAS and ZEFR are TikTok's enumeration ("Enum values", create-an-upgraded-smart-ad, read 2026-12-06) and are
+      // taken; a value outside it stays refused.
+      {tracking_info: {viewability_postbid_partner: 'ACME'}},
       'ad_configuration.tracking_info.viewability_postbid_partner',
     );
     await refused({tracking_info: {tracking_app_id: '5000'}}, 'ad_configuration.tracking_info.tracking_app_id');

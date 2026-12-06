@@ -133,13 +133,14 @@ test('the shape of a custom identity ad: its own rules are refused with their ow
     assert.equal(ok.success, true, JSON.stringify(ok.error ?? '').slice(0, 400));
   }));
 
-test('a custom identity the advertiser does not have or that is not available is refused from the identity read, with nothing written', async () =>
+test('a custom identity the advertiser does not have is refused from the identity read; available_status and is_gpppa judge Spark identities only', async () =>
   withFixture(async f => {
     const gone = await f.prepare(custom({}, {identity_id: 'custom-gone'}));
     assertRefused(gone, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED'], {writes: () => f.writes.length});
+    // get-info-about-an-identity (read 2026-12-06): available_status is "only valid for TT_USER and BC_AUTH_TT", so a custom identity whose read names
+    // another status is accepted: TikTok decides.
     const off = await f.prepare(custom({}, {identity_id: 'custom-off'}));
-    assertRefused(off, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.match(off.error.message, /not available/);
+    assert.equal(off.success, true, JSON.stringify(off.error ?? '').slice(0, 400));
     // A Spark identity named as CUSTOMIZED_USER is no custom identity: the read finds none of that type.
     const wrongType = await f.prepare(custom({}, {identity_id: 'tt-1'}));
     assertRefused(wrongType, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED'], {writes: () => f.writes.length});
@@ -241,9 +242,71 @@ test('an edit of a Spark Ad refuses call_to_action_list, and a creative of it th
     assert.equal(named.success, true, JSON.stringify(named.error ?? '').slice(0, 400));
   }));
 
-// The classic ad create keeps its own refusal of a custom identity on the TikTok placement (tests/tiktok-manual-ad-identities.test.mjs).
-test('a Spark Ad is unaffected by the custom identity rule, in the ad groups that rule refuses a custom identity ad in', async () =>
+// A kept negative test (S1-3): the Spark rule is the old first refusal of an untouched path. The classic ad create keeps its own refusal of a custom
+// identity on the TikTok placement (tests/tiktok-manual-ad-identities.test.mjs).
+test('a Spark Ad in an ad group without the TikTok placement is still refused with the old sentence, and one in a TikTok group is not', async () =>
   withFixture(async f => {
-    assert.equal((await f.prepare(ad([post('9001')], {adgroup_id: '302'}))).success, true);
+    const r = await f.prepare(ad([post('9001')], {adgroup_id: '302'}));
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(r.error.details.field, 'adgroup_id');
+    assert.equal(
+      r.error.message,
+      'Ad group 302 excludes the TikTok placement; the Spark Ads in this contract deliver on TikTok.',
+    );
     assert.equal((await f.prepare(ad([post('9001')], {adgroup_id: '303'}))).success, true);
+  }));
+
+// S2-1: the placement sentence is shown only where the ad group's row proved it, and an edit makes no placement claim.
+test('a custom ad in a selected-placement group that lists no placements is prepared, and its note makes no placement claim', async () =>
+  withFixture(async f => {
+    f.groups[305] = {...f.groups[302], adgroup_id: '305'};
+    delete f.groups[305].placements;
+    const p = await f.prepared(custom({adgroup_id: '305'}));
+    assert.doesNotMatch(p.data.creative_impact.custom_identity.note, /TikTok placement/);
+    // Proven off TikTok (302 lists Pangle only): the sentence is shown.
+    const proven = await f.prepared(custom({adgroup_id: '302', ad_name: 'Proven'}));
+    assert.match(proven.data.creative_impact.custom_identity.note, /does not deliver on the TikTok placement/);
+  }));
+
+test('an edit of a custom ad that restates the whole ad_configuration keeps the identity and makes no placement claim; an identity change is refused', async () =>
+  withFixture(async f => {
+    const p = await f.prepared({smart_plus_ad_id: '5150', ad_configuration: {creative_auto_add_toggle: false}}, EDIT);
+    assert.doesNotMatch(JSON.stringify(p.data.creative_impact.custom_identity), /TikTok placement/);
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    assert.equal(f.writes[0].ad_configuration.identity_type, 'CUSTOMIZED_USER');
+    assert.equal(f.writes[0].ad_configuration.identity_id, 'custom-1');
+    const change = await f.prepare({smart_plus_ad_id: '5150', ad_configuration: {identity_id: 'custom-2'}}, EDIT);
+    assertRefused(change, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
+    assert.ok(hasField(change, 'ad_configuration.identity_id'), fieldsOf(change).join(', '));
+  }));
+
+// S2-5: the first refusals of untouched paths keep their sentences and fields.
+test('a Spark edit that names aigc_disclosure_type, or a creative with no identity, is refused as before', async () =>
+  withFixture(async f => {
+    const aigc = await f.prepare(
+      {smart_plus_ad_id: '5110', creative_list: [video('v-1', 'img-1', {aigc_disclosure_type: 'SELF_DISCLOSURE'})]},
+      EDIT,
+    );
+    assertRefused(aigc, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(aigc.error.details.field, 'creative_list[0].creative_info.aigc_disclosure_type');
+    assert.match(aigc.error.message, /^"aigc_disclosure_type" is outside Spark Ads from posts and uploads/);
+    const bare = await f.prepare({smart_plus_ad_id: '5110', creative_list: [plain('v-3', 'img-5')]}, EDIT);
+    assert.equal(
+      bare.error.message.includes(
+        'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
+      ),
+      true,
+      bare.error.message,
+    );
+  }));
+
+test('an end card request that names an absent card keeps its sentence and key, and an absent add-on card says add-on', async () =>
+  withFixture(async f => {
+    const end = await f.prepare(ad([post('9001')], {end_card_list: [{end_card_id: '8899'}]}));
+    assertRefused(end, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
+    assert.equal(end.error.message, 'End card 8899 is not in the selected advertiser’s account.');
+    assert.deepEqual(end.error.details.end_card_ids, ['8899']);
+    const addOn = await f.prepare(ad([post('9001')], {interactive_add_on_list: [{card_id: '8899'}]}));
+    assertRefused(addOn, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
+    assert.match(addOn.error.message, /^Add-on card 8899 is not in/);
   }));

@@ -1878,12 +1878,10 @@ export function catalogAdPrerequisites(
           String(who.identity_authorized_bc_id) +
           '.',
       );
-    // A custom identity (CUSTOMIZED_USER) may carry no availability status: it is refused only on a status that says otherwise.
-    if (
-      who.identity_type === 'CUSTOMIZED_USER'
-        ? typeof info.available_status === 'string' && info.available_status !== 'AVAILABLE'
-        : info.available_status !== 'AVAILABLE'
-    )
+    // A custom identity (CUSTOMIZED_USER): available_status is "only valid for TT_USER and BC_AUTH_TT" and is_gpppa is about Spark Ads
+    // (get-info-about-an-identity, read 2026-12-06), so neither judges it (r25-m4b-smartcreative, S2-2); TikTok decides.
+    const spark = who.identity_type !== 'CUSTOMIZED_USER';
+    if (spark && info.available_status !== 'AVAILABLE')
       invalid(
         at + 'identity_id',
         'Identity ' +
@@ -1892,7 +1890,7 @@ export function catalogAdPrerequisites(
           String(info.available_status ?? 'no status') +
           ').',
       );
-    if (info.is_gpppa === true)
+    if (spark && info.is_gpppa === true)
       invalid(
         at + 'identity_id',
         'Identity ' +

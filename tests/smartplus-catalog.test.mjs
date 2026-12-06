@@ -1259,8 +1259,9 @@ test('S1-2: a generic WEB_AND_APP ad (CUSTOMIZED_USER in ad_configuration, CATAL
     'INVALID_TIKTOK_SMART_PLUS_AD',
     'ad_configuration.product_info.product_card_type',
   );
-  // a CUSTOMIZED_USER identity whose read names a status other than AVAILABLE is refused; one without a status is not
-  prerequisitesNo(
+  // r25-m4b-smartcreative (S2-2): available_status is "only valid for TT_USER and BC_AUTH_TT" (get-info-about-an-identity, read 2026-12-06), so a CUSTOMIZED_USER
+  // identity is accepted whatever status its read names, and one without a status as before; TikTok decides.
+  prerequisitesOk(
     generic,
     stateOf({
       row,
@@ -1271,7 +1272,6 @@ test('S1-2: a generic WEB_AND_APP ad (CUSTOMIZED_USER in ad_configuration, CATAL
       }),
       catalog: catalogState({catalog_type: 'GENERIC'}),
     }),
-    'INVALID_TIKTOK_SMART_PLUS_AD',
   );
   prerequisitesOk(
     generic,

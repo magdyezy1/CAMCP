@@ -76,7 +76,8 @@ export const usesEndCards = (plan?: CompiledRequest): boolean =>
  * again before execution. Marked, so that the review keeps of it what it compares (the IDs and the types) and never the preview link: no write
  * depends on it, and a review holds no link (the page says the link does not expire, so this is the owner's rule and not a need).
  */
-export type EndCardMarked = CompiledRequest & {tiktokEndCards?: true};
+/** `tiktokAddOn` marks the read of an add-on card (r25-m4b-smartcreative), which is the same list read as an end card's but says "add-on card" when one is absent. */
+export type EndCardMarked = CompiledRequest & {tiktokEndCards?: true; tiktokAddOn?: true};
 export interface EndCardRead {
   path: string;
   query: JsonObject;

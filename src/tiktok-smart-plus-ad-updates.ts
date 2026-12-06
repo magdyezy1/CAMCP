@@ -25,7 +25,6 @@ import {
 import {
   changedKeyViolations,
   keyName,
-  partnersUnset,
   sameValue,
   checkConfigurationEdit,
   leftOut,
@@ -78,7 +77,8 @@ import {
   checkPlayables,
   extrasImpact,
   isCustomIdentityAd,
-  portfolioAsked,
+  addOnCards,
+  tiktokCustomIdentityEditNote,
 } from './tiktok-smart-plus-creative-extras.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
@@ -293,7 +293,7 @@ function checkEdit(
 const namedConfiguration = (b: JsonObject): JsonObject | undefined =>
   obj(b.ad_configuration) ? b.ad_configuration : obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined;
 
-type Read = {path: string; query: JsonObject; action: string; push?: PushRead; endCards?: true};
+type Read = {path: string; query: JsonObject; action: string; push?: PushRead; endCards?: true; addOn?: true};
 export function tiktokSmartPlusAdUpdateReads(plan: CompiledRequest): Read[] {
   const b = plan.body as JsonObject,
     id = plan.accountId;
@@ -310,7 +310,10 @@ export function tiktokSmartPlusAdUpdateReads(plan: CompiledRequest): Read[] {
     reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   // The end cards an edit names are read as a create's are, from the advertiser's own portfolio list (r25-m4b-endcards).
   // The add-on card of an edit is read in the same list (r25-m4b-smartcreative, A10).
-  reads.push(...endCardReads(id, portfolioAsked(b)));
+  reads.push(
+    ...endCardReads(id, b.end_card_list),
+    ...endCardReads(id, addOnCards(b.interactive_add_on_list)).map(r => ({...r, addOn: true as const})),
+  );
   // The Instant Form an edit names is read among the advertiser's published forms, as a create's is (r25-m4b-smartlead, E12).
   if (b.page_list !== undefined) reads.push(tiktokInstantFormRead(id));
   // The CTA portfolio the edit names (a patch names one only when it changes it), and the pixel list when it names a pixel (r25-m4-smartedits, T5);
@@ -982,21 +985,51 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
               '"' + k + '" belongs to ad_configuration under a custom identity: a creative of ad ' + ad + ' names no identity.',
             ),
           );
-      else if (!named.length)
-        collect(found, () =>
-          invalid(
-            at + 'identity_type',
-            'A creative of a Spark Ad names its identity (identity_type and identity_id): ad ' + ad + ' is not under a custom identity.',
-          ),
-        );
+      else {
+        // A Spark ad's creative keeps the sentences and fields it was refused with before this package (the shape check now defers to the ad's read, 'defer' mode).
+        const post = (creativeKind(ci) ?? 'pull') === 'pull';
+        if (ci.aigc_disclosure_type !== undefined)
+          collect(found, () =>
+            invalid(
+              at + 'aigc_disclosure_type',
+              '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; custom identities are not qualified.',
+            ),
+          );
+        if (!named.length) {
+          collect(found, () =>
+            invalid(
+              at + 'identity_type',
+              post
+                ? 'identity_type must be TT_USER, BC_AUTH_TT or AUTH_CODE for an existing post; custom identities are not qualified.'
+                : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
+            ),
+          );
+          collect(found, () =>
+            invalid(
+              at + 'identity_id',
+              post
+                ? 'identity_id must be the TikTok account identity that owns the post.'
+                : 'identity_id must be the TikTok account identity the upload is published under.',
+            ),
+          );
+        }
+      }
     });
-  // A disclaimer can be added to an ad that has none; once added it cannot be removed, and its type cannot change.
-  if (b.disclaimer !== undefined && obj(row.disclaimer) && Object.keys(row.disclaimer).length)
+  // update-an-upgraded-smart-ad (read 2026-12-06): a disclaimer can be added to an ad that has none, or its text (and url) updated; its type cannot change.
+  // The ad holds one only when its read names a type TikTok defines; an empty or default object is none.
+  const heldDisclaimer =
+    obj(row.disclaimer) && ['TEXT_ONLY', 'TEXT_LINK'].includes(String(row.disclaimer.disclaimer_type))
+      ? String(row.disclaimer.disclaimer_type)
+      : undefined;
+  if (b.disclaimer !== undefined && heldDisclaimer !== undefined && obj(b.disclaimer) && b.disclaimer.disclaimer_type !== heldDisclaimer)
     collect(found, () =>
-      impossible(
-        'disclaimer',
-        'Smart+ ad ' + ad + ' already holds a disclaimer, which TikTok does not remove or change by type once it is added.',
-        createAnother(plan, row, 'An ad created with the disclaimer wanted holds it from the start.'),
+      invalid(
+        'disclaimer.disclaimer_type',
+        'Smart+ ad ' +
+          ad +
+          ' holds a ' +
+          heldDisclaimer +
+          ' disclaimer, and TikTok does not change its disclaimer_type ("nor can you change its disclaimer_type"): send the same type with the new text (and url).',
       ),
     );
   if (b.interactive_add_on_list !== undefined)
@@ -1286,12 +1319,19 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
     ...endCardImpact(b.end_card_list),
     // The creative features the edit names (r25-m4b-smartcreative): the standard CTA list, the add-on card, playables, a disclaimer, the
     // tracking URLs (shown with their signing values hidden) and partners; the ad's own identity is the ad's, so a custom ad says so.
-    ...extrasImpact(b),
+    ...extrasImpact(b, {edit: true}),
     ...(Array.isArray(b.call_to_action_list)
       ? {call_to_action_list: b.call_to_action_list.map((c: unknown) => (obj(c) ? c.call_to_action : null))}
       : {}),
+    // An edit reads no ad group: it makes no claim about placements (existing ads "remain unaffected and editable", create-an-upgraded-smart-ad).
     ...(isCustomIdentityAd(row) && !isCustomIdentityAd(b)
-      ? {custom_identity: {identity_id: (row.ad_configuration as JsonObject).identity_id ?? null, held: true}}
+      ? {
+          custom_identity: {
+            identity_id: (row.ad_configuration as JsonObject).identity_id ?? null,
+            held: true,
+            note: tiktokCustomIdentityEditNote,
+          },
+        }
       : {}),
     // The pixel the edit names, with whether the advertiser owns it (r25-m4-smartedits, T5; a shared pixel is reported). A website ad's own pixel, restated unchanged,
     // says so, and that the read-back must still show it (r25-field3-livefix, item 4, the lead's review S3-2).
@@ -1394,6 +1434,24 @@ const keyNames = (v: unknown, out: string[] = []): string[] => {
 const spendWords = /budget|bid|spend/i;
 /** The keys whose name the spend rule reads as a bid: "postbid" is no bid. `viewability_postbid_partner` is restated from a read since r25-restate-verbatim. */
 const partners = ['brand_safety_postbid_partner', 'viewability_postbid_partner'];
+/**
+ * Whether an edit sets a partner other than UNSET that the ad's read does not already hold (judged with `sameValue`, key by key). With no read
+ * (inspect, a bare plan) every real partner counts as changed: the rule fails closed.
+ */
+function partnerChanged(plan: CompiledRequest, state?: readonly unknown[]): boolean {
+  if (!tiktokSmartPlusAdUpdateKind(plan) || !obj(plan.body)) return false;
+  const row = state === undefined ? undefined : adOf(plan, [...state]),
+    held = obj(row?.ad_configuration) && obj(row.ad_configuration.tracking_info) ? row.ad_configuration.tracking_info : undefined;
+  return [plan.body.ad_configuration, plan.body.ad_configuration_patch].some(
+    ac =>
+      obj(ac) &&
+      obj(ac.tracking_info) &&
+      partners.some(k => {
+        const v = (ac.tracking_info as JsonObject)[k];
+        return v !== undefined && v !== 'UNSET' && !(held && sameSetting(held[k], v));
+      }),
+  );
+}
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
@@ -1425,6 +1483,7 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
       // card read (r25-m4b-endcards).
       if (r.push) (read as Marked).tiktokPush = r.push;
       if (r.endCards) (read as EndCardMarked).tiktokEndCards = true;
+      if (r.addOn) (read as EndCardMarked).tiktokAddOn = true;
       return read;
     }),
   followUps: (plan, read, data) => tiktokSmartPlusAdUpdateFollowUp(plan, read, data),
@@ -1444,17 +1503,17 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
   // An ad edit changes no budget, bid, schedule or status: the contract refuses every such field. But the match of field names against
   // budget, bid and spend (src/spend-effects.ts) read "bid" in brand_safety_postbid_partner, which TikTok returns with every ad and a
   // configuration copied from a read carries, and asked a pixel edit for spend_change_confirmed (r25-m4-smartedits). The exemption is for
-  // that one name (S3-6 of the lead's review): it holds only for a plan that carries the partner and whose every other name is no budget, bid
-  // or spend name, so a key that a later package adds to the contract under such a name still asks, as for every other family, and a plan
-  // without the partner is judged by the whole rule, its active statuses included.
+  // the two partner names (S3-6 of the lead's review): it holds only for a plan that carries a partner and whose every other name is no budget,
+  // bid or spend name, so a key that a later package adds to the contract under such a name still asks, as for every other family.
+  // The partner VALUE is judged by `spendConfirmation` below (r25-m4b-smartcreative, S1-1): a partner other than UNSET that the ad's read does not
+  // already hold is a paid third-party service and asks for spend_change_confirmed.
   exemptFromSpendTextMatch: plan => {
     const names = keyNames({query: plan.query, body: plan.body});
-    // A partner a caller names is exempt only at UNSET (any other value is a paid third-party service, refused at review unless it is the read's own);
-    // once the review has filled the request (`readRestated`) every partner in it is the read's own or UNSET.
-    return (
-      (plan.readRestated === true || partnersUnset(plan.body)) &&
-      names.some(name => partners.includes(name)) &&
-      names.every(name => partners.includes(name) || !spendWords.test(name))
-    );
+    return names.some(name => partners.includes(name)) && names.every(name => partners.includes(name) || !spendWords.test(name));
+  },
+  spendConfirmation: {
+    needed: (plan, state) => partnerChanged(plan, state),
+    message:
+      'A viewability or brand safety partner is a paid third-party service of TikTok’s allowlist. Review the partner and provide spend_change_confirmed=true.',
   },
 });

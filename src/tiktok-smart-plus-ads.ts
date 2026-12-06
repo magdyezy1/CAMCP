@@ -99,8 +99,9 @@ import {
   checkAddOns,
   checkTrackingExtras,
   extrasImpact,
+  includesTikTokPlacement,
   isCustomIdentityAd,
-  portfolioAsked,
+  addOnCards,
   projectExtras,
 } from './tiktok-smart-plus-creative-extras.js';
 
@@ -693,37 +694,36 @@ export function checkSparkCreatives(
         items.add(ci.tiktok_item_id as string);
       }
     } else checkUpload(ci, named, at, found, uploads);
-    if (!anonymous)
-    collect(found, () => {
-      if (typeof ci.identity_type !== 'string' || !identityTypes[kind].includes(ci.identity_type))
-        invalid(
-          at + '.identity_type',
-          kind === 'pull'
-            ? 'identity_type must be TT_USER, BC_AUTH_TT or AUTH_CODE for an existing post; custom identities are not qualified.'
-            : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
-        );
-    });
-    if (!anonymous)
-    collect(found, () => {
-      if (typeof ci.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(ci.identity_id))
-        invalid(
-          at + '.identity_id',
-          kind === 'pull'
-            ? 'identity_id must be the TikTok account identity that owns the post.'
-            : 'identity_id must be the TikTok account identity the upload is published under.',
-        );
-    });
-    if (!anonymous)
-    collect(found, () => {
-      if (
-        (ci.identity_type === 'BC_AUTH_TT') !== (ci.identity_authorized_bc_id !== undefined) ||
-        (ci.identity_authorized_bc_id !== undefined && !numeric(ci.identity_authorized_bc_id))
-      )
-        invalid(
-          at + '.identity_authorized_bc_id',
-          'identity_authorized_bc_id is the Business Center ID, required for BC_AUTH_TT and only for it.',
-        );
-    });
+    if (!anonymous) {
+      collect(found, () => {
+        if (typeof ci.identity_type !== 'string' || !identityTypes[kind].includes(ci.identity_type))
+          invalid(
+            at + '.identity_type',
+            kind === 'pull'
+              ? 'identity_type must be TT_USER, BC_AUTH_TT or AUTH_CODE for an existing post; custom identities are not qualified.'
+              : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
+          );
+      });
+      collect(found, () => {
+        if (typeof ci.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(ci.identity_id))
+          invalid(
+            at + '.identity_id',
+            kind === 'pull'
+              ? 'identity_id must be the TikTok account identity that owns the post.'
+              : 'identity_id must be the TikTok account identity the upload is published under.',
+          );
+      });
+      collect(found, () => {
+        if (
+          (ci.identity_type === 'BC_AUTH_TT') !== (ci.identity_authorized_bc_id !== undefined) ||
+          (ci.identity_authorized_bc_id !== undefined && !numeric(ci.identity_authorized_bc_id))
+        )
+          invalid(
+            at + '.identity_authorized_bc_id',
+            'identity_authorized_bc_id is the Business Center ID, required for BC_AUTH_TT and only for it.',
+          );
+      });
+    }
   });
   const kind = listKind(list);
   collect(found, () => {
@@ -1136,7 +1136,7 @@ export function assertUtmMatch(utm: unknown, url: string): void {
     );
 }
 
-type Read = {path: string; query: JsonObject; action: string; push?: PushRead; endCards?: true};
+type Read = {path: string; query: JsonObject; action: string; push?: PushRead; endCards?: true; addOn?: true};
 export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
   const b = plan.body as JsonObject,
     id = plan.accountId,
@@ -1196,7 +1196,7 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
     });
   // The end cards the ad names (r25-m4b-endcards): each is read from the advertiser's own portfolio list, and none is read when the ad has none.
   // The add-on cards the ad names are read from the same list (r25-m4b-smartcreative, A10), by their IDs.
-  reads.push(...endCardReads(id, portfolioAsked(b)));
+  reads.push(...endCardReads(id, b.end_card_list), ...endCardReads(id, addOnCards(b.interactive_add_on_list)).map(r => ({...r, addOn: true as const})));
   // The pixel list, when the ad names a pixel (r25-m4-smartedits, T5); the ad group it is judged against is read above.
   const pixel = tiktokAdPixel(b.ad_configuration);
   if (pixel !== undefined) reads.push(tiktokAdPixelRead(id, pixel));
@@ -1281,17 +1281,23 @@ export function validateTiktokSmartPlusAdState(
   const cards = endCardAnswer(read, data);
   if (cards) {
     if (data.code !== 0 || !Array.isArray(data.data?.creative_portfolios))
-      throw new MirrorError('STATE_READ_FAILED', 'TikTok must confirm success and list the end cards asked for.');
+      throw new MirrorError(
+        'STATE_READ_FAILED',
+        (read as EndCardMarked).tiktokAddOn
+          ? 'TikTok must confirm success and list the add-on cards asked for.'
+          : 'TikTok must confirm success and list the end cards asked for.',
+      );
     const absent = cards.requested.filter(id => !cards.returned.includes(id));
     if (absent.length)
       throw new MirrorError(
         'STATE_TARGET_MISMATCH',
-        'End card or add-on card ' +
+        // The read of an add-on card is its own (`tiktokAddOn`), so an end card request keeps its sentence and key as they were.
+        ((read as EndCardMarked).tiktokAddOn ? 'Add-on card ' : 'End card ') +
           absent.slice(0, 5).join(', ') +
           (absent.length > 5 ? ' and ' + (absent.length - 5) + ' more' : '') +
           (absent.length === 1 ? ' is' : ' are') +
           ' not in the selected advertiser’s account.',
-        {end_card_ids: absent.slice(0, 20)},
+        {[(read as EndCardMarked).tiktokAddOn ? 'card_ids' : 'end_card_ids']: absent.slice(0, 20)},
       );
     return true;
   }
@@ -1747,7 +1753,7 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
       ? creatives(b).length +
         ' uploaded creative(s) under custom identity ' +
         String(ac.identity_id) +
-        ' (a non-Spark ad, off the TikTok placement)'
+        ' (a non-Spark ad)'
       : catalogCreatives
       ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' +
         String(leadCreative(b.creative_list) ? leadCreativeInfo(b.creative_list)?.identity_id : ac.identity_id) +
@@ -1850,7 +1856,7 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     // and, where the ad group does not deliver to the TikTok Ad Network, what the page documents (r25-m4b-endcards; S3-1 of the lead's review).
     ...endCardImpact(b.end_card_list, group, custom ? 'CUSTOMIZED_USER' : identityTypeOf(b)),
     // Add-ons, playables, disclaimers, the custom identity and third-party tracking, as the request names them (r25-m4b-smartcreative).
-    ...extrasImpact(b),
+    ...extrasImpact(b, {offTikTok: includesTikTokPlacement(group) === false}),
     destination:
       leadAdImpact(b) ??
       (b.page_list !== undefined
@@ -2169,6 +2175,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       // end card read (r25-m4b-endcards).
       if (r.push) (read as Marked).tiktokPush = r.push;
       if (r.endCards) (read as EndCardMarked).tiktokEndCards = true;
+      if (r.addOn) (read as EndCardMarked).tiktokAddOn = true;
       // The ad group a Smart+ ad is created in is its PARENT (R2.5 M1, S3-5): metadata for the review's ordering and the
       // rotation harness; its state is the family's own projection.
       if (r.path === '/v1.3/smart_plus/adgroup/get/') read.stateRole = 'parent';

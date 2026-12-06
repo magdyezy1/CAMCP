@@ -37,7 +37,8 @@ import type {CompiledRequest, JsonObject} from './types.js';
  */
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
-const width = (s: string) => [...s].reduce((n, c) => n + (/[぀-ヿ㐀-鿿豈-﫿가-힯]/.test(c) ? 2 : 1), 0);
+// The page's limits ("Length limit: 90 characters", "40 characters") count characters; no TikTok sentence counts CJK twice here, so code points are counted.
+const width = (s: string) => [...s].length;
 type Invalid = (field: string, message: string) => never;
 type Collect = (found: Violation[], rule: () => void) => boolean;
 
@@ -58,6 +59,16 @@ export const cleanUrl = (v: unknown): boolean => {
   try {
     const u = new URL(v);
     return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password && !u.hash && !v.includes('#');
+  } catch {
+    return false;
+  }
+};
+/** A link of a disclaimer or a playable: an absolute URL with no whitespace or credentials, at most 2048 characters. The pages set no scheme rule for these fields. */
+export const plainUrl = (v: unknown): boolean => {
+  if (typeof v !== 'string' || v.length > 2048 || /\s/.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return !!u.hostname && !u.username && !u.password;
   } catch {
     return false;
   }
@@ -153,12 +164,12 @@ export function checkPlayables(list: unknown, found: Violation[], collect: Colle
       !list.length ||
       list.length > maxPlayables ||
       !list.every(p => obj(p) && Object.keys(p).every(k => k === 'playable_url')) ||
-      !urls.every(cleanUrl) ||
+      !urls.every(plainUrl) ||
       new Set(urls).size !== urls.length
     )
       invalid(
         'playable_list',
-        'playable_list holds 1-5 distinct {playable_url}, each one https link of a playable of the selected advertiser.',
+        'playable_list holds 1-5 distinct {playable_url}, each one link (no spaces or credentials) of a playable of the selected advertiser.',
       );
   });
 }
@@ -169,7 +180,7 @@ export function checkDisclaimer(d: unknown, found: Violation[], collect: Collect
     if (!obj(d) || Object.keys(d).some(k => !['disclaimer_type', 'disclaimer_text', 'disclaimer_clickable_texts'].includes(k)))
       invalid(
         'disclaimer',
-        'disclaimer holds disclaimer_type (TEXT_ONLY or TEXT_LINK), disclaimer_text and disclaimer_clickable_texts only.',
+        'disclaimer holds disclaimer_type (TEXT_ONLY or TEXT_LINK), disclaimer_text and disclaimer_clickable_texts only. A disclaimer added to an ad cannot be removed (TikTok: "the disclaimer cannot be deleted"), so an empty or null disclaimer is no request.',
       );
   });
   if (!shaped) return;
@@ -211,13 +222,13 @@ export function checkDisclaimer(d: unknown, found: Violation[], collect: Collect
             typeof c.text === 'string' &&
             !!c.text.trim() &&
             width(c.text) <= 40 &&
-            (c.url === undefined || cleanUrl(c.url)),
+            (c.url === undefined || plainUrl(c.url)),
         ) ||
         clicks.reduce((n: number, c: JsonObject) => n + width(String(c.text)), 0) > 40)
     )
       invalid(
         'disclaimer.disclaimer_clickable_texts',
-        'disclaimer_clickable_texts holds 1-3 {text, url}: texts of at most 40 characters together, each url an https link.',
+        'disclaimer_clickable_texts holds 1-3 {text, url}: texts of at most 40 characters together, each url a link (no spaces or credentials).',
       );
   });
   collect(found, () => {
@@ -274,11 +285,6 @@ export const namesPartner = (ac: unknown): boolean =>
 /** The add-on cards of a request as the end card read takes them (the same list route: "Get portfolios or end cards within an ad account"). */
 export const addOnCards = (list: unknown): JsonObject[] =>
   (Array.isArray(list) ? list : []).filter((e): e is JsonObject => obj(e) && typeof e.card_id === 'string').map(e => ({end_card_id: e.card_id}));
-/** The cards a request names beside its end cards: what the portfolio read is asked for. */
-export const portfolioAsked = (b: JsonObject): unknown[] => [
-  ...(Array.isArray(b.end_card_list) ? b.end_card_list : []),
-  ...addOnCards(b.interactive_add_on_list),
-];
 
 /**
  * The add-on cards are the advertiser's and are no end cards (checked against the state the review read, at prepare and again at execute):
@@ -335,17 +341,8 @@ export function checkCustomIdentityState(b: JsonObject, group: JsonObject, data:
       'Identity ' + String(ac.identity_id) + ' (CUSTOMIZED_USER) was not returned for the selected advertiser.',
       {identity_id: ac.identity_id},
     );
-  // A custom identity may carry no availability status: it is refused only on a status that says otherwise (as the catalog creatives do).
-  if (typeof info.available_status === 'string' && info.available_status !== 'AVAILABLE')
-    invalid(
-      'ad_configuration.identity_id',
-      'Identity ' + String(ac.identity_id) + ' is not available (' + info.available_status.slice(0, 40) + ').',
-    );
-  if (info.is_gpppa === true)
-    invalid(
-      'ad_configuration.identity_id',
-      'Identity ' + String(ac.identity_id) + ' is a government, politician or political party account, which cannot run ads.',
-    );
+  // "Get info about an identity" (get-info-about-an-identity, read 2026-12-06): available_status is "only valid for TT_USER and BC_AUTH_TT" and is_gpppa is
+  // about Spark Ads, so neither judges a CUSTOMIZED_USER identity: it is found by the read and TikTok decides the rest.
 }
 
 /**
@@ -383,11 +380,16 @@ export const tiktokPlayableAllowlistNotice =
 export const tiktokPartnerAllowlistNotice =
   'Viewability and brand safety partners are an allowlist-only feature of TikTok: an advertiser that is not on its allowlist is refused with code 40118, and nothing is created or changed. TikTok accepts a change of a partner only before the ad passes review and becomes active.';
 export const tiktokDisclaimerNotice =
-  'Once added to an ad, a disclaimer cannot be removed, and its type (TEXT_ONLY or TEXT_LINK) cannot change.';
+  'Once added to an ad, a disclaimer cannot be removed and its type (TEXT_ONLY or TEXT_LINK) cannot change; its text (and url) can be updated.';
 export const tiktokTrackingUrlNotice =
   'The tracking URLs are the advertiser’s own and are sent as given; they are shown here, and kept in logs, without the values of their credential and signing parameters.';
 export const tiktokCustomIdentityNote =
   'A non-Spark ad under a custom identity: the ad group does not deliver on the TikTok placement, which TikTok no longer accepts for new ads of this kind. TikTok decides the call to action it accepts for this ad type.';
+/** The note of a create whose ad group's placements the read could not prove either way (no placement claim), and of an edit (existing ads "remain unaffected and editable"). */
+export const tiktokCustomIdentityPlainNote =
+  'A non-Spark ad under a custom identity. TikTok decides the call to action it accepts for this ad type.';
+export const tiktokCustomIdentityEditNote =
+  'A non-Spark ad under a custom identity; the identity is kept as the ad’s read holds it. TikTok decides the call to action it accepts for this ad type.';
 
 /** The features of a request that only an allowlist opens, as the allowlist refusal names them (end cards and kept creatives are src/tiktok-smart-plus-push.ts's). */
 export function allowlistExtras(plan?: CompiledRequest): string[] {
@@ -409,10 +411,15 @@ export const tiktokExtrasAllowlistRefusal = (features: string[]): string =>
  * The review's part for the creative features of a request (what the request names, as the review shows it): one key per feature, only for the
  * ones the request uses, so that a request that uses none is reviewed exactly as before.
  */
-export function extrasImpact(b: JsonObject): JsonObject {
+export function extrasImpact(b: JsonObject, how: {edit?: boolean; offTikTok?: boolean} = {}): JsonObject {
   const out: JsonObject = {},
     ac = obj(b.ad_configuration) ? b.ad_configuration : obj(b.ad_configuration_patch) ? b.ad_configuration_patch : {};
-  if (isCustomIdentityAd(b)) out.custom_identity = {identity_id: ac.identity_id, note: tiktokCustomIdentityNote};
+  // The placement sentence only where the ad group's row proved it (`offTikTok`); an edit reads no ad group and makes no placement claim.
+  if (isCustomIdentityAd(b))
+    out.custom_identity = {
+      identity_id: ac.identity_id,
+      note: how.edit ? tiktokCustomIdentityEditNote : how.offTikTok ? tiktokCustomIdentityNote : tiktokCustomIdentityPlainNote,
+    };
   if (Array.isArray(b.call_to_action_list) && isCustomIdentityAd(b))
     out.call_to_action_list = b.call_to_action_list.map(c => (obj(c) ? c.call_to_action : null));
   if (Array.isArray(b.interactive_add_on_list))

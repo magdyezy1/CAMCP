@@ -125,6 +125,50 @@ test('a partner is never refused locally for the allowlist: TikTok’s 40118 dec
     assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
   }));
 
+// S2-6: the secret in a tracking link is hidden wherever AMCP shows or keeps it, and is sent to TikTok intact (it is the advertiser's own link).
+test('the signing values of a tracking link are in no review data, audit row or job record, and reach TikTok intact', async () =>
+  withFixture(async f => {
+    const secret = 'https://track.example.test/c?sig=SECRET&x-amz-signature=SECRET';
+    const p = await f.prepared(tracked({click_tracking_url: secret}));
+    assert.ok(!JSON.stringify(p.data).includes('SECRET'), 'neither the displayed request nor the impact holds the secret');
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM audit').all()).includes('SECRET'), 'audit rows');
+    assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM jobs').all()).includes('SECRET'), 'job records');
+    assert.equal(f.writes[0].ad_configuration.tracking_info.click_tracking_url, secret, 'the request TikTok received');
+  }));
+
+// S1-1 (the lead's review): an edit that sets a real partner the ad does not hold is a paid third-party service and asks for spend_change_confirmed; one
+// restated from a read that holds it, and UNSET, ask for nothing. A paused create asks nothing, as every paused TikTok create: no spend until activation.
+test('an edit that sets a partner the ad does not hold asks for spend_change_confirmed, and one the read holds or UNSET asks for nothing', async () =>
+  withFixture(async f => {
+    const set = partner => ({
+      smart_plus_ad_id: '5100',
+      ad_configuration: {
+        tracking_info: {
+          viewability_postbid_partner: partner,
+          ...(partner === 'IAS' ? {viewability_vast_url: 'https://vast.example.test/v.xml'} : {}),
+          brand_safety_postbid_partner: 'UNSET',
+          tracking_pixel_id: '0',
+        },
+      },
+    });
+    // (a) IAS over an UNSET read: the flag is asked for, and execute without it is refused.
+    const a = await f.prepared(set('IAS'), EDIT);
+    assert.equal(a.data.execute_requirements.spend_change_confirmed, true);
+    assertRefused(await f.execute(a.data.review_id), 'SPEND_CONFIRMATION_REQUIRED', {writes: () => f.writes.length});
+    // (c) UNSET asks for nothing.
+    const c = await f.prepared(set('UNSET'), EDIT);
+    assert.ok(!c.data.execute_requirements.spend_change_confirmed);
+    // (b) A whole configuration restated from a read that already holds IAS: the partner is the read's own.
+    f.ads[5100].ad_configuration.tracking_info = {
+      ...f.ads[5100].ad_configuration.tracking_info,
+      viewability_postbid_partner: 'IAS',
+      viewability_vast_url: 'https://vast.example.test/v.xml',
+    };
+    const b = await f.prepared({smart_plus_ad_id: '5100', ad_configuration: {creative_auto_add_toggle: false}}, EDIT);
+    assert.ok(!b.data.execute_requirements.spend_change_confirmed);
+  }));
+
 test('an edit takes the same URLs and partners: the enumeration is refused with its own field, a link is sent as given', async () =>
   withFixture(async f => {
     const config = tracking_info => ({smart_plus_ad_id: '5100', ad_configuration: {tracking_info}});
