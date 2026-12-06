@@ -4,6 +4,7 @@ import {providerOf} from './provider-adapters.js';
 import {deliveryStops} from './spend-effects.js';
 // A provider's effects (ARC-01 phase B, wave 4c): its adapter's writes hooks, asked where this stage named it.
 import {providerHooks} from './provider-hooks.js';
+import {readRole} from './review-state-core.js';
 
 /**
  * Effects a person should see before approving a reviewed write (WRT-05 Stage B): it deletes or removes something,
@@ -139,6 +140,8 @@ export function writeEffects(plan: CompiledRequest, state?: unknown[]): WriteEff
     // Deleting what is already paused, archived or removed stops nothing; an unknown current status may serve.
     stops =
       !inert &&
+      // A deletion that removes a limit widens delivery and stops none (r25-gate49-findings B2).
+      !(destructive && providerHooks(plan.gateway)?.writes?.widensOnDelete?.(plan) === true) &&
       (changes.length > 0 ||
         (destructive &&
           delivery.serving &&
@@ -240,7 +243,13 @@ function countedLabel(plan: CompiledRequest, declared: DeclaredOperation | undef
     : count + ' resources (' + plan.method + ' ' + plan.path + ')';
 }
 /** The record of the account a review read (a currency marks it), or undefined. */
-export function accountRecord(state: unknown[]): JsonObject | undefined {
+export function accountRecord(state: unknown[], reads?: readonly unknown[]): JsonObject | undefined {
+  // r25-gate49-findings B1: with the reads the state came from, a PARENT's row (X's line item, read for a criterion's delete) is no account: it
+  // holds a currency of its own and was shown as the account's name. The role is `readRole`'s.
+  if (reads) {
+    const own = state.filter((_, i) => readRole(reads[i]) !== 'parent');
+    if (own.length < state.length) return accountRecord(own);
+  }
   const find = (v: unknown, depth: number): JsonObject | undefined => {
     if (depth > 5) return undefined;
     if (Array.isArray(v)) {

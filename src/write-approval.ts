@@ -651,6 +651,7 @@ export function approvalView(store: Store, actor: Actor, reviewId: unknown): Jso
       s.plan,
       Array.isArray(s.parts[0]?.state) ? s.parts[0]!.state : [],
       storedAccountOf(store, actor, s.plan.gateway, s.plan.accountId, s.review.connection_id),
+      Array.isArray(s.review.reads) ? s.review.reads : undefined,
     ),
     // A group the service built from the trees it read (r25-fr-listings) keeps the digest it was prepared with. What is approved is that digest
     // and every part of it; the first part's request is one target's, and says nothing of the others (the Opus review, S3-3).

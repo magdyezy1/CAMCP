@@ -194,6 +194,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'prerequisites',
       'servingEdit',
       'snapshots',
+      // r25-gate49-findings B2: deleting a targeting criterion widens delivery and stops none.
+      'widensOnDelete',
     ],
     // The spending policy's: a creative's activation field.
     linkedin_native_action: ['accountPath', 'activationRule', 'bulk', 'confirms', 'operation'],

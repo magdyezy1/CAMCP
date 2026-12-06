@@ -24,7 +24,7 @@ const put = (o, key, value) => {
   for (const k of keys.slice(0, -1)) t = t[k] ??= {};
   t[keys.at(-1)] = structuredClone(value);
 };
-function fixture({readBack} = {}) {
+function fixture({readBack, validation} = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 86).toString('base64')),
     records = new Map(),
     requests = [],
@@ -104,6 +104,8 @@ function fixture({readBack} = {}) {
           });
         return Response.json({...(rows.length ? {results: rows} : {}), fieldMask: m[1]});
       }
+      // A validate-only request (the prepare's provider check) is answered by the test's own refusal, when it gives one.
+      if (body.validateOnly && validation) return validation(body);
       writes.push({path, body});
       const kind = path.split('/').at(-1).replace(':mutate', '');
       const results = body.operations.map(op => {
@@ -331,6 +333,92 @@ test('a SET action is accepted at prepare with the allowlist note, shown as its 
     assert.equal((await f.verify(p)).data.status, 'verified');
     const bad = await f.prepare('rules', [{create: {action: {operation: 'SET', value: -1}}}]);
     assert.equal(bad.error?.code, 'INVALID_GOOGLE_VALUE_RULE');
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-gate49-findings A (gate 49 live check, 2026-12-06): Google's opaque answer to a SET rule at the prepare's provider check is its allowlist
+// answer for the account, so the check's meaning says that and quotes the note, not "correct the request and prepare it again". A precise
+// field error of the same review keeps the correction text.
+const googleFailure = (code, message) =>
+  Response.json(
+    {
+      error: {
+        code: 400,
+        message,
+        status: 'INVALID_ARGUMENT',
+        details: [
+          {
+            '@type': 'type.googleapis.com/google.ads.googleads.v23.errors.GoogleAdsFailure',
+            errors: [
+              {
+                errorCode: code,
+                message,
+                location: {fieldPathElements: [{fieldName: 'operations', index: 0}]},
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {status: 400},
+  );
+const checked = (f, operation) =>
+  f.call('amcp_write', {
+    action: 'prepare',
+    gateway,
+    provider_check: true,
+    arguments: {
+      action: 'google_ads_v23_conversion_value_rule_mutate_conversion_value_rules',
+      account_id: '123',
+      payload: {operations: [{create: {action: operation}}]},
+    },
+  });
+test('a provider check that rejects a SET rule with Google’s opaque answer says it is the allowlist answer, and asks for no correction', async () => {
+  const f = fixture({
+    validation: () => googleFailure({requestError: 'UNKNOWN'}, 'The error code is not in this version.'),
+  });
+  try {
+    const p = await checked(f, {operation: 'SET', value: 10});
+    assert.equal(
+      p.data.provider_check.status,
+      'provider_rejected',
+      JSON.stringify(p.data.provider_check).slice(0, 500),
+    );
+    const meaning = p.data.provider_check.meaning;
+    assert.match(meaning, /allowlist/);
+    assert.match(meaning, /nothing was sent/i);
+    assert.ok(meaning.includes(p.data.creative_impact.allowlist_note), 'the note is quoted');
+    assert.doesNotMatch(meaning, /correct what provider_errors|prepare it again/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a provider check that names a real field error of a SET rule keeps its correction meaning', async () => {
+  const f = fixture({validation: () => googleFailure({fieldError: 'REQUIRED'}, 'Required field is missing.')});
+  try {
+    const p = await checked(f, {operation: 'SET', value: 10});
+    assert.equal(
+      p.data.provider_check.status,
+      'provider_rejected',
+      JSON.stringify(p.data.provider_check).slice(0, 500),
+    );
+    assert.match(p.data.provider_check.meaning, /correct what provider_errors and field_paths name/);
+    assert.doesNotMatch(p.data.provider_check.meaning, /allowlist/);
+  } finally {
+    f.store.close();
+  }
+});
+test('a rejected ADD rule, which carries no allowlist note, keeps its correction meaning', async () => {
+  const f = fixture({
+    validation: () => googleFailure({requestError: 'UNKNOWN'}, 'The error code is not in this version.'),
+  });
+  try {
+    const p = await checked(f, {operation: 'ADD', value: 1});
+    assert.equal(p.data.provider_check.status, 'provider_rejected');
+    assert.match(p.data.provider_check.meaning, /correct what provider_errors and field_paths name/);
   } finally {
     f.store.close();
   }

@@ -18,7 +18,7 @@ const criterion = {
   operator_type: 'EQ',
 };
 
-function setup(lineItemStatus = 'PAUSED') {
+function setup(lineItemStatus = 'PAUSED', lineItemExtra: JsonObject = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 72).toString('base64'));
   store.putConnection(
     admin,
@@ -49,7 +49,7 @@ function setup(lineItemStatus = 'PAUSED') {
         const id = path.split('/').at(-1)!;
         return Response.json({
           data: path.includes('/line_items/')
-            ? {id, entity_status: lineItemStatus, campaign_id: 'p994w'}
+            ? {id, entity_status: lineItemStatus, campaign_id: 'p994w', ...lineItemExtra}
             : {id, line_item_id: 'xm3fw', targeting_type: 'LOCATION', targeting_value: '01bf5c1e56ac186d'},
         });
       }
@@ -209,6 +209,45 @@ test('X deleting a targeting criterion reads its line item and asks for spend_ch
     const run = (await x.service.call('amcp_write', {...args, spend_change_confirmed: true}, actor)) as any;
     assert.equal(run.success, true, JSON.stringify(run).slice(0, 400));
     assert.equal(x.writes(), 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+// r25-gate49-findings B (gate 49 live check, 2026-12-06): the line item the delete reads is the criterion's parent, so it names no account;
+// removing a criterion widens delivery, so it stops nothing; and a line item whose end_time has passed says it has ended.
+const reviewText = (p: any) => JSON.stringify([p.data.summary, p.data.execute_requirements, p.data.effects]);
+test('X criterion delete: the line item is not the account, the delete stops no delivery, and stays destructive and irreversible', async () => {
+  const x = setup('ACTIVE', {name: '4654_Launch Phase_Synthetic', currency: 'USD', end_time: '2999-01-01T00:00:00Z'});
+  try {
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await x.prepare(remove)) as any;
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    assert.equal(p.data.summary.account?.name, undefined, JSON.stringify(p.data.summary));
+    assert.doesNotMatch(String(p.data.summary.text), /Launch Phase/);
+    assert.equal(p.data.effects?.stops_delivery, false);
+    assert.doesNotMatch(reviewText(p), /"stops_delivery":true|stops delivery/i);
+    assert.equal(p.data.effects?.destructive, true);
+    assert.equal(p.data.effects?.irreversible, true);
+    assert.equal(p.data.execute_requirements.confirmed, true);
+    // A line item still running keeps the wording "served at once".
+    assert.match(JSON.stringify(p.data.execute_requirements), /served at once/);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('X criterion delete on a line item whose end_time has passed says it has ended and still asks for the spend flag', async () => {
+  const x = setup('ACTIVE', {name: 'Old', currency: 'USD', end_time: '2024-03-14T00:00:00Z'});
+  try {
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await x.prepare(remove)) as any;
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+    const reasons = JSON.stringify(p.data.execute_requirements);
+    assert.match(reasons, /has ended/);
+    assert.match(reasons, /only if (?:it is|its end_time is) extended/);
+    assert.doesNotMatch(reasons, /served at once/);
   } finally {
     x.store.close();
   }

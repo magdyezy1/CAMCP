@@ -2058,6 +2058,12 @@ export interface WriteReviewHooks {
   /** A write the provider documents as a deletion on a route that is not one (TikTok's status update to DELETE). */
   deletes?(plan: CompiledRequest): boolean;
   /**
+   * Whether a deletion removes a limit, not an object that serves (X's targeting criterion, r25-gate49-findings B2): deleting it widens who is
+   * reached and stops no delivery. The deletion stays destructive and irreversible; only the stop-delivery claim is dropped (the spend
+   * acknowledgement is `servingEdit`'s). Stateless; false for anything it cannot read.
+   */
+  widensOnDelete?(plan: CompiledRequest): boolean;
+  /**
    * What a write changes beyond its target (Snapchat's creative edits and segment replacements, Meta's creative
    * choices), or undefined; refuses a replacement that would reset what it omits.
    */

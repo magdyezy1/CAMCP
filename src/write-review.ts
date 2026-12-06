@@ -1,5 +1,6 @@
 import {accountReadKey, sharedAccountRead} from './account-read-memo.js';
 import {readRole} from './review-state-core.js';
+import {allowlistMeaning} from './allowlist-notes.js';
 import {unsupportedProviderAlias} from './retired-provider-actions.js';
 import {checkSpendPolicy, describeExceeded, exceededCaps, workspaceOwner} from './spend-policy.js';
 import {randomUUID} from 'node:crypto';
@@ -1975,7 +1976,12 @@ export class WriteReviewService {
       ...(earlier?.completed.length ? {duplicate_warning: repeatedCreateWarning(earlier.completed)} : {}),
       // free, or unknown (the provider decides); a name an object holds never gets here (NAME_ALREADY_USED).
       ...(nameCheck ? {name_check: nameCheck} : {}),
-      summary: reviewSummary(plan, state, storedAccountOf(this.store, actor, plan.gateway, plan.accountId, c.id)),
+      summary: reviewSummary(
+        plan,
+        state,
+        storedAccountOf(this.store, actor, plan.gateway, plan.accountId, c.id),
+        reads,
+      ),
       ...(found ? {found_automatically: found} : {}),
       effect: effectClass(plan, state),
       ...(effects ? {effects} : {}),
@@ -1992,7 +1998,9 @@ export class WriteReviewService {
                       checkRefusedForAccess(providerCheck)
                       ? 'The provider refused the validation request for this login or route (reason is the error code), so the review is prepared without that check. Nothing was rejected and nothing was applied. Preparing again will not help: execute will be refused the same way unless the access changes (the login’s permission for this account, or the route).'
                       : 'The provider could not be asked to validate this request just now (reason is the error code), so the review is prepared without that check. Nothing was rejected and nothing was applied. Prepare again to try the check again; execute still reads the state again, and the provider may still refuse the write.'
-                    : 'The provider rejected this request without applying it. This review cannot be executed: correct what provider_errors and field_paths name (the response holds the provider’s whole answer when it is small enough), and prepare it again.',
+                    : // r25-gate49-findings A: an opaque refusal of a review that carries an allowlist note is the platform's answer for the account.
+                      (allowlistMeaning(providerCheck, creativeImpact, effects) ??
+                      'The provider rejected this request without applying it. This review cannot be executed: correct what provider_errors and field_paths name (the response holds the provider’s whole answer when it is small enough), and prepare it again.'),
             },
           }
         : {}),
