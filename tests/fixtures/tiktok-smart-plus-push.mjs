@@ -197,7 +197,7 @@ export function pushWorld() {
     // r25-m4b-smartcreative: an app install ad group, where a playable is valid.
     306: {
       adgroup_id: '306',
-      campaign_id: '80',
+      campaign_id: '82',
       promotion_type: 'APP_ANDROID',
       optimization_goal: 'INSTALL',
       app_id: '777',
@@ -208,6 +208,13 @@ export function pushWorld() {
   const campaigns = {
     80: {campaign_id: '80', operation_status: 'DISABLE'},
     81: {campaign_id: '81', operation_status: 'DISABLE'},
+    // The app install campaign of ad group 306 (its ads read the campaign).
+    82: {
+      campaign_id: '82',
+      operation_status: 'DISABLE',
+      objective_type: 'APP_PROMOTION',
+      app_promotion_type: 'APP_INSTALL',
+    },
   };
   /** An ad as TikTok reads it: the standard configuration, and what the caller changes. */
   const row = (id, group, creatives, extra = {}) => ({
@@ -286,28 +293,23 @@ export function pushWorld() {
     }),
     // r25-m4b-smartcreative (A4, E12): a non-Spark ad under a custom identity, in the Pangle-only group 302. Its identity is in ad_configuration; its
     // read carries it in each creative too (as the catalog read does: UNVERIFIED for this ad type until the live check LV-43).
-    5150: row(
-      '5150',
-      '302',
-      [video('v-1', 'img-1', {identity_type: 'CUSTOMIZED_USER', identity_id: 'custom-1'})],
-      {
-        ad_name: 'Custom identity ad',
-        ad_text_list: texts('Custom sale'),
-        ad_configuration: {
-          identity_type: 'CUSTOMIZED_USER',
-          identity_id: 'custom-1',
-          creative_auto_add_toggle: false,
-          creative_auto_enhancement_strategy_list: ['VIDEO_QUALITY'],
-          utm_params: [
-            {key: 'utm_source', value: 'tiktok'},
-            {key: 'utm_campaign', value: '__CAMPAIGN_NAME__'},
-          ],
-          tracking_info: {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'},
-          product_specific_type: 'UNSET',
-        },
-        call_to_action_list: [{call_to_action: 'LEARN_MORE'}],
+    5150: row('5150', '302', [video('v-1', 'img-1', {identity_type: 'CUSTOMIZED_USER', identity_id: 'custom-1'})], {
+      ad_name: 'Custom identity ad',
+      ad_text_list: texts('Custom sale'),
+      ad_configuration: {
+        identity_type: 'CUSTOMIZED_USER',
+        identity_id: 'custom-1',
+        creative_auto_add_toggle: false,
+        creative_auto_enhancement_strategy_list: ['VIDEO_QUALITY'],
+        utm_params: [
+          {key: 'utm_source', value: 'tiktok'},
+          {key: 'utm_campaign', value: '__CAMPAIGN_NAME__'},
+        ],
+        tracking_info: {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'},
+        product_specific_type: 'UNSET',
       },
-    ),
+      call_to_action_list: [{call_to_action: 'LEARN_MORE'}],
+    }),
     // An authorized creator's post, as a Spark Ad from a post.
     5130: row('5130', '300', [post('9501', 'SINGLE_VIDEO', {identity_type: 'AUTH_CODE', identity_id: 'ac-1'})], {
       ad_name: 'Creator post',
@@ -728,7 +730,8 @@ export function pushWorld() {
         return refusal('The app or advertiser is not on the allowlist for accessing the feature.', 40118);
       const id = String(5600 + writes.length);
       // An ad under a custom identity reads back with the identity of its ad_configuration in each creative (UNVERIFIED live: LV-43).
-      const custom = b.ad_configuration?.identity_type === 'CUSTOMIZED_USER' && b.ad_configuration.catalog_creative_toggle !== true;
+      const custom =
+        b.ad_configuration?.identity_type === 'CUSTOMIZED_USER' && b.ad_configuration.catalog_creative_toggle !== true;
       ads[id] = {
         smart_plus_ad_id: id,
         adgroup_id: b.adgroup_id,

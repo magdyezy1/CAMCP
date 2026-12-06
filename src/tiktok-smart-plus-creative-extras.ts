@@ -132,7 +132,13 @@ export function checkCtaList(list: unknown, found: Violation[], collect: Collect
 }
 
 /** `interactive_add_on_list` (A10): exactly one `{card_id}` ("Size range: 0-1"), and none beside end cards, which TikTok would ignore it for. */
-export function checkAddOns(list: unknown, endCards: unknown, found: Violation[], collect: Collect, invalid: Invalid): void {
+export function checkAddOns(
+  list: unknown,
+  endCards: unknown,
+  found: Violation[],
+  collect: Collect,
+  invalid: Invalid,
+): void {
   collect(found, () => {
     if (
       !Array.isArray(list) ||
@@ -177,7 +183,10 @@ export function checkPlayables(list: unknown, found: Violation[], collect: Colle
 /** `disclaimer` (A10): its type and the text or the clickable texts the type needs, with the page's lengths. */
 export function checkDisclaimer(d: unknown, found: Violation[], collect: Collect, invalid: Invalid): void {
   const shaped = collect(found, () => {
-    if (!obj(d) || Object.keys(d).some(k => !['disclaimer_type', 'disclaimer_text', 'disclaimer_clickable_texts'].includes(k)))
+    if (
+      !obj(d) ||
+      Object.keys(d).some(k => !['disclaimer_type', 'disclaimer_text', 'disclaimer_clickable_texts'].includes(k))
+    )
       invalid(
         'disclaimer',
         'disclaimer holds disclaimer_type (TEXT_ONLY or TEXT_LINK), disclaimer_text and disclaimer_clickable_texts only. A disclaimer added to an ad cannot be removed (TikTok: "the disclaimer cannot be deleted"), so an empty or null disclaimer is no request.',
@@ -236,12 +245,21 @@ export function checkDisclaimer(d: unknown, found: Violation[], collect: Collect
       x.disclaimer_type === 'TEXT_LINK' &&
       (clicks === undefined || (clicksOk && !(clicks as JsonObject[]).every(c => c.url !== undefined)))
     )
-      invalid('disclaimer.disclaimer_clickable_texts', 'A TEXT_LINK disclaimer needs disclaimer_clickable_texts, each with its url.');
+      invalid(
+        'disclaimer.disclaimer_clickable_texts',
+        'A TEXT_LINK disclaimer needs disclaimer_clickable_texts, each with its url.',
+      );
   });
 }
 
 /** `ad_configuration.auto_disclaimer_types` (A10): one of EMISSION and DISCOUNT, with catalog creatives; the Auto-Model catalog is the state's. */
-export function checkAutoDisclaimer(ac: JsonObject, at: string, found: Violation[], collect: Collect, invalid: Invalid): void {
+export function checkAutoDisclaimer(
+  ac: JsonObject,
+  at: string,
+  found: Violation[],
+  collect: Collect,
+  invalid: Invalid,
+): void {
   const v = ac.auto_disclaimer_types;
   if (v === undefined) return;
   collect(found, () => {
@@ -250,12 +268,21 @@ export function checkAutoDisclaimer(ac: JsonObject, at: string, found: Violation
   });
   collect(found, () => {
     if (ac.catalog_creative_toggle !== true)
-      invalid(at + 'auto_disclaimer_types', 'auto_disclaimer_types goes with catalog creatives (catalog_creative_toggle true).');
+      invalid(
+        at + 'auto_disclaimer_types',
+        'auto_disclaimer_types goes with catalog creatives (catalog_creative_toggle true).',
+      );
   });
 }
 
 /** The third-party tracking keys of `tracking_info` (A13): https URLs, and the partners with the VAST URL IAS needs. Each is a rule of its own. */
-export function checkTrackingExtras(t: JsonObject, at: string, found: Violation[], collect: Collect, invalid: Invalid): void {
+export function checkTrackingExtras(
+  t: JsonObject,
+  at: string,
+  found: Violation[],
+  collect: Collect,
+  invalid: Invalid,
+): void {
   for (const k of urlKeys)
     collect(found, () => {
       if (t[k] !== undefined && !cleanUrl(t[k]))
@@ -280,11 +307,15 @@ export function checkTrackingExtras(t: JsonObject, at: string, found: Violation[
 export const namesPartner = (ac: unknown): boolean =>
   obj(ac) &&
   obj(ac.tracking_info) &&
-  partnerPairs.some(([p]) => (ac.tracking_info as JsonObject)[p] !== undefined && (ac.tracking_info as JsonObject)[p] !== 'UNSET');
+  partnerPairs.some(
+    ([p]) => (ac.tracking_info as JsonObject)[p] !== undefined && (ac.tracking_info as JsonObject)[p] !== 'UNSET',
+  );
 
 /** The add-on cards of a request as the end card read takes them (the same list route: "Get portfolios or end cards within an ad account"). */
 export const addOnCards = (list: unknown): JsonObject[] =>
-  (Array.isArray(list) ? list : []).filter((e): e is JsonObject => obj(e) && typeof e.card_id === 'string').map(e => ({end_card_id: e.card_id}));
+  (Array.isArray(list) ? list : [])
+    .filter((e): e is JsonObject => obj(e) && typeof e.card_id === 'string')
+    .map(e => ({end_card_id: e.card_id}));
 
 /**
  * The add-on cards are the advertiser's and are no end cards (checked against the state the review read, at prepare and again at execute):
@@ -296,13 +327,19 @@ export function checkAddOnState(list: unknown, data: JsonObject[], invalid: Inva
     const id = e.end_card_id as string,
       row = rows.find(r => r.id === id);
     if (!row)
-      throw new MirrorError('STATE_TARGET_MISMATCH', 'Add-on card ' + id + ' was not returned for the selected advertiser.', {
-        card_id: id,
-      });
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'Add-on card ' + id + ' was not returned for the selected advertiser.',
+        {
+          card_id: id,
+        },
+      );
     if (row.type === 'END_CARD')
       invalid(
         'interactive_add_on_list',
-        'Portfolio ' + id + ' is an end card: name it in end_card_list; interactive_add_on_list takes a card or sticker.',
+        'Portfolio ' +
+          id +
+          ' is an end card: name it in end_card_list; interactive_add_on_list takes a card or sticker.',
       );
   });
 }
@@ -359,7 +396,9 @@ export function checkExtrasState(
   if (b.playable_list !== undefined && !(kind.app || kind.minis))
     invalid(
       'playable_list',
-      'Playable ads are valid for app promotion ads (an app install ad group) and Growth Max ad groups; ad group ' + id + ' is neither.',
+      'Playable ads are valid for app promotion ads (an app install ad group) and Growth Max ad groups; ad group ' +
+        id +
+        ' is neither.',
     );
   if (b.disclaimer !== undefined && includesTikTokPlacement(group) === false)
     invalid(
@@ -370,7 +409,9 @@ export function checkExtrasState(
   if (ac.auto_disclaimer_types !== undefined && !kind.catalog)
     invalid(
       'ad_configuration.auto_disclaimer_types',
-      'auto_disclaimer_types are valid only for a catalog ad group (an Auto-Model catalog); ad group ' + id + ' has no catalog.',
+      'auto_disclaimer_types are valid only for a catalog ad group (an Auto-Model catalog); ad group ' +
+        id +
+        ' has no catalog.',
     );
 }
 
@@ -395,7 +436,10 @@ export const tiktokCustomIdentityEditNote =
 export function allowlistExtras(plan?: CompiledRequest): string[] {
   if (!plan || !obj(plan.body)) return [];
   const b = plan.body,
-    named = [obj(b.ad_configuration) ? b.ad_configuration : undefined, obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined];
+    named = [
+      obj(b.ad_configuration) ? b.ad_configuration : undefined,
+      obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined,
+    ];
   return [
     ...(b.playable_list !== undefined ? ['playable_list (playable ads)'] : []),
     ...(named.some(namesPartner) ? ['a viewability or brand safety partner in tracking_info'] : []),
@@ -418,7 +462,11 @@ export function extrasImpact(b: JsonObject, how: {edit?: boolean; offTikTok?: bo
   if (isCustomIdentityAd(b))
     out.custom_identity = {
       identity_id: ac.identity_id,
-      note: how.edit ? tiktokCustomIdentityEditNote : how.offTikTok ? tiktokCustomIdentityNote : tiktokCustomIdentityPlainNote,
+      note: how.edit
+        ? tiktokCustomIdentityEditNote
+        : how.offTikTok
+          ? tiktokCustomIdentityNote
+          : tiktokCustomIdentityPlainNote,
     };
   if (Array.isArray(b.call_to_action_list) && isCustomIdentityAd(b))
     out.call_to_action_list = b.call_to_action_list.map(c => (obj(c) ? c.call_to_action : null));
@@ -435,9 +483,10 @@ export function extrasImpact(b: JsonObject, how: {edit?: boolean; offTikTok?: bo
     out.disclaimer = {
       disclaimer_type: b.disclaimer.disclaimer_type ?? null,
       text,
-      clickable_texts: (Array.isArray(b.disclaimer.disclaimer_clickable_texts) ? b.disclaimer.disclaimer_clickable_texts : []).map(
-        c => (obj(c) ? {text: c.text ?? null, url: shown(c.url)} : null),
-      ),
+      clickable_texts: (Array.isArray(b.disclaimer.disclaimer_clickable_texts)
+        ? b.disclaimer.disclaimer_clickable_texts
+        : []
+      ).map(c => (obj(c) ? {text: c.text ?? null, url: shown(c.url)} : null)),
       note: tiktokDisclaimerNotice,
     };
   }

@@ -38,7 +38,9 @@ test('an add-on card the advertiser holds is read from the portfolio list, revie
     const p = await f.prepared(payload);
     const reads = listReads(f);
     assert.equal(reads.length, 1);
-    assert.deepEqual(JSON.parse(new URLSearchParams(reads[0].search).get('filtering')).creative_portfolio_ids, ['8890']);
+    assert.deepEqual(JSON.parse(new URLSearchParams(reads[0].search).get('filtering')).creative_portfolio_ids, [
+      '8890',
+    ]);
     assert.deepEqual(p.data.creative_impact.interactive_add_ons, {card_ids: ['8890']});
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x.error ?? x).slice(0, 600));
@@ -116,6 +118,7 @@ test('a playable on a website ad group is refused from the ad group read: the pa
 test('a playable on an APP_INSTALL ad group is prepared, with playable_url in the request it sends', async () =>
   withFixture(async f => {
     // The WEB-group refusal is pinned just above (field playable_list, "app promotion").
+    f.behaviour.extrasAllowlisted = true; // playable_list is allowlist-only: TikTok's answer decides
     const payload = spark({adgroup_id: '306', playable_list: [{playable_url: 'https://play.example.test/p.html'}]});
     const p = await f.prepared(payload);
     assert.deepEqual(p.data.creative_impact.playables?.playable_urls, ['https://play.example.test/p.html']);
@@ -127,7 +130,10 @@ test('a playable on an APP_INSTALL ad group is prepared, with playable_url in th
 // ---------------------------------------------------------------------------------------------------------------------------
 // disclaimer
 // ---------------------------------------------------------------------------------------------------------------------------
-const textOnly = (text = 'Terms apply. See the offer page.') => ({disclaimer_type: 'TEXT_ONLY', disclaimer_text: {text}});
+const textOnly = (text = 'Terms apply. See the offer page.') => ({
+  disclaimer_type: 'TEXT_ONLY',
+  disclaimer_text: {text},
+});
 const textLink = (url = 'https://shop.example.test/terms?id=1&x-signature=abc123secret') => ({
   disclaimer_type: 'TEXT_LINK',
   disclaimer_text: {text: 'Terms apply, see '},
@@ -142,7 +148,10 @@ test('a disclaimer is shown in the review with the signing value of its link hid
     assert.equal(shown.disclaimer_type, 'TEXT_LINK');
     assert.equal(shown.clickable_texts[0].text, 'the terms');
     // The request the review holds is what is sent, link included; the impact the person reads shows the link without its signing value.
-    assert.ok(!JSON.stringify(p.data.creative_impact).includes('abc123secret'), 'the signing value is not in the impact');
+    assert.ok(
+      !JSON.stringify(p.data.creative_impact).includes('abc123secret'),
+      'the signing value is not in the impact',
+    );
     assert.match(shown.note, /cannot be removed/);
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x.error ?? x).slice(0, 600));
@@ -183,8 +192,15 @@ test('the shape of a disclaimer: its type, its text of at most 90 characters, it
 
 test('a disclaimer is refused where the ad group leaves out the TikTok placement, and accepted on automatic placement', async () =>
   withFixture(async f => {
-    // 302 delivers on Pangle only. 300 is automatic placement (which includes TikTok), 303 chose TikTok.
-    const out = await f.prepare(spark({adgroup_id: '302', disclaimer: textOnly()}));
+    // 302 delivers on Pangle only (a Spark Ad is refused there before the disclaimer is judged, so the ad is under a custom identity).
+    // 300 is automatic placement (which includes TikTok), 303 chose TikTok.
+    const under = ad(
+      [{creative_info: {ad_format: 'SINGLE_VIDEO', video_info: {video_id: 'v-1'}, image_info: [{web_uri: 'img-1'}]}}],
+      {adgroup_id: '302', ad_text_list: texts('Spring sale'), disclaimer: textOnly()},
+      {identity_type: 'CUSTOMIZED_USER', identity_id: 'custom-1'},
+    );
+    delete under.ad_configuration.call_to_action_id;
+    const out = await f.prepare(under);
     assertRefused(out, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(out.error.details.field, 'disclaimer');
     assert.match(out.error.message, /TikTok placement/);
@@ -234,10 +250,7 @@ test('a change of the type of a disclaimer the ad holds is refused with its own 
 test('a disclaimer of 50 CJK characters and one with an http link are accepted', async () =>
   withFixture(async f => {
     assert.equal((await f.prepare(spark({disclaimer: textOnly('条'.repeat(50))}))).success, true);
-    assert.equal(
-      (await f.prepare(spark({disclaimer: textLink('http://shop.example.test/terms')}))).success,
-      true,
-    );
+    assert.equal((await f.prepare(spark({disclaimer: textLink('http://shop.example.test/terms')}))).success, true);
     assertRefused(await f.prepare(spark({disclaimer: textOnly('条'.repeat(91))})), 'INVALID_TIKTOK_SMART_PLUS_AD');
   }));
 

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
-import {pushFixture, ad, post} from './fixtures/tiktok-smart-plus-push.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
+import {pushFixture, ad, post, owner} from './fixtures/tiktok-smart-plus-push.mjs';
 
 /**
  * Third-party tracking in an Upgraded Smart+ ad (package r25-m4b-smartcreative; matrix A13). API for Business v1.3, read 2026-12-06: "Create an
@@ -44,7 +45,11 @@ test('https tracking URLs are shown in the review with their signing values hidd
     assert.ok(!p.data.execute_requirements.spend_change_confirmed, 'a paused create needs no spend flag (Q14)');
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x.error ?? x).slice(0, 600));
-    assert.equal(f.writes[0].ad_configuration.tracking_info.click_tracking_url, clicks, 'the link is sent as it was given');
+    assert.equal(
+      f.writes[0].ad_configuration.tracking_info.click_tracking_url,
+      clicks,
+      'the link is sent as it was given',
+    );
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
   }));
@@ -60,20 +65,34 @@ test('a tracking URL that is not one https link is refused with its own field be
       'a list': ['https://track.example.test/c'],
       'a link over 2048 characters': 'https://track.example.test/' + 'a'.repeat(2048),
     };
-    for (const key of ['impression_tracking_url', 'click_tracking_url', 'viewability_vast_url', 'brand_safety_vast_url'])
+    for (const key of [
+      'impression_tracking_url',
+      'click_tracking_url',
+      'viewability_vast_url',
+      'brand_safety_vast_url',
+    ])
       for (const [name, value] of Object.entries(cases)) {
         const r = await f.prepare(tracked({[key]: value}));
         assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-        assert.ok(hasField(r, 'ad_configuration.tracking_info.' + key), key + ' ' + name + ': ' + fieldsOf(r).join(', '));
+        assert.ok(
+          hasField(r, 'ad_configuration.tracking_info.' + key),
+          key + ' ' + name + ': ' + fieldsOf(r).join(', '),
+        );
       }
     assert.equal(f.requests.length, 0);
   }));
 
-test('a viewability or brand safety partner: its enumeration, the VAST URL IAS needs, and the pixel of a website ad stays refused', async () =>
+test('a viewability or brand safety partner: its enumeration and the VAST URL IAS needs', async () =>
   withFixture(async f => {
     const cases = {
-      'a partner TikTok does not list': [{viewability_postbid_partner: 'ACME'}, 'ad_configuration.tracking_info.viewability_postbid_partner'],
-      'a lower case partner': [{brand_safety_postbid_partner: 'ias'}, 'ad_configuration.tracking_info.brand_safety_postbid_partner'],
+      'a partner TikTok does not list': [
+        {viewability_postbid_partner: 'ACME'},
+        'ad_configuration.tracking_info.viewability_postbid_partner',
+      ],
+      'a lower case partner': [
+        {brand_safety_postbid_partner: 'ias'},
+        'ad_configuration.tracking_info.brand_safety_postbid_partner',
+      ],
       'IAS without its VAST URL (viewability)': [
         {viewability_postbid_partner: 'IAS'},
         'ad_configuration.tracking_info.viewability_vast_url',
@@ -82,8 +101,7 @@ test('a viewability or brand safety partner: its enumeration, the VAST URL IAS n
         {brand_safety_postbid_partner: 'IAS'},
         'ad_configuration.tracking_info.brand_safety_vast_url',
       ],
-      // The pixel of a website ad is its ad group's (src/tiktok-smart-plus-pixels.ts): this package changes nothing about that.
-      'a pixel on a website ad': [{tracking_pixel_id: '7001'}, 'ad_configuration.tracking_info.tracking_pixel_id'],
+      // The pixel of a website ad is its ad group's (src/tiktok-smart-plus-pixels.ts, tests/tiktok-smart-plus-tracking.test.mjs): not changed here.
     };
     for (const [name, [info, field]] of Object.entries(cases)) {
       const r = await f.prepare(tracked(info));
@@ -130,7 +148,10 @@ test('the signing values of a tracking link are in no review data, audit row or 
   withFixture(async f => {
     const secret = 'https://track.example.test/c?sig=SECRET&x-amz-signature=SECRET';
     const p = await f.prepared(tracked({click_tracking_url: secret}));
-    assert.ok(!JSON.stringify(p.data).includes('SECRET'), 'neither the displayed request nor the impact holds the secret');
+    assert.ok(
+      !JSON.stringify(p.data).includes('SECRET'),
+      'neither the displayed request nor the impact holds the secret',
+    );
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM audit').all()).includes('SECRET'), 'audit rows');
     assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM jobs').all()).includes('SECRET'), 'job records');
@@ -141,6 +162,16 @@ test('the signing values of a tracking link are in no review data, audit row or 
 // restated from a read that holds it, and UNSET, ask for nothing. A paused create asks nothing, as every paused TikTok create: no spend until activation.
 test('an edit that sets a partner the ad does not hold asks for spend_change_confirmed, and one the read holds or UNSET asks for nothing', async () =>
   withFixture(async f => {
+    // The default ask_mode is never, which asks for no spend flag; this test is about the spending gate.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    // A paused create naming a real partner asks nothing: no spend until activation, and activation asks.
+    const created = await f.prepared(
+      tracked({viewability_postbid_partner: 'DOUBLE_VERIFY', brand_safety_postbid_partner: 'ZEFR'}),
+    );
+    assert.ok(
+      !created.data.execute_requirements.spend_change_confirmed,
+      'a paused create naming a partner asks nothing',
+    );
     const set = partner => ({
       smart_plus_ad_id: '5100',
       ad_configuration: {
@@ -176,7 +207,11 @@ test('an edit takes the same URLs and partners: the enumeration is refused with 
     assertRefused(bad, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.ok(hasField(bad, 'ad_configuration.tracking_info.brand_safety_postbid_partner'), fieldsOf(bad).join(', '));
     const http = await f.prepare(
-      config({click_tracking_url: 'http://track.example.test/c', brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'}),
+      config({
+        click_tracking_url: 'http://track.example.test/c',
+        brand_safety_postbid_partner: 'UNSET',
+        tracking_pixel_id: '0',
+      }),
       EDIT,
     );
     assertRefused(http, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});

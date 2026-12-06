@@ -387,7 +387,8 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   else kind = checkSparkCreatives(body.creative_list, found, false, custom ? 'custom' : 'spark');
   checkAdTexts(body.ad_text_list, kind, found, true);
   if (custom) checkCustomIdentity(body, found, collect, invalid);
-  if (custom && body.call_to_action_list !== undefined && !staticCta) checkCtaList(body.call_to_action_list, found, collect, invalid);
+  if (custom && body.call_to_action_list !== undefined && !staticCta)
+    checkCtaList(body.call_to_action_list, found, collect, invalid);
   if (body.interactive_add_on_list !== undefined)
     checkAddOns(body.interactive_add_on_list, body.end_card_list, found, collect, invalid);
   if (body.playable_list !== undefined) checkPlayables(body.playable_list, found, collect, invalid);
@@ -671,7 +672,9 @@ export function checkSparkCreatives(
         collect(found, () =>
           invalid(
             at + '.' + key,
-            '"' + key + '" belongs to the ad’s ad_configuration under a custom identity: a creative of such an ad names no identity.',
+            '"' +
+              key +
+              '" belongs to the ad’s ad_configuration under a custom identity: a creative of such an ad names no identity.',
           ),
         );
     if (named && mode !== 'spark' && ci.aigc_disclosure_type !== undefined)
@@ -1196,7 +1199,10 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
     });
   // The end cards the ad names (r25-m4b-endcards): each is read from the advertiser's own portfolio list, and none is read when the ad has none.
   // The add-on cards the ad names are read from the same list (r25-m4b-smartcreative, A10), by their IDs.
-  reads.push(...endCardReads(id, b.end_card_list), ...endCardReads(id, addOnCards(b.interactive_add_on_list)).map(r => ({...r, addOn: true as const})));
+  reads.push(
+    ...endCardReads(id, b.end_card_list),
+    ...endCardReads(id, addOnCards(b.interactive_add_on_list)).map(r => ({...r, addOn: true as const})),
+  );
   // The pixel list, when the ad names a pixel (r25-m4-smartedits, T5); the ad group it is judged against is read above.
   const pixel = tiktokAdPixel(b.ad_configuration);
   if (pixel !== undefined) reads.push(tiktokAdPixelRead(id, pixel));
@@ -1755,12 +1761,12 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
         String(ac.identity_id) +
         ' (a non-Spark ad)'
       : catalogCreatives
-      ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' +
-        String(leadCreative(b.creative_list) ? leadCreativeInfo(b.creative_list)?.identity_id : ac.identity_id) +
-        ')'
-      : push
-        ? creatives(b).length + ' uploaded creative(s) (Spark Ads Push)'
-        : creatives(b).length + ' existing TikTok post(s)',
+        ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' +
+          String(leadCreative(b.creative_list) ? leadCreativeInfo(b.creative_list)?.identity_id : ac.identity_id) +
+          ')'
+        : push
+          ? creatives(b).length + ' uploaded creative(s) (Spark Ads Push)'
+          : creatives(b).length + ' existing TikTok post(s)',
     // The post of an upload is published under the identity: ads only keeps it off the profile, and OFF puts it there too (the owner's O1).
     profile = push
       ? dark === 'OFF'

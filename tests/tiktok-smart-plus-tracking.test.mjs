@@ -565,12 +565,24 @@ test('S3-6: the exemption from the spend field-name match is for the two postbid
   // r25-m4b-smartcreative (S1-1): `readRestated` no longer exempts a partner. A partner is the read's own only when the ad's read holds that value (judged
   // with the state, and failing closed with none); one the read holds asks for nothing, and one it does not hold asks.
   const readOf = partner => [
-    {data: {list: [{smart_plus_ad_id: '5200', ad_configuration: {tracking_info: {viewability_postbid_partner: partner}}}]}},
+    {
+      data: {
+        list: [{smart_plus_ad_id: '5200', ad_configuration: {tracking_info: {viewability_postbid_partner: partner}}}],
+      },
+    },
   ];
-  assert.equal(spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('IAS')), undefined, 'the read already holds IAS');
-  assertRefused(spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('UNSET')), 'SPEND_CONFIRMATION_REQUIRED', {
-    message: /spend_change_confirmed/,
-  });
+  assert.equal(
+    spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('IAS')),
+    undefined,
+    'the read already holds IAS',
+  );
+  assertRefused(
+    spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('UNSET')),
+    'SPEND_CONFIRMATION_REQUIRED',
+    {
+      message: /spend_change_confirmed/,
+    },
+  );
   assertRefused(spendConfirmationError({...bidBesidePartner, readRestated: true}), 'SPEND_CONFIRMATION_REQUIRED', {
     message: /spend_change_confirmed/,
   });

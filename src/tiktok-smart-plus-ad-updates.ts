@@ -673,7 +673,11 @@ function configurationPrerequisites(
   });
   // An ad under a custom identity takes no profile choice: a dark_post_status that differs from what its read holds is refused (A4).
   collect(found, () => {
-    if (spark.custom && config.dark_post_status !== undefined && !sameValue(current.dark_post_status, config.dark_post_status))
+    if (
+      spark.custom &&
+      config.dark_post_status !== undefined &&
+      !sameValue(current.dark_post_status, config.dark_post_status)
+    )
       invalid(
         'ad_configuration.dark_post_status',
         'dark_post_status is valid only for Spark Ads Push; an ad under a custom identity takes none.',
@@ -982,7 +986,11 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
           collect(found, () =>
             invalid(
               at + k,
-              '"' + k + '" belongs to ad_configuration under a custom identity: a creative of ad ' + ad + ' names no identity.',
+              '"' +
+                k +
+                '" belongs to ad_configuration under a custom identity: a creative of ad ' +
+                ad +
+                ' names no identity.',
             ),
           );
       else {
@@ -1021,7 +1029,12 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
     obj(row.disclaimer) && ['TEXT_ONLY', 'TEXT_LINK'].includes(String(row.disclaimer.disclaimer_type))
       ? String(row.disclaimer.disclaimer_type)
       : undefined;
-  if (b.disclaimer !== undefined && heldDisclaimer !== undefined && obj(b.disclaimer) && b.disclaimer.disclaimer_type !== heldDisclaimer)
+  if (
+    b.disclaimer !== undefined &&
+    heldDisclaimer !== undefined &&
+    obj(b.disclaimer) &&
+    b.disclaimer.disclaimer_type !== heldDisclaimer
+  )
     collect(found, () =>
       invalid(
         'disclaimer.disclaimer_type',
@@ -1385,9 +1398,13 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
       identity = {
         identity_type: ac.identity_type,
         identity_id: ac.identity_id,
-        ...(ac.identity_authorized_bc_id !== undefined ? {identity_authorized_bc_id: ac.identity_authorized_bc_id} : {}),
+        ...(ac.identity_authorized_bc_id !== undefined
+          ? {identity_authorized_bc_id: ac.identity_authorized_bc_id}
+          : {}),
       };
-    source.creative_list = source.creative_list.map((c: JsonObject) => ({creative_info: {...identity, ...(c.creative_info as JsonObject)}}));
+    source.creative_list = source.creative_list.map((c: JsonObject) => ({
+      creative_info: {...identity, ...(c.creative_info as JsonObject)},
+    }));
   }
   Object.assign(expected, tiktokSmartPlusAdProjection(source, kind));
   // Settings the update page does not list are never sent and must read back as they were: a change is a mismatch that names the key.
@@ -1441,7 +1458,10 @@ const partners = ['brand_safety_postbid_partner', 'viewability_postbid_partner']
 function partnerChanged(plan: CompiledRequest, state?: readonly unknown[]): boolean {
   if (!tiktokSmartPlusAdUpdateKind(plan) || !obj(plan.body)) return false;
   const row = state === undefined ? undefined : adOf(plan, [...state]),
-    held = obj(row?.ad_configuration) && obj(row.ad_configuration.tracking_info) ? row.ad_configuration.tracking_info : undefined;
+    held =
+      obj(row?.ad_configuration) && obj(row.ad_configuration.tracking_info)
+        ? row.ad_configuration.tracking_info
+        : undefined;
   return [plan.body.ad_configuration, plan.body.ad_configuration_patch].some(
     ac =>
       obj(ac) &&
@@ -1509,7 +1529,10 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
   // already hold is a paid third-party service and asks for spend_change_confirmed.
   exemptFromSpendTextMatch: plan => {
     const names = keyNames({query: plan.query, body: plan.body});
-    return names.some(name => partners.includes(name)) && names.every(name => partners.includes(name) || !spendWords.test(name));
+    return (
+      names.some(name => partners.includes(name)) &&
+      names.every(name => partners.includes(name) || !spendWords.test(name))
+    );
   },
   spendConfirmation: {
     needed: (plan, state) => partnerChanged(plan, state),

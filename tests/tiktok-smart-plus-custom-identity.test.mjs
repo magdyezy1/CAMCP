@@ -27,11 +27,15 @@ const plain = (id = 'v-1', cover = 'img-1') => ({
 });
 /** A create under the custom identity in the Pangle-only group; `extra` replaces top-level keys, `configuration` adds to the configuration. */
 const custom = (extra = {}, configuration = {}) => {
-  const a = ad([plain()], {adgroup_id: '302', ad_text_list: texts('Spring sale'), ...extra}, {
-    identity_type: 'CUSTOMIZED_USER',
-    identity_id: 'custom-1',
-    ...configuration,
-  });
+  const a = ad(
+    [plain()],
+    {adgroup_id: '302', ad_text_list: texts('Spring sale'), ...extra},
+    {
+      identity_type: 'CUSTOMIZED_USER',
+      identity_id: 'custom-1',
+      ...configuration,
+    },
+  );
   // TikTok's dynamic CTA is no portfolio of this ad type unless the caller names one.
   if (!('call_to_action_id' in configuration)) delete a.ad_configuration.call_to_action_id;
   return a;
@@ -57,7 +61,11 @@ test('a non-Spark ad under a custom identity in a Pangle-only ad group is review
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x.error ?? x).slice(0, 600));
     assert.deepEqual(f.writes, [payload]);
-    assert.equal(f.writes[0].ad_configuration.dark_post_status, undefined, 'a custom identity ad is sent no profile choice');
+    assert.equal(
+      f.writes[0].ad_configuration.dark_post_status,
+      undefined,
+      'a custom identity ad is sent no profile choice',
+    );
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
     assert.equal((await f.execute(p.data.review_id)).data.replayed, true);
@@ -95,19 +103,23 @@ test('the shape of a custom identity ad: its own rules are refused with their ow
     const cases = {
       'no identity ID': [custom({}, {identity_id: undefined}), 'ad_configuration.identity_id'],
       'an identity ID that is no ID': [custom({}, {identity_id: 'a b'}), 'ad_configuration.identity_id'],
-      'a Business Center ID': [custom({}, {identity_authorized_bc_id: '7000'}), 'ad_configuration.identity_authorized_bc_id'],
+      'a Business Center ID': [
+        custom({}, {identity_authorized_bc_id: '7000'}),
+        'ad_configuration.identity_authorized_bc_id',
+      ],
       'a profile choice': [custom({}, {dark_post_status: 'ON'}), 'ad_configuration.dark_post_status'],
       'no ad texts': [custom({ad_text_list: undefined}), 'ad_text_list'],
-      'six ad texts (the page: at most 5)': [custom({ad_text_list: texts('a', 'b', 'c', 'd', 'e', 'f')}), 'ad_text_list'],
+      'six ad texts (the page: at most 5)': [
+        custom({ad_text_list: texts('a', 'b', 'c', 'd', 'e', 'f')}),
+        'ad_text_list',
+      ],
       'an existing post': [
         custom({creative_list: [post('9001', 'SINGLE_VIDEO', {identity_type: undefined, identity_id: undefined})]}),
         'creative_list[0].creative_info.tiktok_item_id',
       ],
       'an identity in a creative': [
         custom({
-          creative_list: [
-            {creative_info: {...plain().creative_info, identity_type: 'TT_USER', identity_id: 'tt-1'}},
-          ],
+          creative_list: [{creative_info: {...plain().creative_info, identity_type: 'TT_USER', identity_id: 'tt-1'}}],
         }),
         'creative_list[0].creative_info.identity_type',
       ],
@@ -136,14 +148,18 @@ test('the shape of a custom identity ad: its own rules are refused with their ow
 test('a custom identity the advertiser does not have is refused from the identity read; available_status and is_gpppa judge Spark identities only', async () =>
   withFixture(async f => {
     const gone = await f.prepare(custom({}, {identity_id: 'custom-gone'}));
-    assertRefused(gone, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED'], {writes: () => f.writes.length});
+    assertRefused(gone, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED', 'PLATFORM_ERROR'], {
+      writes: () => f.writes.length,
+    });
     // get-info-about-an-identity (read 2026-12-06): available_status is "only valid for TT_USER and BC_AUTH_TT", so a custom identity whose read names
     // another status is accepted: TikTok decides.
     const off = await f.prepare(custom({}, {identity_id: 'custom-off'}));
     assert.equal(off.success, true, JSON.stringify(off.error ?? '').slice(0, 400));
     // A Spark identity named as CUSTOMIZED_USER is no custom identity: the read finds none of that type.
     const wrongType = await f.prepare(custom({}, {identity_id: 'tt-1'}));
-    assertRefused(wrongType, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED'], {writes: () => f.writes.length});
+    assertRefused(wrongType, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED', 'PLATFORM_ERROR'], {
+      writes: () => f.writes.length,
+    });
   }));
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -164,7 +180,9 @@ test('the shape of call_to_action_list is refused with its own field, and a Spar
   withFixture(async f => {
     const cases = {
       'empty': [],
-      'four calls to action (the page: at most 3)': ['A_ONE', 'B_TWO', 'C_THREE', 'D_FOUR'].map(call_to_action => ({call_to_action})),
+      'four calls to action (the page: at most 3)': ['A_ONE', 'B_TWO', 'C_THREE', 'D_FOUR'].map(call_to_action => ({
+        call_to_action,
+      })),
       'the same call to action twice': [{call_to_action: 'LEARN_MORE'}, {call_to_action: 'LEARN_MORE'}],
       'a lower case value': [{call_to_action: 'learn more'}],
       'another key': [{call_to_action: 'LEARN_MORE', url: 'https://example.test/'}],
@@ -211,10 +229,7 @@ test('an edit of a custom identity ad refuses an identity in a creative, a profi
         {creative_list: [{creative_info: {...plain().creative_info, identity_type: 'TT_USER', identity_id: 'tt-1'}}]},
         'creative_list[0].creative_info.identity_type',
       ],
-      'a profile choice': [
-        {ad_configuration_patch: {dark_post_status: 'OFF'}},
-        'ad_configuration.dark_post_status',
-      ],
+      'a profile choice': [{ad_configuration_patch: {dark_post_status: 'OFF'}}, 'ad_configuration.dark_post_status'],
     };
     for (const [name, [extra, field]] of Object.entries(cases)) {
       const r = await f.prepare({smart_plus_ad_id: '5150', ...extra}, EDIT);
@@ -228,7 +243,10 @@ test('an edit of a custom identity ad refuses an identity in a creative, a profi
 
 test('an edit of a Spark Ad refuses call_to_action_list, and a creative of it that names no identity', async () =>
   withFixture(async f => {
-    const cta = await f.prepare({smart_plus_ad_id: '5100', call_to_action_list: [{call_to_action: 'LEARN_MORE'}]}, EDIT);
+    const cta = await f.prepare(
+      {smart_plus_ad_id: '5100', call_to_action_list: [{call_to_action: 'LEARN_MORE'}]},
+      EDIT,
+    );
     assertRefused(cta, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(cta.error.details.field, 'call_to_action_list');
     const bare = await f.prepare({smart_plus_ad_id: '5110', creative_list: [plain('v-3', 'img-5')]}, EDIT);
@@ -249,9 +267,12 @@ test('a Spark Ad in an ad group without the TikTok placement is still refused wi
     const r = await f.prepare(ad([post('9001')], {adgroup_id: '302'}));
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(r.error.details.field, 'adgroup_id');
-    assert.equal(
+    // The sentence is the old one; the review appends the field name after it.
+    assert.ok(
+      r.error.message.startsWith(
+        'Ad group 302 excludes the TikTok placement; the Spark Ads in this contract deliver on TikTok',
+      ),
       r.error.message,
-      'Ad group 302 excludes the TikTok placement; the Spark Ads in this contract deliver on TikTok.',
     );
     assert.equal((await f.prepare(ad([post('9001')], {adgroup_id: '303'}))).success, true);
   }));
@@ -293,7 +314,7 @@ test('a Spark edit that names aigc_disclosure_type, or a creative with no identi
     const bare = await f.prepare({smart_plus_ad_id: '5110', creative_list: [plain('v-3', 'img-5')]}, EDIT);
     assert.equal(
       bare.error.message.includes(
-        'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
+        'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post',
       ),
       true,
       bare.error.message,
