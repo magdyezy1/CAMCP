@@ -730,7 +730,7 @@ export function catalogAdgroupCheck(
           apps: app_config,
           // What the guide says that AMCP sends without judging (create-upgraded-smart-catalog-ads-with-website-and-app-optimization, read 2026-12-05): the goals are
           // CONVERT and VALUE (VALUE with optimization_event SHOPPING), the ads’ landing page is a universal link or an Android App Link, and generic catalogs take IMAGE or
-          // TEMPLATE_VIDEO media settings. TikTok’s answer decides; the ad’s identity in ad_configuration as a custom identity is not qualified yet.
+          // TEMPLATE_VIDEO media settings. TikTok’s answer decides; a custom identity of a non-Spark ad is qualified, in ad_configuration (r25-m4b-smartcreative).
           website_and_app_note: websiteAndAppNote,
         }
       : {}),

@@ -1000,7 +1000,7 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
           collect(found, () =>
             invalid(
               at + 'aigc_disclosure_type',
-              '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; custom identities are not qualified.',
+              '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; a custom identity (CUSTOMIZED_USER) goes in ad_configuration, and its creatives name no identity.',
             ),
           );
         if (!named.length) {
@@ -1008,8 +1008,8 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
             invalid(
               at + 'identity_type',
               post
-                ? 'identity_type must be TT_USER, BC_AUTH_TT or AUTH_CODE for an existing post; custom identities are not qualified.'
-                : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
+                ? 'identity_type must be TT_USER, BC_AUTH_TT or AUTH_CODE for an existing post; a custom identity (CUSTOMIZED_USER) goes in ad_configuration, and its ad is made of uploads, never an existing post.'
+                : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); a custom identity (CUSTOMIZED_USER) goes in ad_configuration and its creatives name no identity, and an authorization-code identity names an existing post.',
             ),
           );
           collect(found, () =>

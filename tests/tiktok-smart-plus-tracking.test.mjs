@@ -1615,32 +1615,58 @@ test('an unlisted sub-key of tracking_info blocks the edit, naming it, until the
 test('review S1-1: a key that differs from the read must be one AMCP qualifies; one equal to the read is a restate', async () => {
   const f = editsFixture();
   try {
-    const refused = async (ad_configuration, field) => {
+    // A wrong value of a qualified key (a partner outside the enum, a URL that breaks the rule) is a plain value error, not "AMCP qualifies no change of it".
+    const refused = async (ad_configuration, field, valueError = false) => {
       const r = await f.prepare({smart_plus_ad_id: '5101', ad_configuration});
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, field, JSON.stringify(ad_configuration));
       assert.equal(
-        r.error.details.alternatives.some(a => a.kind === 'not_qualified'),
-        true,
+        (r.error.details.alternatives ?? []).some(a => a.kind === 'not_qualified'),
+        !valueError,
       );
+      assert.equal(/qualifies no change/.test(r.error.message), !valueError);
+      if (valueError) assert.notEqual(r.error.details.kind, 'impossible');
     };
     await refused({identity_id: 'other-account'}, 'ad_configuration.identity_id');
     await refused({product_set_id: '888'}, 'ad_configuration.product_set_id');
-    await refused({catalog_creative_toggle: true}, 'ad_configuration.catalog_creative_toggle');
-    await refused({product_info_enabled: 'CATALOG'}, 'ad_configuration.product_info_enabled');
+    // TikTok's own limit, not AMCP's: an edit cannot give a non-catalog ad a catalog (a catalog lives on a catalog ad group). Impossible, with the route that works.
+    for (const [ad_configuration, key] of [
+      [{catalog_creative_toggle: true}, 'catalog_creative_toggle'],
+      [{product_info_enabled: 'CATALOG'}, 'product_info_enabled'],
+      [{product_specific_type: 'ALL'}, 'product_specific_type'],
+    ]) {
+      const r = await f.prepare({smart_plus_ad_id: '5101', ad_configuration});
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, 'ad_configuration.' + key);
+      assert.equal(r.error.details.kind, 'impossible', key);
+      assert.doesNotMatch(r.error.message, /qualifies no change/, key);
+      const alts = r.error.details.alternatives ?? [];
+      assert.equal(
+        alts.some(a => a.kind === 'not_qualified'),
+        false,
+        key,
+      );
+      assert.ok(
+        alts.some(a => a.kind === 'amcp_route' && /created in a catalog ad group/.test(a.text)),
+        key,
+      );
+    }
     await refused(
       {tracking_info: {click_tracking_url: 'redirect.example.test/?u='}},
       'ad_configuration.tracking_info.click_tracking_url',
+      true,
     );
     await refused(
       {tracking_info: {impression_tracking_url: 'https://user:pass@track.example.test/i'}},
       'ad_configuration.tracking_info.impression_tracking_url',
+      true,
     );
     await refused(
       // r25-m4b-smartcreative: DOUBLE_VERIFY, IAS and ZEFR are TikTok's enumeration ("Enum values", create-an-upgraded-smart-ad, read 2026-12-06) and are
       // taken; a value outside it stays refused.
       {tracking_info: {viewability_postbid_partner: 'ACME'}},
       'ad_configuration.tracking_info.viewability_postbid_partner',
+      true,
     );
     await refused({tracking_info: {tracking_app_id: '5000'}}, 'ad_configuration.tracking_info.tracking_app_id');
     // A URL without credentials (http too: TikTok's pages state no scheme rule), and a partner at UNSET, are qualified changes.
