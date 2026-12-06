@@ -647,6 +647,8 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
   let optimizationEvent: string | undefined,
     trafficGoal: string | undefined,
     valueGoal = false;
+  // The canonical bid type and window of a VALUE brief (read through the recipe's choices, never the raw text).
+  let deepBid: string | undefined, vboWindow: string | undefined;
   if (pixel) {
     set.rule('pixel_id', () => {
       if (!numeric(b.pixel_id)) invalid('Use the numeric ID of a pixel of this advertiser.', 'pixel_id');
@@ -668,17 +670,22 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
         : 'CONVERT';
       valueGoal = chosen === 'VALUE';
       if (chosen !== undefined) {
+        // Both are read as every choice input is, so a folded value gives the listed one (recipeEnum names the field of a value outside the list).
+        const spec = (key: string) => (definition.inputs as Readonly<Record<string, RecipeInputSpec>>)[key]!;
         set.rule('deep_bid_type', () => {
+          deepBid = given(b.deep_bid_type)
+            ? (recipeEnum(b, 'deep_bid_type', spec('deep_bid_type')) as string)
+            : undefined;
           if (!valueGoal) {
-            if (given(b.deep_bid_type)) invalid('deep_bid_type belongs to the VALUE goal.', 'deep_bid_type');
-          } else if (!tiktokValueDeepBidTypes.includes(b.deep_bid_type))
+            if (deepBid !== undefined) invalid('deep_bid_type belongs to the VALUE goal.', 'deep_bid_type');
+          } else if (deepBid === undefined)
             invalid('A VALUE brief needs deep_bid_type: ' + tiktokValueDeepBidTypes.join(', ') + '.', 'deep_bid_type');
         });
         set.rule('roas_bid', () => {
           if (!given(b.roas_bid)) {
-            if (valueGoal && b.deep_bid_type === 'VO_MIN_ROAS')
+            if (valueGoal && deepBid === 'VO_MIN_ROAS')
               invalid('deep_bid_type VO_MIN_ROAS needs roas_bid: a number from 0.01 to 1000.', 'roas_bid');
-          } else if (!valueGoal || b.deep_bid_type !== 'VO_MIN_ROAS')
+          } else if (!valueGoal || deepBid !== 'VO_MIN_ROAS')
             invalid('roas_bid is for the VALUE goal with deep_bid_type VO_MIN_ROAS only.', 'roas_bid');
           else if (
             typeof b.roas_bid !== 'number' ||
@@ -690,9 +697,8 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
         });
         set.rule('vbo_window', () => {
           if (!given(b.vbo_window)) return;
+          vboWindow = recipeEnum(b, 'vbo_window', spec('vbo_window')) as string;
           if (!valueGoal) invalid('vbo_window belongs to the VALUE goal.', 'vbo_window');
-          else if (!tiktokValueWindows.includes(b.vbo_window))
-            invalid('vbo_window is ' + tiktokValueWindows.join(' or ') + '.', 'vbo_window');
         });
       }
     }
@@ -803,9 +809,9 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
           ...(pixel ? {pixel_id: b.pixel_id, optimization_event: optimizationEvent} : {}),
           ...(valueGoal
             ? {
-                deep_bid_type: b.deep_bid_type,
+                deep_bid_type: deepBid,
                 ...(given(b.roas_bid) ? {roas_bid: b.roas_bid} : {}),
-                ...(given(b.vbo_window) ? {vbo_window: b.vbo_window} : {}),
+                ...(vboWindow !== undefined ? {vbo_window: vboWindow} : {}),
               }
             : {}),
           // The advertiser's keywords, as the contract of the ad group takes them (the brief's own order).
@@ -892,7 +898,7 @@ function compileSmartPlus(b: JsonObject, kind: 'traffic' | 'conversions' | 'sear
           : 'Maximum delivery uses the ad group’s daily budget to seek clicks on your keywords. It does not optimize purchases or guarantee results. Activation is separate.'
         : valueGoal
           ? 'Value-based optimization uses the campaign’s daily budget to seek the value of the chosen purchase event, bidding by ' +
-            String(b.deep_bid_type) +
+            String(deepBid) +
             (given(b.roas_bid) ? ' with a target ROAS of ' + String(b.roas_bid) : '') +
             '. It does not guarantee a return or a result. Activation is separate.'
           : pixel
