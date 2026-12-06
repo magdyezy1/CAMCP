@@ -1,7 +1,8 @@
 // microsoft_location_targets: POST /CampaignManagement/v13/CampaignCriterions (Microsoft Advertising v13
 // AddCampaignCriterions, CriterionType Targets) adding a positive location to a paused Search campaign (CMP-03). The
 // decisive state is the campaign's current location criteria (GetCampaignCriterionsByIds, CriterionType Location),
-// which the add extends and which decide whether a location is already targeted.
+// which the add extends and which decide whether a location is already targeted. The same family now also adds, updates and
+// deletes the other criterion types at the campaign and the ad group (r25-ms-criteria); this descriptor stays the location add.
 const campaignPath = '/CampaignManagement/v13/Campaigns/QueryByIds',
   criteriaPath = '/CampaignManagement/v13/CampaignCriterions/QueryByIds',
   writePath = '/CampaignManagement/v13/CampaignCriterions';
@@ -16,7 +17,8 @@ const criterion = (Id, LocationId) => ({
 
 export default {
   family: 'microsoft_location_targets',
-  risk: 'settings',
+  // The family asks for spend_change_confirmed for a bid multiplier or a widened target (r25-ms-criteria), so its evidence is money evidence.
+  risk: 'budget',
   gateway: 'microsoft_ads_native_action',
   account: '123',
   connection: {accountCustomers: {123: '456'}, scopes: ['https://ads.microsoft.com/msads.manage']},
@@ -47,7 +49,10 @@ export default {
     if (path === campaignPath)
       return {json: {Campaigns: body.CampaignIds.map(id => (id === '501' ? structuredClone(state.campaign) : null))}};
     if (path === criteriaPath) {
-      const own = state.criteria.filter(r => r.CampaignId === body.CampaignId),
+      // Each criterion type is read by its own name (Location, Radius, ...); the review reads the types a location add unions with.
+      const own = state.criteria.filter(
+          r => r.CampaignId === body.CampaignId && r.Criterion.Type.replace(/Criterion$/, '') === body.CriterionType,
+        ),
         rows =
           body.CampaignCriterionIds === null
             ? own

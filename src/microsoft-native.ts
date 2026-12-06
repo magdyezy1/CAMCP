@@ -299,7 +299,9 @@ function id(v: unknown, key: string) {
     fail(key + ' must be a positive signed 64-bit decimal ID supplied as a string.');
 }
 function ids(v: unknown, key: string) {
-  if (!Array.isArray(v) || !v.length || v.length > 100) fail(key + ' needs 1–100 IDs.');
+  // Microsoft takes 1000 AdGroupCriterionIds a call (Delete and Get AdGroupCriterions pages) and 100 of every other list.
+  const max = key === 'AdGroupCriterionIds' ? 1000 : 100;
+  if (!Array.isArray(v) || !v.length || v.length > max) fail(key + ' needs 1–' + max + ' IDs.');
   v.forEach(x => id(x, key));
   if (new Set(v).size !== v.length) fail(key + ' must not contain duplicate IDs.');
 }
@@ -780,9 +782,9 @@ export function validateMicrosoftResponse(plan: CompiledRequest, result: Transpo
   }
   // A campaign without location criteria may answer its whole-set read (no IDs asked) with null: an empty set.
   if (
-    c.name === 'GetCampaignCriterionsByIds' &&
+    c.kind?.endsWith('Criterions') &&
     value === null &&
-    (plan.body as JsonObject).CampaignCriterionIds == null
+    (plan.body as JsonObject)[c.kind.slice(0, -1) + 'Ids'] == null
   )
     return;
   if (
@@ -795,7 +797,7 @@ export function validateMicrosoftResponse(plan: CompiledRequest, result: Transpo
       {},
       502,
     );
-  if (c.name === 'GetCampaignCriterionsByIds') validateMicrosoftCriteria(plan, d);
+  if (['GetCampaignCriterionsByIds', 'GetAdGroupCriterionsByIds'].includes(c.name)) validateMicrosoftCriteria(plan, d);
   if (state && c.kind === 'Campaigns' && value.some(v => v?.CampaignType !== undefined && v.CampaignType !== 'Search'))
     throw new MirrorError(
       'STATE_TARGET_MISMATCH',
