@@ -445,7 +445,7 @@ export const sameValue = (read: unknown, final: unknown): boolean =>
 
 const urlKeys = ['viewability_vast_url', 'brand_safety_vast_url', 'impression_tracking_url', 'click_tracking_url'];
 const partnerKeys = ['viewability_postbid_partner', 'brand_safety_postbid_partner'];
-// A tracking URL a caller may set (HTTPS, no credentials) is `cleanUrl` of src/tiktok-smart-plus-creative-extras.ts (r25-m4b-smartcreative).
+// A tracking URL a caller may set (an absolute URL, no credentials, no scheme rule) is `cleanUrl` of src/tiktok-smart-plus-creative-extras.ts (r25-m4b-smartcreative).
 /**
  * The keys of the configuration an edit ends with that DIFFER from the read, judged by what AMCP qualifies (r25-restate-verbatim, review S1-1): a key equal
  * to the read is a restate, exempt from any typing; a key that differs is a change, and the page listing it does not make it qualified. Qualified, at the
@@ -510,7 +510,7 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
           if (v !== 'UNSET' && !trackingPartners.includes(v as string))
             refuse('tracking_info.' + k, 'can only be DOUBLE_VERIFY, IAS, ZEFR or UNSET.');
         } else if (urlKeys.includes(k)) {
-          if (!cleanUrl(v)) refuse('tracking_info.' + k, 'must be an HTTPS URL without credentials.');
+          if (!cleanUrl(v)) refuse('tracking_info.' + k, 'must be an absolute URL without credentials.');
         } else refuse('tracking_info.' + keyName(k), 'cannot be changed.');
       }
     } else if (!free.includes(key)) refuse(keyName(key), 'cannot be changed.');

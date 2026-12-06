@@ -1629,7 +1629,7 @@ test('review S1-1: a key that differs from the read must be one AMCP qualifies; 
     await refused({catalog_creative_toggle: true}, 'ad_configuration.catalog_creative_toggle');
     await refused({product_info_enabled: 'CATALOG'}, 'ad_configuration.product_info_enabled');
     await refused(
-      {tracking_info: {click_tracking_url: 'http://redirect.example.test/?u='}},
+      {tracking_info: {click_tracking_url: 'redirect.example.test/?u='}},
       'ad_configuration.tracking_info.click_tracking_url',
     );
     await refused(
@@ -1643,7 +1643,7 @@ test('review S1-1: a key that differs from the read must be one AMCP qualifies; 
       'ad_configuration.tracking_info.viewability_postbid_partner',
     );
     await refused({tracking_info: {tracking_app_id: '5000'}}, 'ad_configuration.tracking_info.tracking_app_id');
-    // An HTTPS URL without credentials, and a partner at UNSET, are qualified changes.
+    // A URL without credentials (http too: TikTok's pages state no scheme rule), and a partner at UNSET, are qualified changes.
     const ok = await f.prepared({
       smart_plus_ad_id: '5101',
       ad_configuration: {

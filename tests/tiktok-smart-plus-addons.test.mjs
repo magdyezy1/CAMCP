@@ -118,13 +118,23 @@ test('a playable on a website ad group is refused from the ad group read: the pa
 test('a playable on an APP_INSTALL ad group is prepared, with playable_url in the request it sends', async () =>
   withFixture(async f => {
     // The WEB-group refusal is pinned just above (field playable_list, "app promotion").
-    f.behaviour.extrasAllowlisted = true; // playable_list is allowlist-only: TikTok's answer decides
+    // playable_list is allowlist-only: AMCP never refuses it locally, the review says so first, and TikTok's 40118 decides.
     const payload = spark({adgroup_id: '306', playable_list: [{playable_url: 'https://play.example.test/p.html'}]});
-    const p = await f.prepared(payload);
+    const denied = await f.prepared(payload);
+    assert.match(denied.data.creative_impact.playables.allowlist, /40118/);
+    const refused = await f.execute(denied.data.review_id);
+    assertRefused(refused, 'PROVIDER_ACCESS_DENIED');
+    assert.equal(refused.error.details.provider_code, 40118);
+    assert.match(refused.error.details.allowlist, /playable_list/);
+    assert.equal(f.writes.length, 1);
+    assert.equal(Object.keys(f.ads).filter(id => f.ads[id].ad_name === 'Push sale').length, 0, 'nothing was created');
+    // An allowlisted advertiser creates it.
+    f.behaviour.extrasAllowlisted = true;
+    const p = await f.prepared({...payload, ad_name: 'Allowlisted'});
     assert.deepEqual(p.data.creative_impact.playables?.playable_urls, ['https://play.example.test/p.html']);
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x.error ?? x).slice(0, 600));
-    assert.deepEqual(f.writes[0].playable_list, [{playable_url: 'https://play.example.test/p.html'}]);
+    assert.deepEqual(f.writes[1].playable_list, [{playable_url: 'https://play.example.test/p.html'}]);
   }));
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -210,9 +220,10 @@ test('a disclaimer is refused where the ad group leaves out the TikTok placement
 
 // update-an-upgraded-smart-ad (read 2026-12-06): "You can only add a new disclaimer to an ad that does not already have one, or update the text (and url,
 // if applicable) of an existing disclaimer", and "nor can you change its disclaimer_type".
-test('a disclaimer is added to an ad that holds none, including one whose read names no typed disclaimer', async () =>
+test('a disclaimer is added to an ad that holds none, including one whose read names a disclaimer with no usable type', async () =>
   withFixture(async f => {
-    f.ads[5100].disclaimer = {};
+    // Not empty: an untyped but non-empty read made the old rule refuse the add (S1-2).
+    f.ads[5100].disclaimer = {disclaimer_type: 'NONE'};
     const p = await f.prepared({smart_plus_ad_id: '5100', disclaimer: textOnly()}, EDIT);
     assert.equal(p.data.creative_impact.disclaimer.disclaimer_type, 'TEXT_ONLY');
     assert.equal((await f.execute(p.data.review_id)).success, true);
@@ -251,7 +262,14 @@ test('a disclaimer of 50 CJK characters and one with an http link are accepted',
   withFixture(async f => {
     assert.equal((await f.prepare(spark({disclaimer: textOnly('条'.repeat(50))}))).success, true);
     assert.equal((await f.prepare(spark({disclaimer: textLink('http://shop.example.test/terms')}))).success, true);
-    assertRefused(await f.prepare(spark({disclaimer: textOnly('条'.repeat(91))})), 'INVALID_TIKTOK_SMART_PLUS_AD');
+    // 90 characters is the limit, counted once each; the refusal sentence makes no double-count claim.
+    assert.equal((await f.prepare(spark({disclaimer: textOnly('条'.repeat(90))}))).success, true);
+    const over = await f.prepare(spark({disclaimer: textOnly('条'.repeat(91))}));
+    assertRefused(over, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(
+      over.error.message,
+      'disclaimer_text is {text}: a nonblank text of at most 90 characters: disclaimer.disclaimer_text.',
+    );
   }));
 
 test('an add-on card is edited into an ad, read in the same portfolio list and read back', async () =>

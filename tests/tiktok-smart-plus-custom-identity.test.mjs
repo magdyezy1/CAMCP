@@ -95,7 +95,8 @@ test('the ad under a custom identity is judged again at execute: an ad group tha
     const p = await f.prepared(custom());
     f.groups[302].placements = ['PLACEMENT_PANGLE', 'PLACEMENT_TIKTOK'];
     const x = await f.execute(p.data.review_id);
-    assertRefused(x, ['INVALID_TIKTOK_SMART_PLUS_AD', 'STATE_CHANGED'], {writes: () => f.writes.length});
+    assertRefused(x, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(x.error.details.field, 'adgroup_id');
   }));
 
 test('the shape of a custom identity ad: its own rules are refused with their own fields, before any request', async () =>
@@ -148,18 +149,17 @@ test('the shape of a custom identity ad: its own rules are refused with their ow
 test('a custom identity the advertiser does not have is refused from the identity read; available_status and is_gpppa judge Spark identities only', async () =>
   withFixture(async f => {
     const gone = await f.prepare(custom({}, {identity_id: 'custom-gone'}));
-    assertRefused(gone, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED', 'PLATFORM_ERROR'], {
-      writes: () => f.writes.length,
-    });
+    // The transport turns TikTok's code 40002 ("Identity does not exist") into PLATFORM_ERROR before any rule of ours runs.
+    assertRefused(gone, 'PLATFORM_ERROR', {writes: () => f.writes.length});
+    assert.equal(gone.error.details.provider_code, 40002);
     // get-info-about-an-identity (read 2026-12-06): available_status is "only valid for TT_USER and BC_AUTH_TT", so a custom identity whose read names
     // another status is accepted: TikTok decides.
     const off = await f.prepare(custom({}, {identity_id: 'custom-off'}));
     assert.equal(off.success, true, JSON.stringify(off.error ?? '').slice(0, 400));
     // A Spark identity named as CUSTOMIZED_USER is no custom identity: the read finds none of that type.
     const wrongType = await f.prepare(custom({}, {identity_id: 'tt-1'}));
-    assertRefused(wrongType, ['STATE_TARGET_MISMATCH', 'STATE_READ_FAILED', 'PLATFORM_ERROR'], {
-      writes: () => f.writes.length,
-    });
+    assertRefused(wrongType, 'PLATFORM_ERROR', {writes: () => f.writes.length});
+    assert.equal(wrongType.error.details.provider_code, 40002);
   }));
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -267,12 +267,10 @@ test('a Spark Ad in an ad group without the TikTok placement is still refused wi
     const r = await f.prepare(ad([post('9001')], {adgroup_id: '302'}));
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(r.error.details.field, 'adgroup_id');
-    // The sentence is the old one; the review appends the field name after it.
-    assert.ok(
-      r.error.message.startsWith(
-        'Ad group 302 excludes the TikTok placement; the Spark Ads in this contract deliver on TikTok',
-      ),
+    // The old sentence, byte for byte; the review appends the field name after it.
+    assert.equal(
       r.error.message,
+      'Ad group 302 excludes the TikTok placement; the Spark Ads in this contract deliver on TikTok: adgroup_id.',
     );
     assert.equal((await f.prepare(ad([post('9001')], {adgroup_id: '303'}))).success, true);
   }));
@@ -310,14 +308,15 @@ test('a Spark edit that names aigc_disclosure_type, or a creative with no identi
     );
     assertRefused(aigc, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(aigc.error.details.field, 'creative_list[0].creative_info.aigc_disclosure_type');
-    assert.match(aigc.error.message, /^"aigc_disclosure_type" is outside Spark Ads from posts and uploads/);
-    const bare = await f.prepare({smart_plus_ad_id: '5110', creative_list: [plain('v-3', 'img-5')]}, EDIT);
     assert.equal(
-      bare.error.message.includes(
-        'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post',
-      ),
-      true,
+      aigc.error.message,
+      '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; custom identities are not qualified: creative_list[0].creative_info.aigc_disclosure_type.',
+    );
+    const bare = await f.prepare({smart_plus_ad_id: '5110', creative_list: [plain('v-3', 'img-5')]}, EDIT);
+    assertRefused(bare, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(
       bare.error.message,
+      'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post: creative_list[0].creative_info.identity_type.',
     );
   }));
 

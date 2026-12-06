@@ -53,12 +53,15 @@ const partnerPairs: readonly (readonly [string, string])[] = [
   ['brand_safety_postbid_partner', 'brand_safety_vast_url'],
 ];
 
-/** A tracking URL a caller may set: text, HTTPS, no credentials, no whitespace, no fragment (as Snapchat's tracking tags are held). */
+/**
+ * A tracking URL a caller may set: an absolute URL with a host, no credentials, no whitespace, no fragment. No scheme rule: TikTok's pages state none for
+ * these keys (lead decision, 2026-12-06), so TikTok decides whether http is accepted.
+ */
 export const cleanUrl = (v: unknown): boolean => {
   if (typeof v !== 'string' || v.length > 2048 || /\s/.test(v)) return false;
   try {
     const u = new URL(v);
-    return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password && !u.hash && !v.includes('#');
+    return !!u.hostname && !u.username && !u.password && !u.hash && !v.includes('#');
   } catch {
     return false;
   }
@@ -208,10 +211,7 @@ export function checkDisclaimer(d: unknown, found: Violation[], collect: Collect
         !text.trim() ||
         width(text) > 90)
     )
-      invalid(
-        'disclaimer.disclaimer_text',
-        'disclaimer_text is {text}: a nonblank text of at most 90 characters (Chinese and Japanese count twice).',
-      );
+      invalid('disclaimer.disclaimer_text', 'disclaimer_text is {text}: a nonblank text of at most 90 characters.');
   });
   collect(found, () => {
     if (x.disclaimer_type === 'TEXT_ONLY' && x.disclaimer_text === undefined)
@@ -275,7 +275,7 @@ export function checkAutoDisclaimer(
   });
 }
 
-/** The third-party tracking keys of `tracking_info` (A13): https URLs, and the partners with the VAST URL IAS needs. Each is a rule of its own. */
+/** The third-party tracking keys of `tracking_info` (A13): absolute URLs (no scheme rule), and the partners with the VAST URL IAS needs. Each is a rule of its own. */
 export function checkTrackingExtras(
   t: JsonObject,
   at: string,
@@ -288,7 +288,7 @@ export function checkTrackingExtras(
       if (t[k] !== undefined && !cleanUrl(t[k]))
         invalid(
           at + 'tracking_info.' + k,
-          k + ' must be one https URL of at most 2048 characters, without spaces, credentials or a fragment.',
+          k + ' must be one absolute URL of at most 2048 characters, without spaces, credentials or a fragment.',
         );
     });
   for (const [partner, vast] of partnerPairs) {

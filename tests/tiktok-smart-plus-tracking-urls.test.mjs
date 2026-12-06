@@ -9,7 +9,7 @@ import {pushFixture, ad, post, owner} from './fixtures/tiktok-smart-plus-push.mj
  * Upgraded Smart+ Ad" and "Update an Upgraded Smart+ Ad" take, in `ad_configuration.tracking_info`, `impression_tracking_url` and
  * `click_tracking_url`, `viewability_postbid_partner` and `brand_safety_postbid_partner` (DOUBLE_VERIFY, IAS, ZEFR or UNSET; an allowlist-only
  * feature), and `viewability_vast_url` and `brand_safety_vast_url` (the VAST URL IAS needs). The offline event sets and the pixel were built
- * before (tests/tiktok-smart-plus-tracking.test.mjs). The links are the advertiser's own: they must be https, are shown in the review with the
+ * before (tests/tiktok-smart-plus-tracking.test.mjs). The links are the advertiser's own: no scheme rule is ours (TikTok's pages state none), they are shown in the review with the
  * values of their signing parameters hidden, and are sent as given. TikTok's answer decides the allowlist: AMCP never refuses on it.
  * The synthetic advertiser is tests/fixtures/tiktok-smart-plus-push.mjs (`behaviour.extrasAllowlisted`).
  */
@@ -54,10 +54,36 @@ test('https tracking URLs are shown in the review with their signing values hidd
     assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
   }));
 
-test('a tracking URL that is not one https link is refused with its own field before any request', async () =>
+// Behaviour change of the last look (lead decision, 2026-12-06): TikTok's pages state no https requirement for these keys, and a false refusal is worse than
+// TikTok's own, so an http link is no local refusal; the review shows it as sent (with its signing values hidden) and TikTok decides.
+test('an http tracking URL is no local refusal on a create or an edit: it is shown and sent as given', async () =>
+  withFixture(async f => {
+    const http = 'http://track.example.test/c?campaign=spring&x-signature=hhh111secret';
+    const p = await f.prepared(tracked({click_tracking_url: http}));
+    assert.ok(!JSON.stringify(p.data.creative_impact.third_party_tracking).includes('hhh111secret'));
+    assert.match(
+      p.data.creative_impact.third_party_tracking.click_tracking_url,
+      /^http:\/\/track\.example\.test\/c\?campaign=spring/,
+    );
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    assert.equal(f.writes[0].ad_configuration.tracking_info.click_tracking_url, http);
+    const e = await f.prepared(
+      {
+        smart_plus_ad_id: '5100',
+        ad_configuration: {
+          tracking_info: {click_tracking_url: http, brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'},
+        },
+      },
+      EDIT,
+    );
+    assert.equal((await f.execute(e.data.review_id)).success, true);
+    assert.equal(f.writes[1].ad_configuration.tracking_info.click_tracking_url, http);
+  }));
+
+test('a tracking URL that is no absolute link with a host is refused with its own field before any request', async () =>
   withFixture(async f => {
     const cases = {
-      'plain http': 'http://track.example.test/c',
+      'no scheme': 'track.example.test/c',
       'a script': 'javascript:alert(1)',
       'credentials in the link': 'https://user:pass@track.example.test/c',
       'a fragment': 'https://track.example.test/c#top',
@@ -206,16 +232,16 @@ test('an edit takes the same URLs and partners: the enumeration is refused with 
     const bad = await f.prepare(config({brand_safety_postbid_partner: 'ACME', tracking_pixel_id: '0'}), EDIT);
     assertRefused(bad, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.ok(hasField(bad, 'ad_configuration.tracking_info.brand_safety_postbid_partner'), fieldsOf(bad).join(', '));
-    const http = await f.prepare(
+    const noScheme = await f.prepare(
       config({
-        click_tracking_url: 'http://track.example.test/c',
+        click_tracking_url: 'track.example.test/c',
         brand_safety_postbid_partner: 'UNSET',
         tracking_pixel_id: '0',
       }),
       EDIT,
     );
-    assertRefused(http, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.ok(hasField(http, 'ad_configuration.tracking_info.click_tracking_url'), fieldsOf(http).join(', '));
+    assertRefused(noScheme, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.ok(hasField(noScheme, 'ad_configuration.tracking_info.click_tracking_url'), fieldsOf(noScheme).join(', '));
     const p = await f.prepared(
       config({click_tracking_url: clicks, brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'}),
       EDIT,
