@@ -13,7 +13,7 @@
       "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
-      "tools/route-anchor-documents.json": "5adbc9dd31ac8f8278ba751cf1aeb180874d045d9cfbbd0b2557e44324e445d4"
+      "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
     },
     "vendor_documents": "The SHA-256 of every pinned vendor document is in VENDOR-METHOD-COVERAGE.json summary.",
     "code": "The built classification modules under dist/src; the check reruns them, so a code change also makes it stale."
@@ -242,10 +242,10 @@
       "gateway": "tiktok_native_action",
       "actions": 562,
       "counts": {
-        "blocked_write": 139,
+        "blocked_write": 137,
         "media_workflow": 4,
         "native_read": 314,
-        "reviewed_write_family": 96,
+        "reviewed_write_family": 98,
         "unqualified_read": 9
       },
       "captured_catalog_complete": true,
@@ -270,7 +270,7 @@
   "acceptance_layers": {
     "catalog": 3265,
     "pinned": 3163,
-    "locally_qualified": 2659,
+    "locally_qualified": 2661,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -80975,16 +80975,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/campaign/copy/task/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-copy-tasks.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-copy-tasks.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_campaign_copy_tasks",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-campaign-copy-task/v1.3",
+        "checked_at": "2026-12-05"
       }
     },
     {
@@ -88862,16 +88865,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/smart_plus/campaign/copy/task/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-copy-tasks.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-copy-tasks.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_smart_plus_campaign_copy_tasks",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0009.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-copy-task-for-an-upgraded-smart-campaign/v1.3",
+        "checked_at": "2026-12-05"
       }
     },
     {

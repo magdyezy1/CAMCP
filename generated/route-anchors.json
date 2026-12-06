@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "5adbc9dd31ac8f8278ba751cf1aeb180874d045d9cfbbd0b2557e44324e445d4"
+    "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -167,6 +167,14 @@
     "https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-campaign-copy-task/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-campaign-copy-task/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-copy-task-for-an-upgraded-smart-campaign/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-copy-task-for-an-upgraded-smart-campaign/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3": {
       "kind": "documented_url",
@@ -588,19 +596,19 @@
     {
       "gateway": "tiktok_native_action",
       "routes": 562,
-      "executable": 410,
-      "anchored_executable": 27,
+      "executable": 412,
+      "anchored_executable": 29,
       "read_unanchored": 312,
       "by_anchor_status": {
-        "captured_only": 535,
-        "documented_url": 27
+        "captured_only": 533,
+        "documented_url": 29
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 27
+        "documented_url": 29
       },
       "target": {
-        "anchored_executable": 410,
+        "anchored_executable": 412,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3183,7 +3191,7 @@
     "tiktok_native_action//tiktok_business_webhook_list": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0007.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_business_webhook_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0007.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_campaign_copy_task_check": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_campaign_copy_task_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_campaign_copy_task_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-an-asynchronous-campaign-copy-task/v1.3","checked_at":"2026-12-05"}},
     "tiktok_native_action//tiktok_campaign_create": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_campaign_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_campaign_gmv_max_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
@@ -3472,7 +3480,7 @@
     "tiktok_native_action//tiktok_smart_plus_adgroup_status_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_plus_adgroup_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_plus_campaign_copy_task_check": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0009.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_smart_plus_campaign_copy_task_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0009.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_smart_plus_campaign_copy_task_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-an-asynchronous-copy-task-for-an-upgraded-smart-campaign/v1.3","checked_at":"2026-12-05"}},
     "tiktok_native_action//tiktok_smart_plus_campaign_create": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_plus_campaign_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_smart_plus_campaign_status_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0006.json","reason":"captured_catalog_only"}},
