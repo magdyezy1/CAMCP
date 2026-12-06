@@ -88019,7 +88019,10 @@
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
         "tests/smartplus-catalog-4.test.mjs",
-        "tests/smartplus-catalog-3b.test.mjs"
+        "tests/smartplus-catalog-3b.test.mjs",
+        "tests/tiktok-smart-plus-custom-identity.test.mjs",
+        "tests/tiktok-smart-plus-addons.test.mjs",
+        "tests/tiktok-smart-plus-tracking-urls.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88142,7 +88145,10 @@
         "tests/tiktok-smart-plus-push.test.mjs",
         "tests/tiktok-smart-plus-material-reuse.test.mjs",
         "tests/tiktok-smart-plus-end-cards.test.mjs",
-        "tests/tiktok-smart-plus-instant-form-edits.test.mjs"
+        "tests/tiktok-smart-plus-instant-form-edits.test.mjs",
+        "tests/tiktok-smart-plus-custom-identity.test.mjs",
+        "tests/tiktok-smart-plus-addons.test.mjs",
+        "tests/tiktok-smart-plus-tracking-urls.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ad_edits",
@@ -88508,7 +88514,10 @@
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
         "tests/smartplus-catalog-4.test.mjs",
-        "tests/smartplus-catalog-3b.test.mjs"
+        "tests/smartplus-catalog-3b.test.mjs",
+        "tests/tiktok-smart-plus-custom-identity.test.mjs",
+        "tests/tiktok-smart-plus-addons.test.mjs",
+        "tests/tiktok-smart-plus-tracking-urls.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88677,7 +88686,10 @@
         "tests/tiktok-smart-plus-push.test.mjs",
         "tests/tiktok-smart-plus-material-reuse.test.mjs",
         "tests/tiktok-smart-plus-end-cards.test.mjs",
-        "tests/tiktok-smart-plus-instant-form-edits.test.mjs"
+        "tests/tiktok-smart-plus-instant-form-edits.test.mjs",
+        "tests/tiktok-smart-plus-custom-identity.test.mjs",
+        "tests/tiktok-smart-plus-addons.test.mjs",
+        "tests/tiktok-smart-plus-tracking-urls.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ad_edits",
