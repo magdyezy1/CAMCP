@@ -888,6 +888,8 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
   // A keyword edit says all there is to say of itself only when no other spend key is given: a bid, the schedule's type or start or end, or dayparting.
   // The keys are the `spending` list's own, so an edit that joins it later (smartedits' schedule at the merge, T6) is never left unsaid (M4a, join 9 (a)).
   const keywordsOnly = searchEdit(b) && !spending.some(k => !searchKeys.includes(k) && b[k] !== undefined);
+  // A targeting edit with no other spending key (no bid, schedule, dayparting, budget or keywords) changes whom the group reaches, not when or at what price it spends.
+  const targetingOnly = targetingEdit(b) && !spending.some(k => !targetingEditKeys.includes(k) && b[k] !== undefined);
   return {
     provider: 'tiktok',
     scope: 'smart_plus_adgroup_edits',
@@ -907,7 +909,9 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
             (searchEdit(b) ? ' ' + keywordsEffect : '')
           : keywordsOnly
             ? keywordsEffect
-            : 'Changes when or at what price the ad group can spend.' + (searchEdit(b) ? ' ' + keywordsEffect : '')
+            : targetingOnly
+              ? 'Changes whom the ad group reaches; each targeting setting is listed before and after.'
+              : 'Changes when or at what price the ad group can spend.' + (searchEdit(b) ? ' ' + keywordsEffect : '')
       : 'Changes the name or the comment, share and compliance settings; delivery is unchanged.',
     ...(targetingEdit(b)
       ? {

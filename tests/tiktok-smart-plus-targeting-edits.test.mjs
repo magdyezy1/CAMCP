@@ -128,6 +128,11 @@ test('a full targeting edit needs spend_change_confirmed, shows each field befor
     });
     assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
     const t = p.data.creative_impact.changes.targeting;
+    // A targeting-only edit says whom the ad group reaches, not when or at what price it spends (gate 47's live check).
+    assert.equal(
+      p.data.creative_impact.effect,
+      'Changes whom the ad group reaches; each targeting setting is listed before and after.',
+    );
     assert.deepEqual(t.fields.location_ids, {before: ['6252001'], after: ['102358', '6252001']});
     assert.deepEqual(t.unchanged, ['languages', 'spc_audience_age']);
     assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
