@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import {effectiveProviderContract, providerContracts} from './provider-contracts.js';
+import {writeScopeFamilies} from './contract-families.js';
 import {providerSunset} from './provider-sunsets.js';
 import {providerVersions} from './provider-hooks.js';
 import {wireContractEvidence} from './wire-contracts.js';
@@ -154,26 +155,18 @@ export function writeScopeClauses(scope: string): string[] {
   out.push(scope.slice(from));
   return out;
 }
-/** A clause's opening words: up to its first parenthesis, at most 70 characters, cut at a space. */
-const clauseHead = (clause: string): string => {
-  const head = clause.split(' (')[0]!;
-  return head.length <= 70 ? head : head.slice(0, 70).replace(/\s+\S*$/, '') + '...';
-};
 /**
- * A gateway's contract as its default help shows it: the whole contract except the write scope, which is listed by the opening words
- * of each clause with the call that returns every clause in full. The whole text is never shortened (providerContractView).
+ * A gateway's contract as its default help shows it: the whole contract except the write scope, which is named by neutral family labels
+ * (src/contract-families.ts, never a clause cut short) with the call that returns every clause in full. The whole text is never shortened (providerContractView).
  */
 export function providerContractSummary(gateway?: string): JsonObject | undefined {
   const view = providerContractView(gateway);
   if (!view || typeof view.write_scope !== 'string') return view;
-  const clauses = writeScopeClauses(view.write_scope.slice(writeScopePrefix.length));
   return {
     ...view,
     write_scope:
-      'Implemented and tested locally; not verified against a live account. ' +
-      clauses.length +
-      ' clauses, each listed by its opening words in write_scope_families; full_contract returns every clause in full.',
-    write_scope_families: clauses.map(clauseHead),
+      'Implemented and tested locally; not verified against a live account. The write scope, what is qualified and what is not, is in full_contract, which returns every clause in full; write_scope_families only names its families.',
+    write_scope_families: [...(writeScopeFamilies[String(gateway)] ?? [])],
     full_contract: fullContractCall(gateway),
   };
 }

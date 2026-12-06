@@ -281,7 +281,7 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
         topic: '"guides", "guides/<name>" (a section index) or "guides/<name>/<section id>" (one section).',
         include_guidance: 'true adds the guide list and extension gateways to gateway or operation help.',
         include_contract:
-          'true, with a gateway, returns only that gateway’s whole provider contract (amcp_contract), every write-scope clause in full. Default gateway help lists the clauses by their opening words.',
+          'true, with a gateway, returns only that gateway’s whole provider contract (amcp_contract), every write-scope clause in full. Default gateway help names the write-scope families by neutral labels only.',
         meaning:
           'The captured input schema is kept unchanged for compatibility; these arguments are accepted beyond it.',
       },

@@ -6,6 +6,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {Store} from '../dist/src/store.js';
 import {providerContracts} from '../dist/src/provider-contracts.js';
 import {providerContractView, writeScopeClauses} from '../dist/src/contract-evidence.js';
+import {writeScopeFamilies} from '../dist/src/contract-families.js';
 import {MirrorService} from '../dist/src/service.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -47,8 +48,8 @@ test('help repeats no gateway-level boilerplate on operation help, and every dis
     assert.ok(bytes <= callBudget, gateway + ' ' + bytes);
   for (const [platform, chars] of Object.entries(m.prompt)) assert.ok(chars <= 25000, platform + ' ' + chars);
 });
-// r25-tiktok-help-budget: no clause is cut to fit a provider's help. The default gateway help lists the write-scope clauses by their opening words and names
-// the call that returns each in full, so a new clause costs a line there and never the room of the others.
+// r25-tiktok-help-budget: no clause is cut to fit a provider's help. The default gateway help names the write-scope families by neutral labels and names
+// the call that returns every clause in full, so a new clause never costs the room of the others.
 test('every gateway help keeps 6,000 bytes of headroom, and include_contract returns every write-scope clause in full', async () => {
   const m = await surface();
   for (const [gateway, bytes] of Object.entries(m.help.gateways))
@@ -78,8 +79,20 @@ test('every gateway help keeps 6,000 bytes of headroom, and include_contract ret
         assert.equal(clauses.join('; '), contract.write_scope, gateway);
         // The old clause set and the new one are the same, clause by clause and byte for byte.
         assert.deepEqual(writeScopeClauses(full.amcp_contract.write_scope.split(': ').slice(1).join(': ')), clauses, gateway);
-        assert.equal(summary.amcp_contract.write_scope_families.length, clauses.length, gateway);
-        assert.match(summary.amcp_contract.write_scope, new RegExp(clauses.length + ' clauses'), gateway);
+        // A family label is a whole, separately defined string: never a cut of a clause (a cut clause can over-claim) and never a qualifier.
+        const labels = summary.amcp_contract.write_scope_families;
+        assert.deepEqual(labels, writeScopeFamilies[gateway], gateway);
+        assert.ok(labels.length >= 1, gateway + ' has no family labels');
+        for (const label of labels) {
+          assert.ok(!/[();:]/.test(label), gateway + ' ' + label);
+          for (const clause of clauses)
+            assert.ok(
+              clause.length <= label.length || !clause.toLowerCase().startsWith(label.toLowerCase()),
+              gateway + ': "' + label + '" cuts a clause',
+            );
+        }
+        for (const clause of clauses.filter(c => c.length > 100))
+          assert.ok(!JSON.stringify(summary.amcp_contract).includes(clause.slice(0, 40)), gateway + ' default help shows a clause');
       }
       checked++;
     }
