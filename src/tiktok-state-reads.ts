@@ -6,6 +6,7 @@
  * (R2.5 M4, L1-03); its checks after the read, and its read-back, are below.
  */
 import {MirrorError} from './errors.js';
+import type {Alternative} from './violation-set.js';
 import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import type {ProviderVerificationRead, StateReadBuilder} from './provider-adapter.js';
 import {normalizeAccount} from './account-id.js';
@@ -309,7 +310,9 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
         'Ad {ad_id} holds fields that an ad update cannot restate ({fields}), and TikTok may overwrite a field a creative leaves out as null. Nothing was sent.',
         {
           field: 'creatives[' + i + ']',
-          alternatives: [{provider_interface: 'TikTok Ads Manager', meaning: 'Edit those settings of the ad there.'}],
+          alternatives: [
+            {kind: 'provider_ui', text: 'Edit those settings of the ad in TikTok Ads Manager.'},
+          ] satisfies Alternative[],
           submission: 'not_sent',
           ad_id: id,
           fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')),

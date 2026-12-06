@@ -563,7 +563,9 @@ function searchPrerequisites(plan: CompiledRequest, g: JsonObject, values: unkno
         ' has a keyword that carries a setting AMCP cannot restate yet (TikTok documents none for a Smart+ keyword besides its review status), and a list of keywords and match types would lose it. Nothing was sent. Edit its keywords in TikTok Ads Manager.',
       {
         field: 'search_keywords',
-        alternatives: [{provider_interface: 'TikTok Ads Manager', meaning: 'Edit the ad group’s keywords there.'}],
+        alternatives: [
+          {kind: 'provider_ui', text: 'Edit the ad group’s keywords in TikTok Ads Manager.'},
+        ] satisfies Alternative[],
         submission: 'not_sent',
       },
     );

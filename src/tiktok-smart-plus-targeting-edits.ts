@@ -9,6 +9,7 @@ import {
   catalogManualTargeting,
 } from './tiktok-smart-plus-catalog.js';
 import {adgroupSettingsCampaignCheck} from './tiktok-smart-plus-settings.js';
+import type {Alternative} from './violation-set.js';
 import type {Invalid} from './tiktok-smart-plus-settings.js';
 
 /**
@@ -306,7 +307,9 @@ export function targetingEditPrerequisites(
       {
         field: 'targeting_spec',
         unrestatable: lost,
-        alternatives: [{provider_interface: 'TikTok Ads Manager', meaning: 'Edit the ad group’s targeting there.'}],
+        alternatives: [
+          {kind: 'provider_ui', text: 'Edit the ad group’s targeting in TikTok Ads Manager.'},
+        ] satisfies Alternative[],
         submission: 'not_sent',
       },
     );
