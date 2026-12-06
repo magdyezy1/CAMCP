@@ -233,7 +233,9 @@ function assertMinisAdgroup(b: JsonObject): void {
  * so a VALUE ad group bids with deep_bid_type and sends maximum delivery as its bid type. "Starting at the end of September 2026, you can no longer
  * create non-CBO App Install VBO campaigns via the API" (the campaign page, same slug family): the review refuses that combination.
  */
-const deepBidTypes = ['DEFAULT', 'AEO', 'VO_MIN_ROAS', 'VO_HIGHEST_VALUE'];
+export const tiktokValueDeepBidTypes = ['DEFAULT', 'AEO', 'VO_MIN_ROAS', 'VO_HIGHEST_VALUE'];
+export const tiktokValueWindows = ['SEVEN_DAYS', 'ZERO_DAY'];
+const deepBidTypes = tiktokValueDeepBidTypes;
 function assertValueFields(b: JsonObject): void {
   const value = b.optimization_goal === 'VALUE';
   if (!value) {
@@ -246,7 +248,7 @@ function assertValueFields(b: JsonObject): void {
       if (typeof b.roas_bid !== 'number' || !Number.isFinite(b.roas_bid) || b.roas_bid < 0.01 || b.roas_bid > 1000)
         invalid('roas_bid', 'deep_bid_type VO_MIN_ROAS needs roas_bid: a number from 0.01 to 1000.');
     } else if (b.roas_bid !== undefined) invalid('roas_bid', 'roas_bid is for deep_bid_type VO_MIN_ROAS only.');
-    if (b.vbo_window !== undefined && !['SEVEN_DAYS', 'ZERO_DAY'].includes(b.vbo_window))
+    if (b.vbo_window !== undefined && !tiktokValueWindows.includes(b.vbo_window))
       invalid('vbo_window', 'vbo_window is SEVEN_DAYS or ZERO_DAY.');
     for (const k of ['conversion_bid_price', 'bid_price'])
       if (b[k] !== undefined)
