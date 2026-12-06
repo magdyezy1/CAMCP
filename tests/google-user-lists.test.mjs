@@ -217,9 +217,10 @@ test('only open rule-based lists with explicit operators and lookback windows ar
     const flex = rules => list({}, rules),
       first = o => list({}, {inclusiveOperands: [o]});
     const cases = {
-      'customer match': [
-        {create: {name: 'Customers', membershipStatus: 'OPEN', crmBasedUserList: {uploadKeyType: 'CONTACT_INFO'}}},
-        /Customer Match/,
+      // r25-google-crm-lists: a Customer Match list is created now; it needs its upload key type.
+      'customer match without key type': [
+        {create: {name: 'Customers', membershipStatus: 'OPEN', crmBasedUserList: {}}},
+        /uploadKeyType is required/,
       ],
       'lookalike': [
         {create: {name: 'Similar', membershipStatus: 'OPEN', lookalikeUserList: {seedUserListIds: ['77']}}},
