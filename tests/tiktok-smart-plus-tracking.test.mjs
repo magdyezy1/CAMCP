@@ -182,7 +182,17 @@ test('an edit takes the nine tracking_info keys of TikTok’s update page and re
     const unlisted = {app_tracking_info_list: [{app_type: 'APP_ANDROID', app_id: '5000'}], surprise: 'x'};
     // The offline event sets of an app ad (r25-tracking-gaps item 4) are judged by the ad group's kind, so that create is refused after the state reads.
     let kindReads = 0;
-    for (const [name, value] of Object.entries({...listed, ...unlisted})) {
+    // r25-m4b-smartcreative (A13): the four tracking URLs (https only) and the viewability and brand safety partners are taken by a create and an edit
+    // since this package (their own tests: tests/tiktok-smart-plus-tracking-urls.test.mjs), so they leave the keys this test expects refused.
+    const taken = [
+      'viewability_postbid_partner',
+      'viewability_vast_url',
+      'brand_safety_postbid_partner',
+      'brand_safety_vast_url',
+      'impression_tracking_url',
+      'click_tracking_url',
+    ];
+    for (const [name, value] of Object.entries({...listed, ...unlisted}).filter(([k]) => !taken.includes(k))) {
       const created = await f.prepare(lead({}, tracking({[name]: value})), {}, create);
       assertRefused(created, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(created.error.details.field, 'ad_configuration.tracking_info.' + name, name);
@@ -233,12 +243,8 @@ test('an edit takes the nine tracking_info keys of TikTok’s update page and re
       brand_safety_postbid_partner: 'UNSET',
       tracking_pixel_id: '7001',
     });
-    for (const key of [
-      'viewability_postbid_partner',
-      'brand_safety_postbid_partner',
-      'tracking_app_id',
-      'tracking_offline_event_set_ids',
-    ]) {
+    // (The partners are taken since r25-m4b-smartcreative, A13: a partner other than UNSET is TikTok's allowlist to decide.)
+    for (const key of ['tracking_app_id', 'tracking_offline_event_set_ids']) {
       const r = await f.prepare(pixelEdit('5200', '7001', tracking({[key]: listed[key], tracking_pixel_id: '7001'})));
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
       assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + key, key);
@@ -556,7 +562,30 @@ test('S3-6: the exemption from the spend field-name match is for the two postbid
     spendConfirmationError(over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'UNSET')),
     undefined,
   );
-  assert.equal(spendConfirmationError({...bidBesidePartner, readRestated: true}), undefined);
+  // r25-m4b-smartcreative (S1-1): `readRestated` no longer exempts a partner. A partner is the read's own only when the ad's read holds that value (judged
+  // with the state, and failing closed with none); one the read holds asks for nothing, and one it does not hold asks.
+  const readOf = partner => [
+    {
+      data: {
+        list: [{smart_plus_ad_id: '5200', ad_configuration: {tracking_info: {viewability_postbid_partner: partner}}}],
+      },
+    },
+  ];
+  assert.equal(
+    spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('IAS')),
+    undefined,
+    'the read already holds IAS',
+  );
+  assertRefused(
+    spendConfirmationError({...bidBesidePartner, readRestated: true}, readOf('UNSET')),
+    'SPEND_CONFIRMATION_REQUIRED',
+    {
+      message: /spend_change_confirmed/,
+    },
+  );
+  assertRefused(spendConfirmationError({...bidBesidePartner, readRestated: true}), 'SPEND_CONFIRMATION_REQUIRED', {
+    message: /spend_change_confirmed/,
+  });
   // A plan that carries no partner is judged by the whole rule, as for every family: a rename asks for nothing, a name or an active status asks.
   const plain = spendPlan({smart_plus_ad_id: '5200', ad_name: 'Renamed'});
   assert.equal(spendConfirmationError(plain), undefined);
@@ -1600,7 +1629,7 @@ test('review S1-1: a key that differs from the read must be one AMCP qualifies; 
     await refused({catalog_creative_toggle: true}, 'ad_configuration.catalog_creative_toggle');
     await refused({product_info_enabled: 'CATALOG'}, 'ad_configuration.product_info_enabled');
     await refused(
-      {tracking_info: {click_tracking_url: 'http://redirect.example.test/?u='}},
+      {tracking_info: {click_tracking_url: 'redirect.example.test/?u='}},
       'ad_configuration.tracking_info.click_tracking_url',
     );
     await refused(
@@ -1608,11 +1637,13 @@ test('review S1-1: a key that differs from the read must be one AMCP qualifies; 
       'ad_configuration.tracking_info.impression_tracking_url',
     );
     await refused(
-      {tracking_info: {viewability_postbid_partner: 'IAS'}},
+      // r25-m4b-smartcreative: DOUBLE_VERIFY, IAS and ZEFR are TikTok's enumeration ("Enum values", create-an-upgraded-smart-ad, read 2026-12-06) and are
+      // taken; a value outside it stays refused.
+      {tracking_info: {viewability_postbid_partner: 'ACME'}},
       'ad_configuration.tracking_info.viewability_postbid_partner',
     );
     await refused({tracking_info: {tracking_app_id: '5000'}}, 'ad_configuration.tracking_info.tracking_app_id');
-    // An HTTPS URL without credentials, and a partner at UNSET, are qualified changes.
+    // A URL without credentials (http too: TikTok's pages state no scheme rule), and a partner at UNSET, are qualified changes.
     const ok = await f.prepared({
       smart_plus_ad_id: '5101',
       ad_configuration: {

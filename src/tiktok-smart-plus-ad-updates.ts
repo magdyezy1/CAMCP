@@ -25,7 +25,6 @@ import {
 import {
   changedKeyViolations,
   keyName,
-  partnersUnset,
   sameValue,
   checkConfigurationEdit,
   leftOut,
@@ -70,6 +69,17 @@ import {
 import type {AssetRead, Marked, PushRead} from './tiktok-smart-plus-push.js';
 import {checkEndCardState, endCardImpact, endCardProjection, endCardReads} from './tiktok-smart-plus-end-cards.js';
 import type {EndCardMarked} from './tiktok-smart-plus-end-cards.js';
+import {
+  checkAddOnState,
+  checkAddOns,
+  checkCtaList,
+  checkDisclaimer,
+  checkPlayables,
+  extrasImpact,
+  isCustomIdentityAd,
+  addOnCards,
+  tiktokCustomIdentityEditNote,
+} from './tiktok-smart-plus-creative-extras.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
 
@@ -82,7 +92,11 @@ import {defineFamily} from './family-kit.js';
  * Since r25-m4b-smartpush (E12) an ad built from uploads (Spark Ads Push) is edited as an ad of posts is: its creatives (all uploads,
  * checked against the library), its ad texts (`ad_text_list`, 1 to 5; the page states no merge rule for the list, so the read-back says
  * what TikTok did with it) and its configuration, `dark_post_status` included. An edit keeps the ad's kind: an ad of uploads takes no
- * posts, and an ad of posts takes no ad texts. Custom identities (non-Spark ads) are another package's, and stay name-only.
+ * posts, and an ad of posts takes no ad texts.
+ *
+ * Since r25-m4b-smartcreative (E12) an ad under a custom identity (non-Spark: CUSTOMIZED_USER in its ad_configuration, uploads that name no identity)
+ * is edited like an ad of uploads, with `call_to_action_list`, and any ad takes an add-on card, playables (allowlist-only), a disclaimer it does
+ * not hold yet, and third-party tracking URLs and partners in its configuration (src/tiktok-smart-plus-creative-extras.ts).
  *
  * Since r25-m4b-endcards an edit may replace the end cards an ad holds (`end_card_list`, read 2026-11-22: "You can only use this field to
  * update existing end cards in your ads"), so an ad that holds none is refused with that sentence and is created with its end cards instead.
@@ -103,6 +117,12 @@ const editable = [
   // r25-m4b-endcards: "Update an Upgraded Smart+ Ad" (read 2026-11-22) takes `end_card_list` ("You can only use this field to update
   // existing end cards in your ads"): it replaces the end cards an ad holds (src/tiktok-smart-plus-end-cards.ts).
   'end_card_list',
+  // r25-m4b-smartcreative (E12, A6, A10; "Update an Upgraded Smart+ Ad", read 2026-12-06): the standard CTA list of a non-Spark ad, its add-on card,
+  // its playables (allowlist-only) and a disclaimer an ad does not hold yet (src/tiktok-smart-plus-creative-extras.ts).
+  'call_to_action_list',
+  'interactive_add_on_list',
+  'playable_list',
+  'disclaimer',
   'landing_page_url_list',
   // r25-m4b-smartlead (E12): the Instant Form of an Instant Form lead ad. "Update an Upgraded Smart+ Ad" (read 2026-11-29) takes `page_list`
   // ({page_id}, size range 0-3: AMCP sends exactly one), and the form is read published as at create.
@@ -117,6 +137,10 @@ const content = [
   'creative_list',
   'ad_text_list',
   'end_card_list',
+  'call_to_action_list',
+  'interactive_add_on_list',
+  'playable_list',
+  'disclaimer',
   'landing_page_url_list',
   'page_list',
   'ad_configuration',
@@ -180,7 +204,7 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
     if (!editable.some(k => body[k] !== undefined))
       invalid(
         'ad_name',
-        'Send at least one of ad_name, creative_list, ad_text_list, end_card_list, landing_page_url_list, page_list and ad_configuration.',
+        'Send at least one of ad_name, creative_list, ad_text_list, end_card_list, call_to_action_list, interactive_add_on_list, playable_list, disclaimer, landing_page_url_list, page_list and ad_configuration.',
       );
   });
   collect(found, () => {
@@ -196,7 +220,15 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
         'ad_name must be nonempty, at most 512 characters (Chinese and Japanese count twice) and without emoji.',
       );
   });
-  const kind = body.creative_list !== undefined ? checkSparkCreatives(body.creative_list, found, true) : undefined;
+  // 'defer': a creative that names no identity belongs to an ad under a custom identity, which the ad's own read decides (prerequisites).
+  const kind =
+    body.creative_list !== undefined ? checkSparkCreatives(body.creative_list, found, true, 'defer') : undefined;
+  // r25-m4b-smartcreative (A6, A10): the shape of the extra lists; which ad may carry them is the prerequisites'.
+  if (body.call_to_action_list !== undefined) checkCtaList(body.call_to_action_list, found, collect, invalid);
+  if (body.interactive_add_on_list !== undefined)
+    checkAddOns(body.interactive_add_on_list, body.end_card_list, found, collect, invalid);
+  if (body.playable_list !== undefined) checkPlayables(body.playable_list, found, collect, invalid);
+  if (body.disclaimer !== undefined) checkDisclaimer(body.disclaimer, found, collect, invalid);
   // The ad texts of an upload; an ad of posts uses the post's own (r25-m4b-smartpush, A5). Which kind the ad is, when no creatives are
   // sent, is the prerequisites': the ad is read there.
   if (body.ad_text_list !== undefined) {
@@ -261,7 +293,7 @@ function checkEdit(
 const namedConfiguration = (b: JsonObject): JsonObject | undefined =>
   obj(b.ad_configuration) ? b.ad_configuration : obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined;
 
-type Read = {path: string; query: JsonObject; action: string; push?: PushRead; endCards?: true};
+type Read = {path: string; query: JsonObject; action: string; push?: PushRead; endCards?: true; addOn?: true};
 export function tiktokSmartPlusAdUpdateReads(plan: CompiledRequest): Read[] {
   const b = plan.body as JsonObject,
     id = plan.accountId;
@@ -277,7 +309,11 @@ export function tiktokSmartPlusAdUpdateReads(plan: CompiledRequest): Read[] {
   if (b.creative_list !== undefined)
     reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   // The end cards an edit names are read as a create's are, from the advertiser's own portfolio list (r25-m4b-endcards).
-  reads.push(...endCardReads(id, b.end_card_list));
+  // The add-on card of an edit is read in the same list (r25-m4b-smartcreative, A10).
+  reads.push(
+    ...endCardReads(id, b.end_card_list),
+    ...endCardReads(id, addOnCards(b.interactive_add_on_list)).map(r => ({...r, addOn: true as const})),
+  );
   // The Instant Form an edit names is read among the advertiser's published forms, as a create's is (r25-m4b-smartlead, E12).
   if (b.page_list !== undefined) reads.push(tiktokInstantFormRead(id));
   // The CTA portfolio the edit names (a patch names one only when it changes it), and the pixel list when it names a pixel (r25-m4-smartedits, T5);
@@ -444,6 +480,9 @@ const creativesOf = (row: JsonObject): 'pull' | 'push' | undefined => {
     // An upload that names no post: its read has no post ID, or an empty one.
     noPost = (ci: JsonObject) =>
       ci.tiktok_item_id === undefined || ci.tiktok_item_id === null || ci.tiktok_item_id === '';
+  // A non-Spark ad under a custom identity (r25-m4b-smartcreative, A4/E12): its creatives are uploads that name no post; the identity is the
+  // ad's, in its configuration, so the creatives need no identity of their own.
+  if (isCustomIdentityAd(row)) return infos.every(ci => hasUpload(ci) && noPost(ci)) ? 'push' : undefined;
   if (infos.every(ci => posts(ci) && !hasUpload(ci))) return 'pull';
   if (infos.every(ci => uploads(ci) && noPost(ci))) return 'push';
   // A creative with both kinds of keys: the ad texts decide, which only an ad of uploads has.
@@ -456,14 +495,16 @@ const creativesOf = (row: JsonObject): 'pull' | 'push' | undefined => {
  * no landing page (a lead ad: its read carries `page_list`, and a landing page list that is empty or absent). Before that, every ad
  * had to have a landing page, which an Instant Form ad has none of, so only its name could be edited.
  */
-const sparkAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull' | 'push'} | undefined => {
-  const kind = creativesOf(row);
-  if (!(kind && obj(row.ad_configuration) && !!row.ad_configuration.call_to_action_id)) return undefined;
+const sparkAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull' | 'push'; custom: boolean} | undefined => {
+  const kind = creativesOf(row),
+    custom = isCustomIdentityAd(row);
+  // A custom identity ad may take its calls to action as a list (A6) or as TikTok's dynamic choice, so it need not name a portfolio.
+  if (!(kind && obj(row.ad_configuration) && (custom || !!row.ad_configuration.call_to_action_id))) return undefined;
   const pages = landingPagesOf(row),
     forms = Array.isArray(row.page_list) ? row.page_list : [];
-  if (pages.length === 1) return {dest: 'website', kind};
+  if (pages.length === 1) return {dest: 'website', kind, custom};
   return pages.length === 0 && forms.length === 1 && obj(forms[0]) && numeric(String(forms[0].page_id))
-    ? {dest: 'form', kind}
+    ? {dest: 'form', kind, custom}
     : undefined;
 };
 /**
@@ -471,7 +512,7 @@ const sparkAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull' | 'pu
  * CUSTOMIZED_PRODUCTS), a CATALOG_CAROUSEL creative and a CTA portfolio, with one landing page or one Instant Form like any ad this contract edits. Its creative_list
  * is the catalog's, so it is never read as posts or uploads (`creativesOf`); a read that does not show all of this is not one (never guessed), and only its name is edited.
  */
-const catalogCreativeAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull'} | undefined => {
+const catalogCreativeAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull'; custom: false} | undefined => {
   const ac = row.ad_configuration;
   if (!(
     obj(ac) &&
@@ -483,9 +524,9 @@ const catalogCreativeAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'p
     return undefined;
   const pages = landingPagesOf(row),
     forms = Array.isArray(row.page_list) ? row.page_list : [];
-  if (pages.length === 1) return {dest: 'website', kind: 'pull'};
+  if (pages.length === 1) return {dest: 'website', kind: 'pull', custom: false};
   return pages.length === 0 && forms.length === 1 && obj(forms[0]) && numeric(String(forms[0].page_id))
-    ? {dest: 'form', kind: 'pull'}
+    ? {dest: 'form', kind: 'pull', custom: false}
     : undefined;
 };
 /** The ad group row an ad's pixel is judged against: the row among the review's reads that carries a group's kind (an ad row has none). */
@@ -616,7 +657,7 @@ function configurationPrerequisites(
   config: JsonObject,
   values: unknown[],
   ad: unknown,
-  spark: {dest: 'website' | 'form'; kind: 'pull' | 'push'},
+  spark: {dest: 'website' | 'form'; kind: 'pull' | 'push'; custom: boolean},
   found: Violation[],
 ): void {
   const current = row.ad_configuration as JsonObject,
@@ -630,9 +671,23 @@ function configurationPrerequisites(
         'Set dark_post_status to ON or leave it out: ON is its default, and OFF is valid only for an ad built from uploads (Spark Ads Push).',
       );
   });
-  collect(found, () =>
-    tiktokCtaPortfolioCheck(config.call_to_action_id as string, values, 'ad_configuration.call_to_action_id'),
-  );
+  // An ad under a custom identity takes no profile choice: a dark_post_status that differs from what its read holds is refused (A4).
+  collect(found, () => {
+    if (
+      spark.custom &&
+      config.dark_post_status !== undefined &&
+      !sameValue(current.dark_post_status, config.dark_post_status)
+    )
+      invalid(
+        'ad_configuration.dark_post_status',
+        'dark_post_status is valid only for Spark Ads Push; an ad under a custom identity takes none.',
+      );
+  });
+  // A custom identity ad may name no portfolio (its calls to action are a list, or TikTok's dynamic choice).
+  if (config.call_to_action_id !== undefined || !spark.custom)
+    collect(found, () =>
+      tiktokCtaPortfolioCheck(config.call_to_action_id as string, values, 'ad_configuration.call_to_action_id'),
+    );
   // Whether the ad has TRANSLATE_AND_DUB is known only when its read returns the list (finding 4: no guess about a list the read omits).
   const had =
       Array.isArray(current.creative_auto_enhancement_strategy_list) &&
@@ -907,7 +962,97 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
         tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid),
       );
   }
-  const push = spark.kind === 'push';
+  const push = spark.kind === 'push',
+    custom = spark.custom;
+  // r25-m4b-smartcreative (A4, A6, A10, E12): the rules that depend on which ad this is, as its read shows it.
+  if (b.call_to_action_list !== undefined && !custom)
+    collect(found, () =>
+      impossible(
+        'call_to_action_list',
+        'Smart+ ad ' +
+          ad +
+          ' is a Spark Ad: it takes a call to action portfolio (ad_configuration.call_to_action_id), and call_to_action_list is for a non-Spark ad under a custom identity.',
+        [{kind: 'not_qualified', text: 'Name the portfolio in ad_configuration.call_to_action_id instead.'}],
+      ),
+    );
+  if (b.creative_list !== undefined && !catalogEdit)
+    (b.creative_list as JsonObject[]).forEach((c, n) => {
+      const ci = c.creative_info;
+      if (!obj(ci)) return;
+      const at = 'creative_list[' + n + '].creative_info.',
+        named = ['identity_type', 'identity_id', 'identity_authorized_bc_id'].filter(k => ci[k] !== undefined);
+      if (custom)
+        for (const k of named)
+          collect(found, () =>
+            invalid(
+              at + k,
+              '"' +
+                k +
+                '" belongs to ad_configuration under a custom identity: a creative of ad ' +
+                ad +
+                ' names no identity.',
+            ),
+          );
+      else {
+        // A Spark ad's creative keeps the sentences and fields it was refused with before this package (the shape check now defers to the ad's read, 'defer' mode).
+        const post = (creativeKind(ci) ?? 'pull') === 'pull';
+        if (ci.aigc_disclosure_type !== undefined)
+          collect(found, () =>
+            invalid(
+              at + 'aigc_disclosure_type',
+              '"aigc_disclosure_type" is outside Spark Ads from posts and uploads: a post takes tiktok_item_id, a video takes video_info and image_info, a carousel takes image_info, music_info and material_name; custom identities are not qualified.',
+            ),
+          );
+        if (!named.length) {
+          collect(found, () =>
+            invalid(
+              at + 'identity_type',
+              post
+                ? 'identity_type must be TT_USER, BC_AUTH_TT or AUTH_CODE for an existing post; custom identities are not qualified.'
+                : 'identity_type must be TT_USER or BC_AUTH_TT for an upload (Spark Ads Push); custom identities are not qualified, and an authorization-code identity names an existing post.',
+            ),
+          );
+          collect(found, () =>
+            invalid(
+              at + 'identity_id',
+              post
+                ? 'identity_id must be the TikTok account identity that owns the post.'
+                : 'identity_id must be the TikTok account identity the upload is published under.',
+            ),
+          );
+        }
+      }
+    });
+  // update-an-upgraded-smart-ad (read 2026-12-06): a disclaimer can be added to an ad that has none, or its text (and url) updated; its type cannot change.
+  // The ad holds one only when its read names a type TikTok defines; an empty or default object is none.
+  const heldDisclaimer =
+    obj(row.disclaimer) && ['TEXT_ONLY', 'TEXT_LINK'].includes(String(row.disclaimer.disclaimer_type))
+      ? String(row.disclaimer.disclaimer_type)
+      : undefined;
+  if (
+    b.disclaimer !== undefined &&
+    heldDisclaimer !== undefined &&
+    obj(b.disclaimer) &&
+    b.disclaimer.disclaimer_type !== heldDisclaimer
+  )
+    collect(found, () =>
+      invalid(
+        'disclaimer.disclaimer_type',
+        'Smart+ ad ' +
+          ad +
+          ' holds a ' +
+          heldDisclaimer +
+          ' disclaimer, and TikTok does not change its disclaimer_type ("nor can you change its disclaimer_type"): send the same type with the new text (and url).',
+      ),
+    );
+  if (b.interactive_add_on_list !== undefined)
+    collect(found, () =>
+      checkAddOnState(
+        b.interactive_add_on_list,
+        values.map(v => (obj(v) && obj(v.data) ? v.data : undefined)).filter((d): d is JsonObject => !!d),
+        invalid,
+      ),
+    );
   // An edit keeps the ad's kind (r25-m4b-smartpush): an ad of uploads takes no posts, an ad of posts takes no uploads, and the texts of an
   // ad are an upload's ("Upgraded Smart+ ad creative combinations by identity and ad type": an ad of posts has none).
   // A list that keeps every creative by its material ID names no kind (A16): they are the ad's own.
@@ -1185,6 +1330,22 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
     // scenario TikTok documents them for (r25-m4b-endcards, S3-1 of the lead's review; the ad's ad group is not read for an edit, so there is no
     // placement note).
     ...endCardImpact(b.end_card_list),
+    // The creative features the edit names (r25-m4b-smartcreative): the standard CTA list, the add-on card, playables, a disclaimer, the
+    // tracking URLs (shown with their signing values hidden) and partners; the ad's own identity is the ad's, so a custom ad says so.
+    ...extrasImpact(b, {edit: true}),
+    ...(Array.isArray(b.call_to_action_list)
+      ? {call_to_action_list: b.call_to_action_list.map((c: unknown) => (obj(c) ? c.call_to_action : null))}
+      : {}),
+    // An edit reads no ad group: it makes no claim about placements (existing ads "remain unaffected and editable", create-an-upgraded-smart-ad).
+    ...(isCustomIdentityAd(row) && !isCustomIdentityAd(b)
+      ? {
+          custom_identity: {
+            identity_id: (row.ad_configuration as JsonObject).identity_id ?? null,
+            held: true,
+            note: tiktokCustomIdentityEditNote,
+          },
+        }
+      : {}),
     // The pixel the edit names, with whether the advertiser owns it (r25-m4-smartedits, T5; a shared pixel is reported). A website ad's own pixel, restated unchanged,
     // says so, and that the read-back must still show it (r25-field3-livefix, item 4, the lead's review S3-2).
     ...(pixel !== undefined
@@ -1202,7 +1363,7 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
         }
       : {}),
     // The profile choice of an ad of uploads, when the edit names it (the owner's O1).
-    ...(push && obj(b.ad_configuration) && b.ad_configuration.dark_post_status !== undefined
+    ...(push && !isCustomIdentityAd(row) && obj(b.ad_configuration) && b.ad_configuration.dark_post_status !== undefined
       ? {
           dark_post: {
             dark_post_status: b.ad_configuration.dark_post_status,
@@ -1231,6 +1392,20 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
       .map((c: JsonObject) => (c.creative_info !== undefined ? c : {creative_info: held.get(String(c.ad_material_id))}))
       .filter((c: JsonObject) => c.creative_info !== undefined)
       .map((c: JsonObject) => ({creative_info: c.creative_info}));
+  // An ad under a custom identity reads back with the identity of its ad_configuration in each creative (as a create's does; UNVERIFIED until LV-43).
+  if (Array.isArray(source.creative_list) && isCustomIdentityAd(row)) {
+    const ac = row.ad_configuration as JsonObject,
+      identity = {
+        identity_type: ac.identity_type,
+        identity_id: ac.identity_id,
+        ...(ac.identity_authorized_bc_id !== undefined
+          ? {identity_authorized_bc_id: ac.identity_authorized_bc_id}
+          : {}),
+      };
+    source.creative_list = source.creative_list.map((c: JsonObject) => ({
+      creative_info: {...identity, ...(c.creative_info as JsonObject)},
+    }));
+  }
   Object.assign(expected, tiktokSmartPlusAdProjection(source, kind));
   // Settings the update page does not list are never sent and must read back as they were: a change is a mismatch that names the key.
   if (obj(b.ad_configuration) && obj(row.ad_configuration)) {
@@ -1276,6 +1451,27 @@ const keyNames = (v: unknown, out: string[] = []): string[] => {
 const spendWords = /budget|bid|spend/i;
 /** The keys whose name the spend rule reads as a bid: "postbid" is no bid. `viewability_postbid_partner` is restated from a read since r25-restate-verbatim. */
 const partners = ['brand_safety_postbid_partner', 'viewability_postbid_partner'];
+/**
+ * Whether an edit sets a partner other than UNSET that the ad's read does not already hold (judged with `sameValue`, key by key). With no read
+ * (inspect, a bare plan) every real partner counts as changed: the rule fails closed.
+ */
+function partnerChanged(plan: CompiledRequest, state?: readonly unknown[]): boolean {
+  if (!tiktokSmartPlusAdUpdateKind(plan) || !obj(plan.body)) return false;
+  const row = state === undefined ? undefined : adOf(plan, [...state]),
+    held =
+      obj(row?.ad_configuration) && obj(row.ad_configuration.tracking_info)
+        ? row.ad_configuration.tracking_info
+        : undefined;
+  return [plan.body.ad_configuration, plan.body.ad_configuration_patch].some(
+    ac =>
+      obj(ac) &&
+      obj(ac.tracking_info) &&
+      partners.some(k => {
+        const v = (ac.tracking_info as JsonObject)[k];
+        return v !== undefined && v !== 'UNSET' && !(held && sameSetting(held[k], v));
+      }),
+  );
+}
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
@@ -1288,6 +1484,9 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-material-reuse.test.mjs',
       'tests/tiktok-smart-plus-end-cards.test.mjs',
       'tests/tiktok-smart-plus-instant-form-edits.test.mjs',
+      'tests/tiktok-smart-plus-custom-identity.test.mjs',
+      'tests/tiktok-smart-plus-addons.test.mjs',
+      'tests/tiktok-smart-plus-tracking-urls.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdUpdateKind,
@@ -1304,6 +1503,7 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
       // card read (r25-m4b-endcards).
       if (r.push) (read as Marked).tiktokPush = r.push;
       if (r.endCards) (read as EndCardMarked).tiktokEndCards = true;
+      if (r.addOn) (read as EndCardMarked).tiktokAddOn = true;
       return read;
     }),
   followUps: (plan, read, data) => tiktokSmartPlusAdUpdateFollowUp(plan, read, data),
@@ -1323,17 +1523,20 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
   // An ad edit changes no budget, bid, schedule or status: the contract refuses every such field. But the match of field names against
   // budget, bid and spend (src/spend-effects.ts) read "bid" in brand_safety_postbid_partner, which TikTok returns with every ad and a
   // configuration copied from a read carries, and asked a pixel edit for spend_change_confirmed (r25-m4-smartedits). The exemption is for
-  // that one name (S3-6 of the lead's review): it holds only for a plan that carries the partner and whose every other name is no budget, bid
-  // or spend name, so a key that a later package adds to the contract under such a name still asks, as for every other family, and a plan
-  // without the partner is judged by the whole rule, its active statuses included.
+  // the two partner names (S3-6 of the lead's review): it holds only for a plan that carries a partner and whose every other name is no budget,
+  // bid or spend name, so a key that a later package adds to the contract under such a name still asks, as for every other family.
+  // The partner VALUE is judged by `spendConfirmation` below (r25-m4b-smartcreative, S1-1): a partner other than UNSET that the ad's read does not
+  // already hold is a paid third-party service and asks for spend_change_confirmed.
   exemptFromSpendTextMatch: plan => {
     const names = keyNames({query: plan.query, body: plan.body});
-    // A partner a caller names is exempt only at UNSET (any other value is a paid third-party service, refused at review unless it is the read's own);
-    // once the review has filled the request (`readRestated`) every partner in it is the read's own or UNSET.
     return (
-      (plan.readRestated === true || partnersUnset(plan.body)) &&
       names.some(name => partners.includes(name)) &&
       names.every(name => partners.includes(name) || !spendWords.test(name))
     );
+  },
+  spendConfirmation: {
+    needed: (plan, state) => partnerChanged(plan, state),
+    message:
+      'A viewability or brand safety partner is a paid third-party service of TikTok’s allowlist. Review the partner and provide spend_change_confirmed=true.',
   },
 });

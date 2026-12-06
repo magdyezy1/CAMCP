@@ -31,6 +31,9 @@ import {NativeTransport} from '../../dist/src/transport.js';
  *   the advertiser whatever IDs it is asked for, `noPortfolioList` makes it answer success with no list, `requireEndCards` makes
  *   a create of a website ad without end cards a refusal of TikTok's (code 40002), and `denyCreates` and `denyEdits` make every ad
  *   create, or every ad edit, a refusal 40118 (an advertiser outside an allowlist that some other feature of the request needs).
+ * - since r25-m4b-smartcreative: ad 5150 is a non-Spark ad under the custom identity custom-1 (CUSTOMIZED_USER; custom-off is a private one) in
+ *   the Pangle-only group 302, with call_to_action_list; `behaviour.extrasAllowlisted` says whether TikTok accepts playable_list and a
+ *   viewability or brand safety partner (40118 otherwise); card 8890 is the add-on card (a Display Card portfolio).
  * - identities TT_USER tt-1 (can push and pull), tt-nopush, tt-private; BC_AUTH_TT bc-1 (Business Center 7000), bc-nopush; and
  *   AUTH_CODE ac-1, whose post 9501 is authorized and 9502 has expired.
  * - a library of videos v-1 to v-60 and images img-1 to img-60 (img-flat is not usable in a carousel); `v-other` and `img-other`
@@ -191,10 +194,27 @@ export function pushWorld() {
       placements: ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE'],
       operation_status: 'DISABLE',
     },
+    // r25-m4b-smartcreative: an app install ad group, where a playable is valid.
+    306: {
+      adgroup_id: '306',
+      campaign_id: '82',
+      promotion_type: 'APP_ANDROID',
+      optimization_goal: 'INSTALL',
+      app_id: '777',
+      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+      operation_status: 'DISABLE',
+    },
   };
   const campaigns = {
     80: {campaign_id: '80', operation_status: 'DISABLE'},
     81: {campaign_id: '81', operation_status: 'DISABLE'},
+    // The app install campaign of ad group 306 (its ads read the campaign).
+    82: {
+      campaign_id: '82',
+      operation_status: 'DISABLE',
+      objective_type: 'APP_PROMOTION',
+      app_promotion_type: 'APP_INSTALL',
+    },
   };
   /** An ad as TikTok reads it: the standard configuration, and what the caller changes. */
   const row = (id, group, creatives, extra = {}) => ({
@@ -271,6 +291,25 @@ export function pushWorld() {
         ...readDefaults(),
       },
     }),
+    // r25-m4b-smartcreative (A4, E12): a non-Spark ad under a custom identity, in the Pangle-only group 302. Its identity is in ad_configuration; its
+    // read carries it in each creative too (as the catalog read does: UNVERIFIED for this ad type until the live check LV-43).
+    5150: row('5150', '302', [video('v-1', 'img-1', {identity_type: 'CUSTOMIZED_USER', identity_id: 'custom-1'})], {
+      ad_name: 'Custom identity ad',
+      ad_text_list: texts('Custom sale'),
+      ad_configuration: {
+        identity_type: 'CUSTOMIZED_USER',
+        identity_id: 'custom-1',
+        creative_auto_add_toggle: false,
+        creative_auto_enhancement_strategy_list: ['VIDEO_QUALITY'],
+        utm_params: [
+          {key: 'utm_source', value: 'tiktok'},
+          {key: 'utm_campaign', value: '__CAMPAIGN_NAME__'},
+        ],
+        tracking_info: {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'},
+        product_specific_type: 'UNSET',
+      },
+      call_to_action_list: [{call_to_action: 'LEARN_MORE'}],
+    }),
     // An authorized creator's post, as a Spark Ad from a post.
     5130: row('5130', '300', [post('9501', 'SINGLE_VIDEO', {identity_type: 'AUTH_CODE', identity_id: 'ac-1'})], {
       ad_name: 'Creator post',
@@ -301,6 +340,9 @@ export function pushWorld() {
       is_gpppa: false,
     },
     'TT_USER:tt-gov': {available_status: 'AVAILABLE', can_pull_video: true, can_push_video: true, is_gpppa: true},
+    // r25-m4b-smartcreative: a custom identity ("Get info about an identity": a CUSTOMIZED_USER has a display name and no TikTok account).
+    'CUSTOMIZED_USER:custom-1': {available_status: 'AVAILABLE', is_gpppa: false},
+    'CUSTOMIZED_USER:custom-off': {available_status: 'IS_PRIVATE_ACCOUNT', is_gpppa: false},
     'BC_AUTH_TT:bc-1': {
       identity_authorized_bc_id: '7000',
       available_status: 'AVAILABLE',
@@ -393,6 +435,8 @@ export function pushWorld() {
     texts: 'replace',
     allowlisted: false,
     endCardsAllowlisted: false,
+    // r25-m4b-smartcreative: whether TikTok accepts playable_list and a viewability or brand safety partner of this advertiser (40118 otherwise).
+    extrasAllowlisted: false,
     dropEndCards: false,
     reverseEndCards: false,
     ignoreListFilter: false,
@@ -426,6 +470,19 @@ export function pushWorld() {
     if (behaviour.captions && row.ad_text_list === undefined) row.ad_text_list = texts('A caption of the post');
     return row;
   };
+  /** Playables and a viewability or brand safety partner are allowlist-only ("Create an Upgraded Smart+ Ad", read 2026-12-06). */
+  const usesExtras = b =>
+    b.playable_list !== undefined ||
+    ['brand_safety_postbid_partner', 'viewability_postbid_partner'].some(
+      k => b.ad_configuration?.tracking_info?.[k] !== undefined && b.ad_configuration.tracking_info[k] !== 'UNSET',
+    );
+  /** The creative lists an ad keeps beside its creatives. */
+  const extraFields = b =>
+    Object.fromEntries(
+      ['interactive_add_on_list', 'playable_list', 'disclaimer', 'call_to_action_list']
+        .filter(k => b[k] !== undefined)
+        .map(k => [k, structuredClone(b[k])]),
+    );
   const handle = async (raw, init = {}) => {
     const u = new URL(String(raw)),
       path = u.pathname.replace(/^\/open_api/, ''),
@@ -669,13 +726,29 @@ export function pushWorld() {
         groups[b.adgroup_id]?.promotion_type === 'WEBSITE'
       )
         return refusal('end_card_list is required for this ad scenario', 40002);
+      if (usesExtras(b) && !behaviour.extrasAllowlisted)
+        return refusal('The app or advertiser is not on the allowlist for accessing the feature.', 40118);
       const id = String(5600 + writes.length);
+      // An ad under a custom identity reads back with the identity of its ad_configuration in each creative (UNVERIFIED live: LV-43).
+      const custom =
+        b.ad_configuration?.identity_type === 'CUSTOMIZED_USER' && b.ad_configuration.catalog_creative_toggle !== true;
       ads[id] = {
         smart_plus_ad_id: id,
         adgroup_id: b.adgroup_id,
         ad_name: b.ad_name,
         operation_status: b.operation_status,
-        creative_list: stored(b.creative_list).reverse(),
+        ...extraFields(b),
+        creative_list: stored(
+          custom
+            ? b.creative_list.map(c => ({
+                creative_info: {
+                  identity_type: b.ad_configuration.identity_type,
+                  identity_id: b.ad_configuration.identity_id,
+                  ...c.creative_info,
+                },
+              }))
+            : b.creative_list,
+        ).reverse(),
         ...(b.end_card_list && !behaviour.dropEndCards
           ? {end_card_list: behaviour.reverseEndCards ? [...b.end_card_list].reverse() : b.end_card_list}
           : {}),
@@ -708,6 +781,9 @@ export function pushWorld() {
         return refusal('The app or advertiser is not on the allowlist for accessing the feature.', 40118);
       if (b.end_card_list !== undefined && !behaviour.endCardsAllowlisted)
         return refusal('The app or advertiser is not on the allowlist for accessing the feature.', 40118);
+      if (usesExtras(b) && !behaviour.extrasAllowlisted)
+        return refusal('The app or advertiser is not on the allowlist for accessing the feature.', 40118);
+      Object.assign(a, extraFields(b));
       if (b.ad_name !== undefined) a.ad_name = b.ad_name;
       // `end_card_list`: the page says nothing of replacing or merging it; the world replaces it (the read-back says which TikTok did).
       if (b.end_card_list && !behaviour.dropEndCards)
@@ -715,7 +791,18 @@ export function pushWorld() {
       if (b.creative_list) {
         const before = a.creative_list;
         a.creative_list = b.creative_list.map((c, i) => {
-          if (c.ad_material_id === undefined) return stored([c])[0];
+          if (c.ad_material_id === undefined)
+            return stored([
+              a.ad_configuration.identity_type === 'CUSTOMIZED_USER'
+                ? {
+                    creative_info: {
+                      identity_type: 'CUSTOMIZED_USER',
+                      identity_id: a.ad_configuration.identity_id,
+                      ...c.creative_info,
+                    },
+                  }
+                : c,
+            ])[0];
           const kept = before.find(x => x.ad_material_id === c.ad_material_id);
           return {...structuredClone(kept), ad_material_id: c.ad_material_id};
         });

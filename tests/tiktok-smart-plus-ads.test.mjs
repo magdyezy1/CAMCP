@@ -495,7 +495,12 @@ test('only paused Spark Ads from existing posts with explicit automatic switches
       'automatic name': [ad({ad_name: ''}), 'ad_name'],
       'ad texts': [ad({ad_text_list: [{ad_text: 'Sale'}]}), 'ad_text_list'],
       'standard CTA': [ad({call_to_action_list: [{call_to_action: 'SHOP_NOW'}]}), 'call_to_action_list'],
-      'sticker add-on': [ad({interactive_add_on_list: [{card_id: '701'}]}), 'interactive_add_on_list'],
+      // r25-m4b-smartcreative (A10): one {card_id} is an add-on TikTok takes ("Size range: 0-1"), judged against the advertiser's portfolio list at review
+      // (tests/tiktok-smart-plus-addons.test.mjs); what stays a shape refusal here is a list of two.
+      'two add-on cards': [
+        ad({interactive_add_on_list: [{card_id: '701'}, {card_id: '702'}]}),
+        'interactive_add_on_list',
+      ],
       'upload (Spark Ads Push)': [
         ad({creative_list: [post('9001', {video_info: {video_id: 'v1'}})]}),
         'creative_list[0].creative_info.video_info',

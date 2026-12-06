@@ -2,6 +2,7 @@ import type {Alternative, Violation} from './violation-set.js';
 import {stable} from './security.js';
 import type {JsonObject} from './types.js';
 import {catalogEditKeys, catalogKeyChange, catalogPairing, isCatalogAd} from './tiktok-smart-plus-catalog.js';
+import {cleanUrl, trackingPartners} from './tiktok-smart-plus-creative-extras.js';
 
 /**
  * Restating the `ad_configuration` of an Upgraded Smart+ ad from its live read (r25-restate-verbatim, theme A; owner 2026-12-02: "do not fix just
@@ -444,16 +445,7 @@ export const sameValue = (read: unknown, final: unknown): boolean =>
 
 const urlKeys = ['viewability_vast_url', 'brand_safety_vast_url', 'impression_tracking_url', 'click_tracking_url'];
 const partnerKeys = ['viewability_postbid_partner', 'brand_safety_postbid_partner'];
-/** A tracking URL a caller may set: text, HTTPS, no credentials, no whitespace (as Snapchat's tracking tags are held). */
-const cleanUrl = (v: unknown): boolean => {
-  if (typeof v !== 'string' || v.length > 2048 || /\s/.test(v)) return false;
-  try {
-    const u = new URL(v);
-    return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password && !u.hash && !v.includes('#');
-  } catch {
-    return false;
-  }
-};
+// A tracking URL a caller may set (an absolute URL, no credentials, no scheme rule) is `cleanUrl` of src/tiktok-smart-plus-creative-extras.ts (r25-m4b-smartcreative).
 /**
  * The keys of the configuration an edit ends with that DIFFER from the read, judged by what AMCP qualifies (r25-restate-verbatim, review S1-1): a key equal
  * to the read is a restate, exempt from any typing; a key that differs is a change, and the page listing it does not make it qualified. Qualified, at the
@@ -514,9 +506,11 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
         if (sameValue(before[k], v)) continue;
         if (k === 'tracking_pixel_id') continue;
         if (partnerKeys.includes(k)) {
-          if (v !== 'UNSET') refuse('tracking_info.' + k, 'can only be set to UNSET.');
+          // r25-m4b-smartcreative (A13): DOUBLE_VERIFY, IAS and ZEFR are the page's partners (allowlist-only: TikTok's answer decides).
+          if (v !== 'UNSET' && !trackingPartners.includes(v as string))
+            refuse('tracking_info.' + k, 'can only be DOUBLE_VERIFY, IAS, ZEFR or UNSET.');
         } else if (urlKeys.includes(k)) {
-          if (!cleanUrl(v)) refuse('tracking_info.' + k, 'must be an HTTPS URL without credentials.');
+          if (!cleanUrl(v)) refuse('tracking_info.' + k, 'must be an absolute URL without credentials.');
         } else refuse('tracking_info.' + keyName(k), 'cannot be changed.');
       }
     } else if (!free.includes(key)) refuse(keyName(key), 'cannot be changed.');

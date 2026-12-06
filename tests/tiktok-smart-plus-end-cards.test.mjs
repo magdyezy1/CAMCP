@@ -314,9 +314,10 @@ test('the read-back compares the end cards: an ad TikTok created without them is
 test('what the contract refused around end cards stays refused: interactive add-ons, the automotive end card call to action, custom identities', async () =>
   withFixture(async f => {
     const cases = {
-      // "You cannot use this field together with interactive_add_on_list": add-ons stay outside the contract, so the two never meet.
-      'interactive add-ons': [
-        ad([post('9001')], {interactive_add_on_list: [{card_id: '8890'}]}),
+      // r25-m4b-smartcreative (A10): one add-on card is in the contract now ("Size range: 0-1"; its own tests are tests/tiktok-smart-plus-addons.test.mjs); beside
+      // end cards it stays refused ("You cannot use this field together with interactive_add_on_list"), so the two never meet.
+      'interactive add-ons beside end cards': [
+        ad([post('9001')], {end_card_list: endCards('8801'), interactive_add_on_list: [{card_id: '8890'}]}),
         'interactive_add_on_list',
       ],
       'the end card call to action of an Automotive catalog ad (end_card_cta is another field, package smartcatalog’s)':

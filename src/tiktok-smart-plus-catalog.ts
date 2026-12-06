@@ -851,6 +851,8 @@ export const catalogConfigKeys: readonly string[] = [
   'identity_authorized_bc_id',
   // The lead generic catalog creatives' product display fields (create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05).
   'product_display_field_list',
+  // r25-m4b-smartcreative (A10): the automatic disclaimers of an Auto-Model catalog ad; their rules are src/tiktok-smart-plus-creative-extras.ts's.
+  'auto_disclaimer_types',
 ];
 /** What `product_display_field_list` takes: at most two of these (the lead generic guide's table, read 2026-12-05). */
 const productDisplayFields = [
@@ -1132,8 +1134,10 @@ export function checkCatalogConfiguration(
     if (c.catalog_creative_toggle !== undefined && typeof c.catalog_creative_toggle !== 'boolean')
       invalid(at + 'catalog_creative_toggle', 'catalog_creative_toggle must be true or false.');
   });
+  // r25-m4b-smartcreative (A4): a non-Spark ad under a custom identity names it in ad_configuration without catalog creatives
+  // (src/tiktok-smart-plus-creative-extras.ts holds its rules); a Spark identity there stays refused.
   for (const k of ['identity_type', 'identity_id', 'identity_authorized_bc_id'])
-    if ((!toggle || lead) && c[k] !== undefined)
+    if ((!toggle || lead) && c[k] !== undefined && !(!toggle && !lead && c.identity_type === 'CUSTOMIZED_USER'))
       rule(found, () =>
         invalid(
           at + k,
@@ -1874,12 +1878,10 @@ export function catalogAdPrerequisites(
           String(who.identity_authorized_bc_id) +
           '.',
       );
-    // A custom identity (CUSTOMIZED_USER) may carry no availability status: it is refused only on a status that says otherwise.
-    if (
-      who.identity_type === 'CUSTOMIZED_USER'
-        ? typeof info.available_status === 'string' && info.available_status !== 'AVAILABLE'
-        : info.available_status !== 'AVAILABLE'
-    )
+    // A custom identity (CUSTOMIZED_USER): available_status is "only valid for TT_USER and BC_AUTH_TT" and is_gpppa is about Spark Ads
+    // (get-info-about-an-identity, read 2026-12-06), so neither judges it (r25-m4b-smartcreative, S2-2); TikTok decides.
+    const spark = who.identity_type !== 'CUSTOMIZED_USER';
+    if (spark && info.available_status !== 'AVAILABLE')
       invalid(
         at + 'identity_id',
         'Identity ' +
@@ -1888,7 +1890,7 @@ export function catalogAdPrerequisites(
           String(info.available_status ?? 'no status') +
           ').',
       );
-    if (info.is_gpppa === true)
+    if (spark && info.is_gpppa === true)
       invalid(
         at + 'identity_id',
         'Identity ' +
