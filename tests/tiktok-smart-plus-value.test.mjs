@@ -301,6 +301,16 @@ test('the Smart+ purchases pack optimizes VALUE with deep_bid_type, roas_bid and
   );
 });
 
+test('the Smart+ purchases pack reads deep_bid_type and vbo_window as every choice is read: a folded value sends the listed one', () => {
+  const g = campaignRecipe(
+    conversions,
+    value({optimization_goal: 'value', deep_bid_type: 'vo_min_roas', roas_bid: 2, vbo_window: 'zero_day'}),
+  ).steps[1].arguments.payload;
+  assert.equal(g.optimization_goal, 'VALUE');
+  assert.equal(g.deep_bid_type, 'VO_MIN_ROAS');
+  assert.equal(g.vbo_window, 'ZERO_DAY');
+});
+
 test('the Smart+ purchases pack refuses a VALUE brief that TikTok would refuse, and VBO fields on CONVERT', () => {
   refusedBrief(value({deep_bid_type: undefined}), 'deep_bid_type');
   refusedBrief(value({deep_bid_type: 'VO_MAX'}), 'deep_bid_type');

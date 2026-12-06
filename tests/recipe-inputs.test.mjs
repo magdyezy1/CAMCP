@@ -117,6 +117,17 @@ test('R3 (meta-test): the values each recipe declares are exactly the ones its b
     'tiktok_smart_plus_search_website.optimization_event': () => ({optimization_goal: 'CONVERT', pixel_id: '456'}),
     'tiktok_smart_plus_search_website.optimization_goal': value =>
       String(value).toUpperCase() === 'CONVERT' ? {pixel_id: '456', optimization_event: 'SHOPPING'} : {},
+    // The purchases pack's VALUE goal (r25-m4b-smartvalue): its bid and window only go with it, and VO_MIN_ROAS with a target ROAS.
+    'tiktok_smart_plus_website_conversions.optimization_goal': value =>
+      String(value).toUpperCase() === 'VALUE' ? {deep_bid_type: 'VO_HIGHEST_VALUE'} : {},
+    'tiktok_smart_plus_website_conversions.deep_bid_type': value => ({
+      optimization_goal: 'VALUE',
+      ...(String(value).toUpperCase() === 'VO_MIN_ROAS' ? {roas_bid: 2} : {}),
+    }),
+    'tiktok_smart_plus_website_conversions.vbo_window': () => ({
+      optimization_goal: 'VALUE',
+      deep_bid_type: 'VO_HIGHEST_VALUE',
+    }),
     ...Object.fromEntries(
       campaignRecipes
         .filter(r => r.platform === 'tiktok')
