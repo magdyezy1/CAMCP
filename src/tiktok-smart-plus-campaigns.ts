@@ -172,20 +172,21 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     set.rule('sales_destination', () => {
       // Sales to an app is a catalog campaign (create-an-upgraded-smart-campaign: "APP: App. Drive sales on your app (product catalog required)"). A website and app
       // destination (WEB_AND_APP) is built with a catalog (create-upgraded-smart-catalog-ads-with-website-and-app-optimization, read 2026-12-05: catalog_enabled true
-      // and catalog_type ECOMMERCE, TRAVEL_ENTERTAINMENT or GENERIC); its non-catalog guide is not built.
+      // and catalog_type ECOMMERCE, TRAVEL_ENTERTAINMENT or GENERIC) and without one (create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization, read
+      // 2026-12-06: catalog_enabled false; r25-smartplus-catalog-4, review S3-11 of 3a).
       if (
         body.objective_type === 'WEB_CONVERSIONS'
           ? !(
               body.sales_destination === 'WEBSITE' ||
-              ((body.sales_destination === 'APP' || body.sales_destination === 'WEB_AND_APP') &&
-                body.catalog_enabled === true)
+              body.sales_destination === 'WEB_AND_APP' ||
+              (body.sales_destination === 'APP' && body.catalog_enabled === true)
             )
           : body.sales_destination !== undefined
       )
         invalid(
           'sales_destination',
           body.objective_type === 'WEB_CONVERSIONS'
-            ? 'Website conversion campaigns need sales_destination WEBSITE, or APP or WEB_AND_APP with catalog_enabled true (an app destination needs a catalog; the website and app destination is built with a catalog only).'
+            ? 'Website conversion campaigns need sales_destination WEBSITE or WEB_AND_APP, or APP with catalog_enabled true (an app destination needs a catalog).'
             : 'Only website conversion campaigns take a sales_destination.',
         );
     });
@@ -524,7 +525,9 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
             : b.sales_destination === 'WEB_AND_APP'
               ? 'website and app conversion catalog'
               : 'website conversion catalog'
-          : 'website conversion'
+          : b.sales_destination === 'WEB_AND_APP'
+            ? 'website and app conversion'
+            : 'website conversion'
         : b.objective_type === 'APP_PROMOTION'
           ? b.catalog_enabled === true
             ? 'app promotion catalog'

@@ -163,6 +163,8 @@ export interface CompiledRequest {
   accountId?: string;
   evidence: string;
   warnings: string[];
+  /** The warnings this call's own request checks added (an unlisted name the provider judges): a live read answers with these only, never the fixed route notes in `warnings`. */
+  checkWarnings?: string[];
   specialTransport?: string;
   queryArrayEncoding?: 'json' | 'repeat';
   responseControls?: import('./projection.js').ResponseControls;

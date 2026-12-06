@@ -344,7 +344,8 @@ test('paused Smart+ ad group creation is a reviewed TikTok family; ad appeals st
       action: 'inspect',
       gateway,
       connection_id: TIKTOK,
-      arguments: f.args({smart_plus_ad_id: '9200000000000001'}, 'tiktok_smart_plus_ad_appeal'),
+      // r25-m4b-smartinsight: the Smart+ ad appeal is a reviewed family now; the classic ad group appeal is still withheld.
+      arguments: f.args({adgroup_id: '9200000000000001'}, 'tiktok_adgroup_appeal'),
     });
     assert.notEqual(u.data?.review_contract_supported, true, JSON.stringify(u));
     assert.equal(f.requests.length, 0);
@@ -545,7 +546,7 @@ test('campaign budgets, schedules, pixels, custom conversions and audiences are 
         // r25-smartplus-catalog: a catalog campaign is qualified; its ad group without a catalog is refused for that, not for its campaign.
         'catalog campaign',
         adgroup({campaign_id: '84'}),
-        'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+        'RESOURCE_SCOPE_REQUIRED',
         /catalog campaign \(ECOMMERCE\).*need catalog_id/s,
       ],
       ['missing campaign', adgroup({campaign_id: '89'}), 'STATE_TARGET_MISMATCH', /./],

@@ -366,6 +366,12 @@ export interface ReviewedFamily {
    */
   readonly exemptFromActivationScan?: boolean | ((plan: CompiledRequest) => boolean);
   /**
+   * True when sending the request twice is a harm the provider's own state may not show at once (an appeal: TikTok shows NOT_APPEALED for a while
+   * after it). The duplicate guard (src/write-duplicates.ts) then holds a second identical review back while the first is unresolved or was just sent,
+   * as it does a create (r25-m4b-smartinsight, last look S2-B).
+   */
+  readonly oneShot?: boolean;
+  /**
    * True when the request deletes or removes something, which an owner policy with allow_deletion=false forbids.
    * `before`, the reviewed state, is given at prepare and execute, for a deletion that depends on what is already
    * there (a feed whose deletion rule is on); without it the hook answers from the plan alone.

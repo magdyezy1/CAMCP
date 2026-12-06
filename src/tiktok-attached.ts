@@ -488,7 +488,12 @@ const appListRoute = '/v1.3/app/list/',
  *   `app_data_source`, for an app TikTok marks eligible: the one pair the app offers (several sources or data sources: a choice of only those).
  * A value the caller gave is never touched.
  */
-async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: string): Promise<JsonObject[]> {
+async function appRows(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  dropped?: {n: number},
+): Promise<JsonObject[]> {
   const env = await answer(stage, listRead(plan, advertiser, 'tiktok_app_list_get', appListRoute, {})),
     apps = env && obj(env.data) && Array.isArray(env.data.apps) ? env.data.apps : undefined;
   if (!apps)
@@ -498,7 +503,9 @@ async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: s
         '), so AMCP cannot find the app. Try again.',
       {account_id: advertiser},
     );
-  return apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
+  const kept = apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
+  if (dropped) dropped.n = apps.length - kept.length;
+  return kept;
 }
 /** The one app the advertiser lists for a platform (several: a choice of only those; none: what TikTok lacks). */
 async function onlyApp(
@@ -546,8 +553,23 @@ function shapeHolds(plan: CompiledRequest, body: JsonObject, patch: JsonObject):
     return false;
   }
 }
-/** The Smart+ campaign row of this ID, read just now, or undefined. */
-async function campaignRow(
+/** The campaign rows one resolve stage has read (r25-smartplus-catalog-4, S3-6): a stage lives for one resolve, so each campaign is read once by it. */
+const campaignReads = new WeakMap<ResolveStage, Map<string, Promise<JsonObject | undefined>>>();
+/** The Smart+ campaign row of this ID, read just now (once for the stage), or undefined. */
+function campaignRow(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  id: unknown,
+): Promise<JsonObject | undefined> {
+  const reads = campaignReads.get(stage) ?? new Map<string, Promise<JsonObject | undefined>>(),
+    key = advertiser + ':' + String(id);
+  campaignReads.set(stage, reads);
+  const held = reads.get(key) ?? readCampaignRow(plan, stage, advertiser, id);
+  reads.set(key, held);
+  return held;
+}
+async function readCampaignRow(
   plan: CompiledRequest,
   stage: ResolveStage,
   advertiser: string,
@@ -708,10 +730,12 @@ async function fillCatalog(
   if (!campaign || !catalogFillCampaign(campaign, b)) return;
   const kinds = catalogKindsFor(campaign);
   // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
-  const why = incompleteWhy(lookup, typed);
+  const why = incompleteWhy(lookup, typed),
+    // What TikTok answered for each failed Business Center, in every refusal of an incomplete list (a live check shows it).
+    failedDetails = lookup.failures?.length ? {failed_business_centers: lookup.failures} : {};
   if (!lookup.candidates.length)
-    throw new MirrorError(
-      'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    // One code for every F2 refusal (review S3-3 of 3a): the fix is a catalog, a Sync or the typed IDs, not the body.
+    throw refusal(
       catalogLead(b, campaign) +
         (why ??
           attachedMissing(
@@ -719,7 +743,11 @@ async function fillCatalog(
             'catalog',
             catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []}),
           )),
-      {field: 'catalog_id', account_id: advertiser},
+      {
+        field: 'catalog_id',
+        account_id: advertiser,
+        ...(lookup.failures?.length ? {failed_business_centers: lookup.failures} : {}),
+      },
     );
   if (lookup.candidates.length > catalogCandidateLimit)
     throw refusal(
@@ -765,7 +793,9 @@ async function fillCatalog(
         };
       },
     );
-    throw why ? new MirrorError(choice.code, choice.message + ' ' + why, choice.details, choice.status) : choice;
+    throw why
+      ? new MirrorError(choice.code, choice.message + ' ' + why, {...choice.details, ...failedDetails}, choice.status)
+      : choice;
   }
   if (usable.length === 1 && lookup.state === 'read') {
     const only = usable[0]!;
@@ -779,9 +809,7 @@ async function fillCatalog(
       (why ?? attachedMissing(lookup.state, 'catalog', lacks)) +
       // A catalog whose read failed says why it cannot be used, beside the sentence of a list that was not read to its end (F2).
       (lookup.state !== 'read' && (unknown.length || listed) ? ' ' + lacks : ''),
-    {
-      account_id: advertiser,
-    },
+    {account_id: advertiser, ...failedDetails},
   );
 }
 /**
@@ -795,11 +823,16 @@ async function fillCatalog(
  * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
  */
 const incompleteWhy = (
-  lookup: {state: string; reasons?: readonly string[]},
+  lookup: {state: string; reasons?: readonly string[]; where?: readonly string[]},
   typed: string | undefined,
 ): string | undefined => {
   if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
-  const bc = typed !== undefined ? ' (Business Center ' + typed + ')' : '';
+  const bc =
+    typed !== undefined
+      ? ' (Business Center ' + typed + ')'
+      : lookup.where?.length
+        ? ' (Business Center ' + lookup.where.slice(0, 5).join(', ') + ')'
+        : '';
   return lookup.reasons.includes('ASSET_SYNC_LIMIT')
     ? 'TikTok’s catalog lists for this login are longer than one read covers' +
         bc +
@@ -1005,6 +1038,84 @@ export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledReques
       'request_id is left out: TikTok requires one on this create, and AMCP fills one when this is prepared and says so in the review. Send your own request_id to use one.',
   };
 }
+/**
+ * The apps of a website and app (WEB_AND_APP) ad group that names none (r25-smartplus-catalog-4, review S3-9 of 3a; owner 2026-12-01: nobody types what the API proves;
+ * create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization, read 2026-12-06: `app_config` "App IDs for an Android app, an iOS app, or both", from /app/list/).
+ * The campaign row says it is a website and app campaign; the advertiser's app list, read just now, is the proof. Exactly one app is filled in. One app of each platform
+ * is a choice (each alone, or both); several of one platform a choice of those. None says what TikTok lacks. Every refusal lists the app IDs. An app_config the caller gave
+ * is never replaced. The shape check comes first, so a body its rules refuse sends no request here.
+ */
+async function fillAppConfig(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  b: JsonObject,
+  next: JsonObject,
+  said: string[],
+): Promise<void> {
+  if (b.app_config !== undefined || next.app_config !== undefined) return;
+  // A website and app ad group takes the goals CONVERT or VALUE (the guide); with a typed catalog_id and another goal this adds no read beyond 3a's (review S1-1).
+  if (b.catalog_id !== undefined && !['CONVERT', 'VALUE'].includes(String(b.optimization_goal))) return;
+  if (!shapeHolds(plan, next, {app_config: [{app_id: '1'}]})) return;
+  const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
+  if (!campaign || campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.sales_destination !== 'WEB_AND_APP')
+    return;
+  const dropped = {n: 0},
+    apps = await appRows(plan, stage, advertiser, dropped),
+    listed = apps.map(a => ({
+      id: String(a.app_id),
+      platform: typeof a.platform === 'string' ? a.platform.replace(/[^A-Z]/g, '') : undefined,
+      ...(typeof a.app_name === 'string' && a.app_name.trim() ? {name: a.app_name.trim().slice(0, 100)} : {}),
+    })),
+    lead =
+      'Smart+ campaign ' +
+      String(b.campaign_id).replace(/[^0-9]/g, '') +
+      ' is a website and app (WEB_AND_APP) campaign: its ad groups need app_config, the one or two apps (an Android app, an iOS app, or both) from /app/list/. ';
+  if (!listed.length)
+    throw refusal(
+      lead +
+        'TikTok lists no app for this advertiser (read ' +
+        appListRoute +
+        '). Add the app in TikTok Events Manager, then try again; or send app_config yourself.',
+      {account_id: advertiser, field: 'app_config'},
+    );
+  const [only] = listed;
+  // Never filled from a list that was not read whole: a row without a usable app_id was dropped (review S2-3), so the readable apps are a choice.
+  if (only && listed.length === 1 && dropped.n === 0) {
+    next.app_config = [{app_id: only.id}];
+    said.push(foundAutomatically('TikTok app (app_config)', {id: only.id, proof: appListRoute}));
+    return;
+  }
+  // app_config holds an Android app, an iOS app, or both: each app alone, and every Android x iOS pair ("+" joins the two IDs).
+  const android = listed.filter(a => a.platform === 'ANDROID'),
+    ios = listed.filter(a => a.platform === 'IOS'),
+    pairs = android.flatMap(a =>
+      ios.map(i => ({id: a.id + '+' + i.id, name: 'both apps (Android ' + a.id + ' and iOS ' + i.id + ')'})),
+    ),
+    each = listed.map(a => ({
+      id: a.id,
+      ...(a.name || a.platform
+        ? {name: (a.name ? a.name + ' ' : '') + (a.platform ? '(' + a.platform + ')' : '')}
+        : {}),
+    }));
+  const choice = choiceRefusal(
+    {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_config'},
+    [...each, ...pairs],
+    id =>
+      stage.callWith(
+        'payload.app_config',
+        id.split('+').map(app_id => ({app_id})),
+      ),
+  );
+  // The count is of the apps, not of the pairs (the choice counts every candidate it lists).
+  const message = choice.message.replace(/This account has \d+ /, 'This account has ' + listed.length + ' ');
+  throw new MirrorError(
+    choice.code,
+    lead + (dropped.n ? dropped.n + ' app(s) of the list have no usable app ID and are left out. ' : '') + message,
+    choice.details,
+    choice.status,
+  );
+}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -1092,6 +1203,8 @@ async function fillApp(
     if (b.promotion_type === 'WEBSITE') {
       // The catalog of a catalog campaign's ad group (r25-smartplus-catalog), then the windows of a conversion goal.
       await fillCatalog(plan, stage, advertiser, b, next, said);
+      // The apps of a website and app campaign (r25-smartplus-catalog-4), after the catalog: the shape check sees the catalog that was found.
+      await fillAppConfig(plan, stage, advertiser, b, next, said);
       if (['CONVERT', 'VALUE'].includes(b.optimization_goal)) await fillWindows(plan, stage, advertiser, b, next, said);
       if (!said.length) return undefined;
       complete(plan, advertiser, {body: next});

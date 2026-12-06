@@ -232,7 +232,8 @@ test('the remaining X, Meta, TikTok and LinkedIn candidates carry their reason',
   // longer blocked on evidence (42 before). 20 since r25-m4b-catalogs: the 20 catalog writes left this list (their 2026-09 reason, an unreadable
   // portal, was stale): nineteen have a reviewed family and the multipart set upload says why it is blocked (checked below), so the 20 that remain are
   // exactly the non-catalog rows this count held before.
-  assert.equal(tiktok.length, 20, tiktok.map(r => r.action).join(' '));
+  // 19 since r25-m4b-smartinsight: tiktok_smart_plus_ad_appeal has a reviewed family.
+  assert.equal(tiktok.length, 19, tiktok.map(r => r.action).join(' '));
   // Every other catalog write has a reviewed family: only the multipart product set upload stays blocked, with its own reason.
   const blocked = rows.filter(
     r => r.gateway === 'tiktok_native_action' && r.action.startsWith('tiktok_catalog_') && r.status === 'blocked_write',
