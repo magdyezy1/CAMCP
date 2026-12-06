@@ -74,10 +74,14 @@ test('every provider gateway help keeps 6,000 bytes of headroom, and operation a
       assert.deepEqual(Object.keys(full), ['gateway', 'amcp_contract'], gateway);
       assert.ok(Buffer.byteLength(JSON.stringify(full)) <= callBudget, gateway);
       assert.deepEqual(full.amcp_contract, providerContractView(gateway), gateway);
-      assert.deepEqual(summary.amcp_contract.full_contract, {
-        tool: 'amcp_tool_help',
-        arguments: {gateway, operation: 'amcp_contract'},
-      });
+      // r25-toolhelp-enum: a gateway the frozen amcp_tool_help schema does not list (Microsoft) hands out its own
+      // DESCRIBE_ACTION, which a strict client can send; every other gateway keeps the amcp_tool_help call.
+      assert.deepEqual(
+        summary.amcp_contract.full_contract,
+        gateway === 'microsoft_ads_native_action'
+          ? {tool: gateway, arguments: {action: 'DESCRIBE_ACTION', target_action: 'amcp_contract'}}
+          : {tool: 'amcp_tool_help', arguments: {gateway, operation: 'amcp_contract'}},
+      );
       if (checked === 0) {
         const guided = await help({gateway, operation: 'amcp_contract', include_guidance: true});
         assert.ok(guided.amcp_guidance && guided.amcp_extensions && guided.amcp_contract);

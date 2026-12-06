@@ -4,6 +4,7 @@ import {writeScopeFamilies} from './contract-families.js';
 import {providerSunset} from './provider-sunsets.js';
 import {providerVersions} from './provider-hooks.js';
 import {wireContractEvidence} from './wire-contracts.js';
+import {helpCall} from './help-route.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 /** A Criteo guide at the version AMCP sends (its adapter's versions, src/criteo-version.ts). */
 const criteoGuide = (page: string) => providerVersions('criteo')!.docs!(page);
@@ -135,10 +136,18 @@ export const contractOperation = 'amcp_contract';
  * The one call that returns a gateway's whole provider contract, every write-scope clause in full (r25-tiktok-help-budget). The contract is
  * `data.amcp_contract` of its answer (the {success, data, meta} envelope, MCP-05); the pointer says no more, to keep a review's reference under 800 bytes.
  */
-export const fullContractCall = (gateway?: string): JsonObject => ({
-  tool: 'amcp_tool_help',
-  arguments: {gateway, operation: contractOperation},
-});
+export const fullContractCall = (gateway?: string): JsonObject =>
+  // r25-toolhelp-enum: the route a client that checks tools/list can send (amcp_tool_help for a gateway its frozen schema
+  // lists, the provider's own DESCRIBE_ACTION otherwise); with no route (no gateway named) the lenient help call, as before.
+  (gateway === undefined ? undefined : helpCall(gateway, contractOperation)) ?? {
+    tool: 'amcp_tool_help',
+    arguments: {gateway, operation: contractOperation},
+  };
+/** The answer that returns a gateway's whole provider contract, shared by amcp_tool_help and a provider's DESCRIBE_ACTION. */
+export const contractAnswer = (gateway: string): JsonObject | undefined => {
+  const whole = providerContractView(gateway);
+  return whole ? {gateway, amcp_contract: whole} : undefined;
+};
 /** The clauses of a write scope: split at "; " outside parentheses, so clauses.join("; ") is the text unchanged. */
 export function writeScopeClauses(scope: string): string[] {
   const out: string[] = [];

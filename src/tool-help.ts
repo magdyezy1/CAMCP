@@ -6,7 +6,7 @@ import {guardInput, sha256, stable} from './security.js';
 import {registeredProviderHooks} from './provider-hooks.js';
 import {mediaDiscovery} from './media-routing.js';
 import {conditionalProgramDescription} from './conditional-programs.js';
-import {contractOperation, providerContractSummary, providerContractView} from './contract-evidence.js';
+import {contractAnswer, contractOperation, providerContractSummary} from './contract-evidence.js';
 import {guidanceDiscovery, guideTopic} from './guidance.js';
 import type {ContractProfile} from './contract-profile.js';
 import {contractProfileTopic} from './mcp-profile-help.js';
@@ -16,6 +16,7 @@ import {amcpDescribed, amcpExecution} from './execution-status.js';
 import {unavailableOperations} from './unavailable-operations.js';
 import {contextOperation, contextOperationHelp} from './context-operations.js';
 import {firstPartyContract, toolActions} from './first-party-contracts.js';
+import {helpCall} from './help-route.js';
 import {planExample, planShapeLine, writeShapeLine} from './campaign-step-help.js';
 import {capturePresetHelp} from './report-presets.js';
 import {previewLinkAccessHelp} from './ad-previews.js';
@@ -33,8 +34,8 @@ import {
  * of a tool alone is what its root help adds: amcp_ad_previews says which links need a sign-in, which its description,
  * pinned by the tool surface golden, cannot. amcp_campaign create's worked example (T4: the shape of a plan's steps was
  * learned only by failing) is here too, as `worked_example` (one plan; capture_preset's `worked_examples` are several
- * calls), so `amcp_campaign help topic:"create"` and `amcp_tool_help {gateway: "amcp_campaign", operation: "create"}`
- * answer with the same one (merge task 2, r25-m0-review's S4-6), each a copy no caller can change. `other_tool_shape` (R2.5 field fix,
+ * calls), so `amcp_campaign help topic:"create"` and, for a client that does not check tools/list, `amcp_tool_help
+ * {gateway: "amcp_campaign", operation: "create"}` answer with the same one (merge task 2, r25-m0-review's S4-6), each a copy no caller can change. `other_tool_shape` (R2.5 field fix,
  * call shape, 2026-11-19) is the one line that amcp_write prepare and amcp_campaign create each say of the other's shape, since the
  * gateway, the connection and the account stand in different places in the two calls.
  */
@@ -166,9 +167,9 @@ export function surfaceBlock(ctx: HelpContext): JsonObject {
     tool_count: tools.length,
     tools,
     surface_revision: surfaceRevision(listed),
-    help_call: {tool: 'amcp_tool_help', arguments: {gateway: '<name>'}},
+    help_call: {tool: 'amcp_tool_help', arguments: {}},
     meaning:
-      'The tools this connection lists now. The captured tool_count and gateways above are the compatibility catalog. A different surface_revision means tool definitions changed: list the tools again.',
+      'The tools this connection lists now. The captured tool_count and gateways above are the compatibility catalog. A different surface_revision means tool definitions changed: list the tools again. Help of one tool: its own {action:"help"} for an amcp_workflow, amcp_tool_help {gateway} for a native_gateway its schema lists, else its own LIST_ACTIONS.',
   };
 }
 const helpArguments = ['gateway', 'operation', 'topic', 'include_guidance', 'include_contract'];
@@ -186,7 +187,9 @@ const mediaOperation = /upload|image|video|media|asset/i;
  * gateway help carries that gateway's provider contract and media import route; operation help carries only what
  * concerns the operation and a `see` call for the rest, so the gateway-level text is not repeated on every call.
  * `include_guidance:true` adds the discovery-wide keys anywhere. The captured schema stays byte-identical (owner
- * decision D17): the AMCP tools, `topic` and `include_guidance` are accepted by this special case, as Microsoft is.
+ * decision D17): the AMCP tools, `topic` and `include_guidance` are accepted by this special case, as Microsoft is, for
+ * a lenient client. AMCP itself hands out only calls the published schemas accept (src/help-route.ts): the tool's own
+ * help for an AMCP tool or Microsoft, amcp_tool_help for a gateway the frozen schema lists.
  */
 export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
   guardInput(input);
@@ -287,7 +290,10 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
       description: self.description,
       inputSchema: self.inputSchema,
       amcp_arguments: {
-        gateway: 'Any tool tools/list shows, including the AMCP tools and ' + extensionGateways.join(', ') + '.',
+        gateway:
+          'A gateway of this tool’s schema. Accepted beyond it, for a client that does not check tools/list: the AMCP tools and ' +
+          extensionGateways.join(', ') +
+          '; a client that checks asks an AMCP tool for {action:"help"} and an extension gateway for LIST_ACTIONS.',
         operation: 'An action or operation of that gateway.',
         topic: '"guides", "guides/<name>" (a section index) or "guides/<name>/<section id>" (one section).',
         include_guidance: 'true adds the guide list and extension gateways to gateway or operation help.',
@@ -310,9 +316,9 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
       surface_revision: surfaceRevision(listed),
     });
   if (wantsContract) {
-    const whole = providerContractView(input.gateway);
-    if (!whole) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
-    return {gateway: input.gateway, amcp_contract: whole, ...extras};
+    const answer = contractAnswer(input.gateway);
+    if (!answer) throw noContract(input.operation === undefined ? 'include_contract' : 'operation');
+    return {...answer, ...extras};
   }
   const help = ctx.registry.help({gateway: input.gateway, operation: input.operation}, ctx.options),
     media = mediaDiscovery(input.gateway, ctx.profile),
@@ -335,8 +341,8 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
       ...(media && mediaOperation.test(input.operation) ? {amcp_media_import: media} : {}),
       ...extras,
       see: {
-        tool: 'amcp_tool_help',
-        arguments: {gateway: input.gateway},
+        // A gateway the frozen schema does not list (Microsoft) is seen through its own discovery (D17).
+        ...(helpCall(input.gateway) ?? {tool: 'amcp_tool_help', arguments: {}}),
         meaning: 'The gateway’s schema, provider contract and media import route.',
       },
     };

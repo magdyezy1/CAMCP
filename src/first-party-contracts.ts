@@ -2258,7 +2258,11 @@ export function firstPartyContract(tool: ToolLike, action: string | null): First
     argumentsSchema: {type: 'object', properties, required, additionalProperties: false},
     effects: structuredClone(r.effects),
     requires_role: r.role,
-    next: r.next.map(([t, a]) => ({tool: t, action: a})),
+    // r25-toolhelp-enum: a follow-on call to an action of this tool its listing lacks (amcp_write prepare on a read-only
+    // deployment) is no call a client can send, so it is left out.
+    next: r.next
+      .filter(([t, a]) => t !== tool.name || !Array.isArray(flat.action?.enum) || flat.action.enum.includes(a))
+      .map(([t, a]) => ({tool: t, action: a})),
   };
   cache.set(action, contract);
   return contract;

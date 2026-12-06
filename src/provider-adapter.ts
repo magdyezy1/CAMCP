@@ -828,6 +828,11 @@ export interface CatalogHooks {
   /** Checks amcp_tool_help's arguments for its gateway, in place of the help tool's schema (Microsoft), or refuses. */
   helpArguments?(input: JsonObject): void;
   /**
+   * The call, a tool and arguments its published schema accepts, that returns its help (an action's with `operation`):
+   * for a gateway the frozen amcp_tool_help schema does not list (D17), src/help-route.ts.
+   */
+  helpCall?(operation?: string): JsonObject;
+  /**
    * Its help, in place of the captured help (Microsoft's contracts, Apple's v1 actions); undefined leaves the request to
    * the registry's own help. `schema` is the tool's input schema as the call's options list it.
    */
