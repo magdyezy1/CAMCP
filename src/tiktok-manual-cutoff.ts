@@ -39,8 +39,8 @@ import {tiktokParentCampaign} from './tiktok-manual-ad-identities.js';
  * A classic ad create is not enforced: its ad group row is not known to carry the objective, so TikTok's own refusal stands. That
  * refusal applies nothing; with one of the nine definitive codes M2 records it `rejected` (src/tiktok-write-rejection.ts), and with
  * any other it is uncertain and the automatic read-only reconcile looks it up by name. `/ad/aco/create/` is withheld already
- * (src/withheld-writes.ts), and so is the campaign copy task, /campaign/copy/task/create/ (blocked_write): when its family is qualified
- * it inherits this entry. The Upgraded Smart+ routes are other routes and are untouched, whatever objective they carry.
+ * (src/withheld-writes.ts). The campaign copy task, /campaign/copy/task/create/, is refused from its source campaign's row
+ * (tiktokManualCutoffCopy, r25-m4b-smartcopy). The Upgraded Smart+ routes are other routes and are untouched, whatever objective they carry.
  *
  * Not settled by the pages: the banner's time zone (AMCP refuses from 00:00 UTC, at most hours early), the return code TikTok sends, and
  * whether TikTok also stops edits or status changes of existing classic campaigns (not handled here: the banner speaks of creating).
@@ -177,6 +177,21 @@ export function tiktokManualCutoffPurchases(): void {
       use_action: smartPlusCampaign,
     },
   );
+}
+/**
+ * A manual campaign copy task (/campaign/copy/task/create/, the banner's second endpoint; src/tiktok-copy-tasks.ts) of a source that TikTok stops
+ * copying is refused from the day, after the source campaign row and before anything is sent. The route named is the Upgraded Smart+ copy task
+ * where AMCP has a Smart+ route for the objective; the source's own objective decides, as for a clone.
+ */
+export function tiktokManualCutoffCopy(campaign: JsonObject): void {
+  if (!deprecationEffective(id) || !manualRow(campaign)) return;
+  const objective = covered(campaign);
+  if (!objective) return;
+  refuse(campaign, 'campaign_id ' + String(campaign.campaign_id) + ', ' + named(objective), {
+    field: 'campaign_id',
+    campaign_id: String(campaign.campaign_id),
+    ...objective,
+  });
 }
 /** A clone of a classic campaign that TikTok stops creating is refused from the day, after the campaign row and before anything else is read. */
 export function tiktokManualCutoffClone(campaign: JsonObject): void {

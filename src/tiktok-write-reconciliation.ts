@@ -6,6 +6,7 @@ import {agrees, lookupKey, type Echo} from './created-agreement.js';
 import {tiktokCatalogCreated} from './tiktok-catalogs.js';
 import {tiktokFeedCreated} from './tiktok-catalog-feeds.js';
 import {tiktokSetCreated} from './tiktok-catalog-sets.js';
+import {tiktokCopyCreatedAs} from './tiktok-copy-tasks.js';
 
 /**
  * TikTok's part of the read-only reconciliation of an uncertain write (R2.5 M2, L1-07 created-lookup part, L5-05): the
@@ -179,6 +180,25 @@ export function tiktokCreated(
   if (plan.path === '/v1.3/catalog/create/') return tiktokCatalogCreated(plan, read_, context);
   if (plan.path === '/v1.3/catalog/feed/create/') return tiktokFeedCreated(plan, read_, context);
   if (plan.path === '/v1.3/catalog/set/create/') return tiktokSetCreated(plan, read_, context);
+  // r25-m4b-smartcopy: a lost campaign copy task made one campaign, found on the list of its kind by its name (the caller's, or COPIED_ and the
+  // source's), as the create of that kind is: the two share a lookup key, so an unresolved copy and a create of one name hold each other back.
+  const copied = tiktokCopyCreatedAs(plan, context.state);
+  if (copied) {
+    const inner = tiktokCreated({...plan, path: copied.path, body: copied.body}, read_, context);
+    if (!inner) return inner;
+    // The lead's review S1-1 (never a second copy): the copy is built after TikTok answers (about five minutes for a Smart+ one), so a campaign
+    // list that lacks the name proves nothing: absence is never shown (`complete` is false unless something was found), and a copy has no
+    // replacement. A campaign of the copy's new name, created after the send in this advertiser, is shown as found (the lead's decision,
+    // 2026-12-06, S2-4): the user may accept it as the copy. The lookup is marked `neverAbsent`, so the guard's refusal names the exit that works.
+    return {
+      ...inner,
+      neverAbsent: true,
+      match(responses, submittedAt, checkedAt) {
+        const m = inner.match(responses, submittedAt, checkedAt);
+        return m.found.length ? m : {...m, complete: false};
+      },
+    };
+  }
   const spec = plan.method === 'POST' && Object.hasOwn(kinds, plan.path) ? kinds[plan.path] : undefined,
     body = object(plan.body);
   if (!spec || !plan.accountId) return undefined;

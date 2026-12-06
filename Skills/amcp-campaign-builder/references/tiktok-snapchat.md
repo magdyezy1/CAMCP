@@ -339,8 +339,17 @@ Ads" and "Get Smart Text recommendations"
 
 - `tiktok_smart_plus_adgroup_budget_update` replaces the budgets of 1–20 Upgraded Smart+ ad
   groups immediately: `budget: [{adgroup_id, budget}]` with
-  positive amounts of at most two decimals in the account currency. `scheduled_budget` is
-  allowlist-only at TikTok and fails with `INVALID_TIKTOK_SMART_PLUS_BUDGET`, as do other keys.
+  positive amounts of at most two decimals in the account currency. `scheduled_budget:
+  [{adgroup_id, scheduled_budget}]` (allowlist-only at TikTok: an advertiser without it gets code
+  40118 and nothing changes) schedules a new dynamic daily budget from 00:00 the following day in the
+  account's time zone; send `budget` or `scheduled_budget`, not both. A scheduled budget needs a
+  spending policy on the account. For an ad group under campaign budget optimization the value sets
+  its maximum daily budget control (TikTok may ask for a `min_budget` or `max_budget` set at the
+  create), so it is sent and TikTok's answer decides; against a lifetime budget or no budget of its
+  own the amount is judged whole by the caps, never as a cut. A scheduled amount cannot be read back,
+  so the review says it is not verified field by field and the page documents no way to cancel it.
+  An ad group on a budget strategy counts the ceiling of a day. Other keys fail with
+  `INVALID_TIKTOK_SMART_PLUS_BUDGET`.
 - The review reads the ad groups from `/smart_plus/adgroup/get/` before review and again before
   execution. Each must be returned (`STATE_TARGET_MISMATCH`) and have its own lifetime or dynamic
   daily budget; campaign-budget-optimized ad groups are refused (change the campaign budget).
@@ -381,8 +390,12 @@ Ads" and "Get Smart Text recommendations"
   groups' own; the campaign's mode is `BUDGET_MODE_INFINITE` (the default without optimization: no
   budget, no limit) or a limit (`BUDGET_MODE_DAY` or `BUDGET_MODE_TOTAL` with a `budget`). A
   campaign that is not a Search one keeps TikTok's default.
-- App, catalog, promotional, iOS dedicated and RTA campaigns and allowlist-only Goal-based
-  budget increase fail with `INVALID_TIKTOK_SMART_PLUS_CAMPAIGN` before any request.
+- Promotional campaigns (`is_promotional_campaign`), the e-commerce catalog customer lifecycle strategy
+  (`customer_lifecycle_strategy` with `excluded_audience_ids`), `rta_product_selection_enabled` and the
+  goal-based and safe budget increases (`budget_auto_adjust_strategy`, `scale_budget_setting`) are
+  allowlist-only at TikTok: they are built and gated, and an advertiser without the allowlist gets
+  code 40118 with nothing created (the review names the allowlist). A shape that does not fit
+  fails with `INVALID_TIKTOK_SMART_PLUS_CAMPAIGN` before any request.
 - The advertiser is read before review and execution. The campaign budget is a new budget under
   the owner spending policy (`POLICY_BUDGET_LIMIT`). A paused create needs no
   `spend_change_confirmed` and is allowed under a policy that forbids activation; turning the
@@ -510,9 +523,20 @@ Ads" and "Get Smart Text recommendations"
 ## TikTok Upgraded Smart+ campaign edits
 
 - `tiktok_smart_plus_campaign_update` (alias `tiktok_smart_campaign_update`) changes an Upgraded
-  Smart+ campaign's `campaign_name`, `budget` and/or `po_number` (at least one; `campaign_id`
-  required). Status changes use the Smart+ status family; Goal-based budget increase
-  (`budget_auto_adjust_strategy`) is allowlist-only and refused, as are other keys, with
+  Smart+ campaign's `campaign_name`, `budget`, `po_number`, `is_promotional_campaign` (APP_INSTALL
+  only), `excluded_audience_ids` (campaigns with `customer_lifecycle_strategy`
+  ACQUIRE_NEW_CUSTOMERS; the complete list, since TikTok does not say whether it replaces or merges,
+  owned audiences only) and/or the budget strategy: `budget_auto_adjust_strategy`
+  (`AUTO_BUDGET_INCREASE`, `SCALE_BUDGET`, `UNSET`; allowlist-only, no direct switch between the two
+  increases) with `budget_mode` (sent only with the strategy; `BUDGET_MODE_DAY` for `SCALE_BUDGET`) and
+  `scale_budget_setting` `{target_cpa, increase_budget}` (also on an ad group edit). The most a day can
+  spend is what the owner's caps judge, at every create and edit and for a budget-only edit of an
+  object already on a strategy: budget plus increase for `SCALE_BUDGET`, and for
+  `AUTO_BUDGET_INCREASE` the worst case of 10 additive steps of 20% of the original budget, three
+  times the budget (TikTok's help page: "Each increment equals 20% of the original budget", "up to 10 times per day"). Both need a spending policy on the account and `spend_change_confirmed`.
+  An advertiser without the allowlist gets TikTok's code 40118 and nothing changes (the refusal says
+  what to ask TikTok for). The RTA and customer lifecycle fields are set at create only. Status changes
+  use the Smart+ status family; other keys are refused with
   `INVALID_TIKTOK_SMART_PLUS_CAMPAIGN_UPDATE`.
 - The review reads the campaign before review and again before execution. A budget edit applies
   only to a campaign that has a campaign budget: the shared budget under campaign budget
@@ -915,8 +939,15 @@ do it, and cannot end an authorization either. Two reviewed families take the re
   2038), `dayparting` (336 characters of 0 and 1), `comment_disabled`, `share_disabled`, and the
   custom bid (`conversion_bid_price` for CONVERT, landing page view, install and in-app event goals;
   `bid_price` for CLICK). Budgets use the Smart+ ad group budget family and status the Smart+
-  status family; targeting edits and other keys are refused with
-  `INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE`.
+  status family; other keys are refused with `INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE`.
+- **Targeting and flags (r25-m4b-smartsettings).** `targeting_optimization_mode`,
+  `suggestion_audience_enabled` and `targeting_spec` are edited as a full restatement: TikTok's page does
+  not say whether a `targeting_spec` replaces or merges, so a request that leaves out a setting the ad
+  group has is refused with the complete targeting in `details.fix` and the call in
+  `details.next_call`. A field of the other mode is refused, an audience the edit adds must be an owned
+  one, and a change of mode restates the whole targeting. It needs `spend_change_confirmed`; the review
+  shows each field before and after. `organic_comment_disabled`, `is_hfss` (MANUAL targeting only)
+  and `is_lhf_compliance` are edited without a spend confirmation.
 - The review reads the ad group before review and again before execution. A bid applies only to
   `BID_TYPE_CUSTOM` with a matching goal and must stay below the ad group budget; an end time
   applies only to `SCHEDULE_START_END` and must be in the future and after the start in effect.
@@ -1370,6 +1401,35 @@ Value", "Lookback window")
   other than `MANUAL` (an Upgraded Smart+ or a legacy Smart+ campaign) is refused with
   `CLONE_UNSUPPORTED` before its ad groups and ads are read, with no plan saved: read it with the
   `tiktok_smart_plus_*_get` actions. A row without the field is cloned as before.
+
+## TikTok campaign copy
+
+- `tiktok_smart_plus_campaign_copy_task_create` copies an Upgraded Smart+ campaign and
+  `tiktok_campaign_copy_task_create` a manual one, inside the same advertiser, as one asynchronous TikTok
+  task. Both are allowlist-only: AMCP never refuses on the list, TikTok's `40118` is a definitive refusal
+  (nothing is created) and the answer says to ask TikTok to allowlist the advertiser.
+- Send `campaign_id` (the source) and `operation_status`, and, optionally, `campaign_name` (TikTok's
+  default is `COPIED_` and the source's name), `budget`, one shared schedule (UTC `YYYY-MM-DD HH:MM:SS`)
+  and `deep_copy_mode`: `DEFAULT` copies every ad group and ad; `CUSTOM` copies only `adgroup_list`, each
+  with its overrides and `ad_list`. Leave `request_id` out: AMCP fills one (TikTok holds the key for 10
+  seconds only) and the review says so; a `request_id` of your own is kept.
+- `operation_status` is always named: `DISABLE` for a paused copy (a request without it is refused), or
+  `ENABLE` for a copy that serves, which needs `spend_change_confirmed` and the owner's activation switch.
+  An ad group or ad named `ENABLE` also needs the activation switch; the review lists which children are
+  `ENABLE` and that the rest take the source's status.
+- The review reads the source's ad groups and ads. The owner's caps see the campaign budget, each copied
+  ad group's budget (your override or the source's) and each copied bid; a bid above the bid cap is
+  refused or held for the owner, and names the ad group.
+- A source of the other kind is refused with the other action named. From 2027-01-01 a manual non-Search
+  Sales, App Promotion or Lead Generation source is refused (`PROVIDER_DEPRECATED`) as its create is.
+- `verify` reads the task: `pending` while TikTok reports `RUNNING` (manual: about a minute, Smart+: about
+  five), `verified` when the new campaign exists with every ad group and ad copied, `failed` with the
+  provider's own errors when only part was. Never send the copy again: after a lost answer `reconcile`
+  looks for a campaign of the new name made after the send (found: accept it), but it never shows that
+  none exists, and a copy has no replacement. An identical copy is refused while the first is uncertain;
+  change the request (another new name) to make a different copy.
+- A plan cannot yet `$ref` the new campaign's ID: it exists only once the task finishes (the verification
+  names it).
 
 ## Snapchat planning reads
 
