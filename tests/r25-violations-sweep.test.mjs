@@ -330,20 +330,7 @@ test('impossible rules come first with their alternatives (DV360, Google, TikTok
     }),
   );
   impossibleFirst(draft, 'INVALID_DV360_LINE_ITEM_BULK', 'targetLineItem.entityStatus', 'api_limit');
-  // Google: SET action after a bad status
-  impossibleFirst(
-    caught(() =>
-      assertGoogleValueRuleRecord(
-        'conversionValueRules',
-        {status: 'GONE', action: {operation: 'SET', value: 1}},
-        true,
-        '1',
-      ),
-    ),
-    'INVALID_GOOGLE_VALUE_RULE',
-    'action',
-    'not_qualified',
-  );
+  // Google: its SET action was the impossible example here until r25-notqualified-global sent SET (Google's allowlist decides); no Google rule is impossible now.
   // TikTok rule audience: identity fields after a bad name
   const aud = body => ({
     gateway: 'tiktok_native_action',

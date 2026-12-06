@@ -64,12 +64,13 @@ export function assertGoogleUserListOperation(kind: string, op: JsonObject): voi
         'lookalikeUserList',
         'similarUserList',
       ].find(k => r[k] !== undefined);
-      if (other)
+      // People are loaded into an existing Customer Match list through the Data Manager route (src/google-data-manager.ts); creating the list itself is not offered here.
+      if (other === 'crmBasedUserList')
+        // AMCP's gap, not Google's (Google Ads accepts crmBasedUserList): plain, never impossible. QUEUED: Customer Match list creation (full coverage).
         invalid(
-          other === 'crmBasedUserList'
-            ? 'Customer Match lists upload customer data and are not qualified here; create a rule-based list.'
-            : '"' + other + '" lists are not qualified; create a rule-based list.',
+          'Creating a Customer Match list is not offered here; load people into an existing Customer Match list with DATA_MANAGER_INGEST_AUDIENCE_MEMBERS, or create a rule-based list.',
         );
+      if (other) invalid('"' + other + '" lists are not qualified; create a rule-based list.');
     });
     set.rule('membershipLifeSpan', () => {
       if (r.membershipLifeSpan !== undefined)

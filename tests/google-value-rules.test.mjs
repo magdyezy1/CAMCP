@@ -205,7 +205,7 @@ test('only documented ADD and MULTIPLY rules with at most two conditions are acc
       geo = {geoTargetConstants: ['geoTargetConstants/2840'], geoMatchType: 'ANY'},
       audience = {userLists: ['customers/123/userLists/77']};
     const cases = {
-      'SET': [{action: {operation: 'SET', value: 10}}, /SET actions/],
+      // r25-notqualified-global: SET is sent (Google's allowlist decides), see the SET test below; it is no longer refused here.
       'zero ADD': [{action: {operation: 'ADD', value: 0}}, /positive/],
       'MULTIPLY above 10': [{action: {operation: 'MULTIPLY', value: 12}}, /0.5 to 10/],
       'MULTIPLY below 0.5': [{action: {operation: 'MULTIPLY', value: 0.4}}, /0.5 to 10/],
@@ -220,7 +220,8 @@ test('only documented ADD and MULTIPLY rules with at most two conditions are acc
       ],
       'itinerary': [
         {action: {operation: 'ADD', value: 1}, itineraryCondition: {travelLength: {minNights: 1}}},
-        /allowlist-only/,
+        // r25-notqualified-global: AMCP's own gap (queued), stated as such; Google's allowlist is named as the reason it is rarely needed.
+        /AMCP does not send travel itinerary conditions yet/,
       ],
       'another customer audience': [
         {action: {operation: 'ADD', value: 1}, audienceCondition: {userLists: ['customers/999/userLists/77']}},
@@ -309,6 +310,27 @@ test('a new rule needs no confirmation and verifies with conditions as sets; edi
     assert.equal((await f.execute(edit)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
     assert.equal((await f.execute(edit, {spend_change_confirmed: true})).success, true);
     assert.equal((await f.verify(edit)).data.status, 'verified');
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-notqualified-global: a SET action is sent; Google offers it to allowlisted accounts (and store-visit sets), and its own answer decides.
+test('a SET action is accepted at prepare with the allowlist note, shown as its value, and verified', async () => {
+  const f = fixture();
+  try {
+    const p = await f.prepare('rules', [{create: {action: {operation: 'SET', value: 10}}}]);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+    assert.deepEqual(p.data.creative_impact.items[0].action, {operation: 'SET', value: 10});
+    assert.match(p.data.creative_impact.allowlist_note, /allowlisted accounts only/);
+    assert.match(p.data.creative_impact.allowlist_note, /Google decides/);
+    // ADD and MULTIPLY carry no such note.
+    const add = await f.prepare('rules', [{create: {action: {operation: 'ADD', value: 1}}}]);
+    assert.equal(add.data.creative_impact.allowlist_note, undefined);
+    assert.equal((await f.execute(p)).success, true);
+    assert.equal((await f.verify(p)).data.status, 'verified');
+    const bad = await f.prepare('rules', [{create: {action: {operation: 'SET', value: -1}}}]);
+    assert.equal(bad.error?.code, 'INVALID_GOOGLE_VALUE_RULE');
   } finally {
     f.store.close();
   }
