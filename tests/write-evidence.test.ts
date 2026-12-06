@@ -69,8 +69,9 @@ async function ok(s: MirrorService, tool: string, input: JsonObject) {
   return r.data as JsonObject;
 }
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-// full_contract.result_field is a dotted path in the help result, which has the {success, data, meta} envelope (MCP-05).
+// The contract is data.amcp_contract of the help result, which has the {success, data, meta} envelope (MCP-05); the reference no longer names the field.
 const resultAt = (result: JsonObject, path: string) => path.split('.').reduce((o: any, k) => o?.[k], result);
+const contractField = 'data.amcp_contract';
 
 test('inspect and prepare return the whole provider contract with evidence "full", and a reference to it with "ref"', async () => {
   const x = setup();
@@ -101,7 +102,7 @@ test('inspect and prepare return the whole provider contract with evidence "full
         assert.deepEqual(reference[field], whole[field], field);
       // Following the reference returns exactly the contract left out.
       const help = await x.service.call(reference.full_contract.tool, reference.full_contract.arguments, actor);
-      assert.deepEqual(resultAt(help, reference.full_contract.result_field), whole);
+      assert.deepEqual(resultAt(help, contractField), whole);
       assert.ok(bytes(reference) * 8 < bytes(whole), bytes(reference) + ' of ' + bytes(whole) + ' bytes');
       if (action === 'prepare') {
         // The form of the evidence is not part of the review: same request, same state, same fingerprint.
@@ -153,7 +154,7 @@ test('every gateway a review can name has a reference that leads to its whole co
         continue;
       }
       const help = await x.service.call(reference.full_contract.tool, reference.full_contract.arguments, actor);
-      assert.deepEqual(resultAt(help, reference.full_contract.result_field), whole, gateway);
+      assert.deepEqual(resultAt(help, contractField), whole, gateway);
       followed++;
     }
     // Drive and Sheets (no MCP gateway), and the parked Amazon Ads and Criteo unless AMCP_PROVIDERS offers them (the

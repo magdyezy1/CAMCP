@@ -213,9 +213,13 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
     if (input.include_contract !== undefined && typeof input.include_contract !== 'boolean')
       throw new MirrorError('INVALID_ARGUMENT', 'include_contract is true or false.', {field: 'include_contract'});
     if (input.include_contract === true && (input.gateway === undefined || input.operation !== undefined))
-      throw new MirrorError('INVALID_ARGUMENT', 'include_contract belongs to gateway help: name a gateway, no operation.', {
-        field: 'include_contract',
-      });
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'include_contract belongs to gateway help: name a gateway, no operation.',
+        {
+          field: 'include_contract',
+        },
+      );
   });
   set.rule('topic', () => {
     if (input.topic !== undefined && (input.gateway !== undefined || input.operation !== undefined))

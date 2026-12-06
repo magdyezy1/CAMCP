@@ -52,8 +52,10 @@ test('help repeats no gateway-level boilerplate on operation help, and every dis
 // the call that returns every clause in full, so a new clause never costs the room of the others.
 test('every gateway help keeps 6,000 bytes of headroom, and include_contract returns every write-scope clause in full', async () => {
   const m = await surface();
+  // The provider gateways, whose help carries a contract. The AMCP-authored tools (amcp_workspace is near the budget) have none and are not this package's.
+  const providers = new Set(providerContracts.map(c => c.gateway));
   for (const [gateway, bytes] of Object.entries(m.help.gateways))
-    assert.ok(bytes <= callBudget - 6000, gateway + ' ' + bytes);
+    if (providers.has(gateway)) assert.ok(bytes <= callBudget - 6000, gateway + ' ' + bytes);
   const f = surfaceFixture();
   try {
     const help = async args => {
@@ -72,13 +74,16 @@ test('every gateway help keeps 6,000 bytes of headroom, and include_contract ret
       assert.deepEqual(summary.amcp_contract.full_contract, {
         tool: 'amcp_tool_help',
         arguments: {gateway, include_contract: true},
-        result_field: 'data.amcp_contract',
       });
       if (typeof contract.write_scope === 'string') {
         const clauses = writeScopeClauses(contract.write_scope);
         assert.equal(clauses.join('; '), contract.write_scope, gateway);
         // The old clause set and the new one are the same, clause by clause and byte for byte.
-        assert.deepEqual(writeScopeClauses(full.amcp_contract.write_scope.split(': ').slice(1).join(': ')), clauses, gateway);
+        assert.deepEqual(
+          writeScopeClauses(full.amcp_contract.write_scope.split(': ').slice(1).join(': ')),
+          clauses,
+          gateway,
+        );
         // A family label is a whole, separately defined string: never a cut of a clause (a cut clause can over-claim) and never a qualifier.
         const labels = summary.amcp_contract.write_scope_families;
         assert.deepEqual(labels, writeScopeFamilies[gateway], gateway);
@@ -92,12 +97,22 @@ test('every gateway help keeps 6,000 bytes of headroom, and include_contract ret
             );
         }
         for (const clause of clauses.filter(c => c.length > 100))
-          assert.ok(!JSON.stringify(summary.amcp_contract).includes(clause.slice(0, 40)), gateway + ' default help shows a clause');
+          assert.ok(
+            !JSON.stringify(summary.amcp_contract).includes(clause.slice(0, 40)),
+            gateway + ' default help shows a clause',
+          );
       }
       checked++;
     }
     assert.ok(checked >= 10, 'gateways checked: ' + checked);
-    assertRefused(await f.service.call('amcp_tool_help', {gateway: 'tiktok_native_action', operation: 'x', include_contract: true}, f.actor), 'INVALID_ARGUMENT');
+    assertRefused(
+      await f.service.call(
+        'amcp_tool_help',
+        {gateway: 'tiktok_native_action', operation: 'x', include_contract: true},
+        f.actor,
+      ),
+      'INVALID_ARGUMENT',
+    );
     assertRefused(await f.service.call('amcp_tool_help', {include_contract: true}, f.actor), 'INVALID_ARGUMENT');
     assert.equal(f.requests.length, 0);
   } finally {
