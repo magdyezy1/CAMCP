@@ -186,7 +186,11 @@ test('only paused website and lead campaigns with documented budgets are accepte
       // Package r25-m4-search2 (R2.5 M4): this case was `campaign({is_search_campaign: true})`. A Search campaign is qualified now
       // (tests/tiktok-smart-plus-search.test.mjs); what stays refused is the key with a value that is no boolean.
       'search flag that is no boolean': campaign({is_search_campaign: 'yes'}),
-      'goal-based increase': campaign({budget_auto_adjust_strategy: 'AUTO_BUDGET_INCREASE'}),
+      // r25-m4b-smartsettings: the goal-based increase is built (tests/tiktok-smart-plus-settings.test.mjs); with a lifetime budget mode it stays refused.
+      'goal-based increase with a lifetime budget': campaign({
+        budget_auto_adjust_strategy: 'AUTO_BUDGET_INCREASE',
+        budget_mode: 'BUDGET_MODE_TOTAL',
+      }),
       // r25-smartplus-app-rest: an rta_id is qualified now (tests/smartplus-app-rest.test.mjs); an RTA bid without an app retargeting campaign stays refused.
       'rta bid on a website campaign': campaign({rta_id: '1', rta_bid_enabled: true}),
       'emoji name': campaign({campaign_name: 'Smart+ 🚀'}),

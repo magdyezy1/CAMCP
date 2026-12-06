@@ -148,7 +148,7 @@ test('only 1 to 20 unique ad groups with positive two-decimal budgets are accept
   const f = fixture();
   try {
     const cases = {
-      'scheduled': {scheduled_budget: [{adgroup_id: '400', scheduled_budget: 120}]},
+      // r25-m4b-smartsettings: scheduled budgets are built (tests/tiktok-smart-plus-settings.test.mjs); both lists together stay refused.
       'both': {
         budget: [{adgroup_id: '400', budget: 120}],
         scheduled_budget: [{adgroup_id: '400', scheduled_budget: 120}],

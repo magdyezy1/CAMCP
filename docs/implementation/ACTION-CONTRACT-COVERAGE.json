@@ -88179,7 +88179,8 @@
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
         "tests/smartplus-catalog-4.test.mjs",
-        "tests/smartplus-catalog-3b.test.mjs"
+        "tests/smartplus-catalog-3b.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88265,7 +88266,8 @@
       "tests": [
         "tests/tiktok-smart-plus-adgroup-updates.test.mjs",
         "tests/tiktok-smart-plus-schedule-edits.test.mjs",
-        "tests/tiktok-smart-plus-search.test.mjs"
+        "tests/tiktok-smart-plus-search.test.mjs",
+        "tests/tiktok-smart-plus-targeting-edits.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroup_edits",
@@ -88294,7 +88296,8 @@
         "tests/tiktok-smart-plus-search.test.mjs",
         "tests/smartplus-app-rest.test.mjs",
         "tests/smartplus-catalog.test.mjs",
-        "tests/smartplus-catalog-3b.test.mjs"
+        "tests/smartplus-catalog-3b.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaigns",
@@ -88378,7 +88381,8 @@
       "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
       "tests": [
-        "tests/tiktok-smart-plus-campaign-updates.test.mjs"
+        "tests/tiktok-smart-plus-campaign-updates.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaign_edits",
@@ -88694,7 +88698,8 @@
       "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
       "tests": [
-        "tests/tiktok-smart-plus-budgets.test.mjs"
+        "tests/tiktok-smart-plus-budgets.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_budgets",
@@ -88729,7 +88734,8 @@
         "tests/smartplus-catalog-rest.test.mjs",
         "tests/smartplus-catalog-3a.test.mjs",
         "tests/smartplus-catalog-4.test.mjs",
-        "tests/smartplus-catalog-3b.test.mjs"
+        "tests/smartplus-catalog-3b.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88809,7 +88815,8 @@
       "tests": [
         "tests/tiktok-smart-plus-adgroup-updates.test.mjs",
         "tests/tiktok-smart-plus-schedule-edits.test.mjs",
-        "tests/tiktok-smart-plus-search.test.mjs"
+        "tests/tiktok-smart-plus-search.test.mjs",
+        "tests/tiktok-smart-plus-targeting-edits.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroup_edits",
@@ -88890,7 +88897,8 @@
         "tests/tiktok-smart-plus-search.test.mjs",
         "tests/smartplus-app-rest.test.mjs",
         "tests/smartplus-catalog.test.mjs",
-        "tests/smartplus-catalog-3b.test.mjs"
+        "tests/smartplus-catalog-3b.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaigns",
@@ -88968,7 +88976,8 @@
       "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
       "tests": [
-        "tests/tiktok-smart-plus-campaign-updates.test.mjs"
+        "tests/tiktok-smart-plus-campaign-updates.test.mjs",
+        "tests/tiktok-smart-plus-settings.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaign_edits",

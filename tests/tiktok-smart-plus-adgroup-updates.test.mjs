@@ -167,7 +167,8 @@ test('only documented name, schedule, dayparting, comment, share and bid edits a
     const cases = {
       'nothing to change': [g(), 'adgroup_name'],
       'budget': [g({budget: 200}), 'budget'],
-      'targeting': [g({targeting_spec: {location_ids: ['6252001']}}), 'targeting_spec'],
+      // r25-m4b-smartsettings: targeting edits are built (tests/tiktok-smart-plus-targeting-edits.test.mjs); a malformed one is refused here.
+      'targeting mode': [g({targeting_optimization_mode: 'BOTH'}), 'targeting_optimization_mode'],
       'status': [g({operation_status: 'DISABLE'}), 'operation_status'],
       'long name': [g({adgroup_name: 'x'.repeat(513)}), 'adgroup_name'],
       'ISO end time': [g({schedule_end_time: '2026-12-31T00:00:00Z'}), 'schedule_end_time'],

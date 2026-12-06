@@ -385,7 +385,7 @@ test('only documented paused website conversion ad groups are accepted, before a
       'mini game window': adgroup({click_attribution_window: 'THIRTY_DAYS', view_attribution_window: 'ONE_DAY'}),
       'manual field in automatic': spec({age_groups: ['AGE_25_34']}),
       'suggestions in manual': adgroup({targeting_optimization_mode: 'MANUAL', suggestion_audience_enabled: true}),
-      'all ages': spec({spc_audience_age: 'ALL'}),
+      // r25-m4b-smartsettings (G17): all ages (allowlist-only, gated) is built (tests/tiktok-smart-plus-settings.test.mjs); ZIP codes stay a catalog setting.
       'teen targeting': adgroup(
         {targeting_optimization_mode: 'MANUAL'},
         {location_ids: ['102358'], age_groups: ['AGE_13_17']},
