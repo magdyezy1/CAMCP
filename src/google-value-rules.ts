@@ -1,13 +1,13 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
-import {impossibleRule, violationSet} from './violation-set.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Google Ads conversion value rules and rule sets, per the v23 "Conversion value rules" guide, the ConversionValueRule
  * and ConversionValueRuleSet references and their GAQL fields (checked 2026-09-26). A rule changes reported conversion
  * values, and therefore value-based bidding, only once a rule set includes it; the set applies the first rule, in list
- * order, whose conditions match. SET actions, itinerary conditions (allowlist-only), store-visit categories and
- * NO_CONDITION sets stay outside this contract.
+ * order, whose conditions match. SET actions are sent and Google's allowlist decides (r25-notqualified-global); itinerary conditions (allowlisted, fields
+ * not qualified here), store-visit categories and NO_CONDITION sets stay outside this contract.
  */
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 function invalid(message: string): never {
@@ -41,7 +41,10 @@ export function assertGoogleValueRuleOperation(kind: string, op: JsonObject): vo
   const r = op.create ?? op.update;
   if (!obj(r)) return;
   if (kind === 'conversionValueRules' && r.itineraryCondition !== undefined)
-    invalid('Travel itinerary conditions are offered to allowlisted Google Ads accounts only.');
+    // QUEUED (r25-notqualified-global): the fields of itineraryCondition and their GAQL read-back are not qualified here, so AMCP does not send it; Google offers it to allowlisted accounts.
+    invalid(
+      'AMCP does not send travel itinerary conditions yet (Google offers them to allowlisted accounts only); use an audience, device or location condition.',
+    );
   if (kind === 'conversionValueRuleSets' && r.conversionActionCategories !== undefined)
     invalid(
       'conversionActionCategories is immutable and limited to store visits or sales; this contract covers rule sets for all conversion categories, so omit it.',
@@ -92,23 +95,15 @@ export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creatin
       if (!obj(r.action)) invalid('action must be an object.');
       keys(r.action, ['operation', 'value'], 'action');
       const value = r.action.value;
-      if (r.action.operation === 'SET')
-        impossibleRule(
-          'INVALID_GOOGLE_VALUE_RULE',
-          'action',
-          'SET actions are allowlist-only or limited to store-visit sets; use ADD or MULTIPLY.',
-          [
-            {
-              kind: 'amcp_route',
-              text: 'Google offers SET actions to allowlisted accounts and store-visit sets only; use an ADD or MULTIPLY action in this same call.',
-            },
-          ],
-        );
+      // SET is sent (r25-notqualified-global): Google offers it to allowlisted accounts (and on store-visit sets), and its own answer decides; the review says so.
+      if (r.action.operation === 'SET' && !(typeof value === 'number' && value >= 0 && Number.isFinite(value)))
+        invalid('A SET action sets a value of 0 or more.');
       if (r.action.operation === 'ADD' && !(typeof value === 'number' && value > 0 && Number.isFinite(value)))
         invalid('An ADD action adds a positive value.');
       if (r.action.operation === 'MULTIPLY' && !(typeof value === 'number' && value >= 0.5 && value <= 10))
         invalid('A MULTIPLY action multiplies by 0.5 to 10.');
-      if (!['ADD', 'MULTIPLY'].includes(r.action.operation)) invalid('action.operation must be ADD or MULTIPLY.');
+      if (!['ADD', 'MULTIPLY', 'SET'].includes(r.action.operation))
+        invalid('action.operation must be ADD, MULTIPLY or SET.');
     });
     const used = Object.keys(conditions).filter(k => r[k] !== undefined);
     set.rule('conditions', () => {
@@ -261,6 +256,12 @@ export function googleValueRuleImpact(kind: string, body: JsonObject): JsonObjec
         ? 'Creates or edits conversion value rules. A rule changes reported conversion values, and therefore value-based bidding, only while a rule set includes it; edits to a rule in a set take effect at once.'
         : 'Creates, edits or removes a rule set. The set adjusts reported conversion values, and therefore value-based bidding, for its account or campaign, applying the first matching rule in list order.',
     items,
+    ...(kind === 'conversionValueRules' && ops.some(op => (op.create ?? op.update)?.action?.operation === 'SET')
+      ? {
+          allowlist_note:
+            'Google offers SET actions to allowlisted accounts only (and on store-visit sets). AMCP sends the action and Google decides: a refusal for that reason is Google’s answer about this account, not an error of the request.',
+        }
+      : {}),
     verification: 'Exact selected-customer read-back; adjusted conversion values and bidding outcomes are not claimed.',
     source: 'https://developers.google.com/google-ads/api/docs/conversions/conversion-value-rules',
   };

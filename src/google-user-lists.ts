@@ -1,6 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
-import {impossibleRule, violationSet} from './violation-set.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Rule-based Google Ads user lists (website and app visitors), per the v23 UserList, RuleBasedUserListInfo,
@@ -66,16 +66,9 @@ export function assertGoogleUserListOperation(kind: string, op: JsonObject): voi
       ].find(k => r[k] !== undefined);
       // People are loaded into an existing Customer Match list through the Data Manager route (src/google-data-manager.ts); creating the list itself is not offered here.
       if (other === 'crmBasedUserList')
-        impossibleRule(
-          'INVALID_GOOGLE_USER_LIST',
-          'create',
+        // AMCP's gap, not Google's (Google Ads accepts crmBasedUserList): plain, never impossible. QUEUED: Customer Match list creation (full coverage).
+        invalid(
           'Creating a Customer Match list is not offered here; load people into an existing Customer Match list with DATA_MANAGER_INGEST_AUDIENCE_MEMBERS, or create a rule-based list.',
-          [
-            {
-              kind: 'amcp_route',
-              text: 'Load people into an existing Customer Match list with DATA_MANAGER_INGEST_AUDIENCE_MEMBERS (google_ads_native_action).',
-            },
-          ],
         );
       if (other) invalid('"' + other + '" lists are not qualified; create a rule-based list.');
     });

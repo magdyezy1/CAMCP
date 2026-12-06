@@ -54,27 +54,26 @@ test('DV360 image ad asset: adAssets.create takes video assets only (the platfor
   route(v, /ad_asset/);
 });
 
-test('Google Customer Match list creation: loading people into an existing list is a route of AMCP', () => {
+test('Google Customer Match list creation: an AMCP gap (Google accepts it), a plain refusal that names the route for an existing list', () => {
   const e = caught(() => assertGoogleUserListOperation('userLists', {create: {crmBasedUserList: {}}}));
   const v = entries(e)[0];
+  assert.match(v.message, /not offered here/);
   assert.match(v.message, /DATA_MANAGER_INGEST_AUDIENCE_MEMBERS/);
   assert.doesNotMatch(v.message, /not qualified/);
-  route(v, /DATA_MANAGER_INGEST_AUDIENCE_MEMBERS/);
+  // Not impossible: the platform can do it, AMCP does not (yet). QUEUED: Customer Match list creation.
+  assert.notEqual(v.kind, 'impossible');
+  assert.notEqual(e.details.kind, 'impossible');
 });
 
-test('Google value rules: itinerary conditions and SET actions are Google’s allowlist, with ADD or MULTIPLY as the route', () => {
+test('Google value rules: itinerary is AMCP’s own gap, stated as such, and a SET action is accepted (Google’s allowlist decides)', () => {
   const itinerary = caught(() =>
     assertGoogleValueRuleOperation('conversionValueRules', {create: {itineraryCondition: {}}}),
   );
-  assert.match(itinerary.message, /allowlist/i);
+  assert.match(itinerary.message, /AMCP does not send travel itinerary conditions yet/);
   assert.doesNotMatch(itinerary.message, /not qualified/);
-  const set = caught(() =>
+  assert.doesNotThrow(() =>
     assertGoogleValueRuleRecord('conversionValueRules', {action: {operation: 'SET', value: 1}}, true, '123'),
   );
-  const v = entry(set, 'action');
-  assert.equal(v.kind, 'impossible');
-  noClaim(v);
-  route(v, /ADD or MULTIPLY/);
 });
 
 test('X catalog import: X has no create-only import, so the refusal states X’s upsert and not an AMCP gap', () => {
@@ -101,7 +100,11 @@ test('Reddit: a Drive page is a web page, not a media file; an ad names the post
   );
   const v = entry(ad, 'data.ad_group_id');
   assert.doesNotMatch(v.message, /unqualified/);
-  route(v, /post/i);
+  // The concrete calls: CREATE_POST (POST /api/v3/profiles/{profile_id}/posts) or CREATE_STRUCTURED_POST_JOB, of reddit_post_ops.
+  route(v, /reddit_post_ops/);
+  route(v, /CREATE_POST/);
+  route(v, /CREATE_STRUCTURED_POST_JOB/);
+  route(v, /\/api\/v3\/profiles\/\{profile_id\}\/posts/);
 });
 
 test('Criteo campaign write: budget overrides are their own family', () => {

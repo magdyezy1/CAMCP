@@ -130,7 +130,7 @@ export function assertRedditWrite(plan: CompiledRequest) {
             [
               {
                 kind: 'amcp_route',
-                text: 'Create the post first (Reddit post creation takes media URLs), then create the ad with its post_id.',
+                text: 'Create the post first with reddit_native_action, operation reddit_post_ops, action CREATE_POST (POST /api/v3/profiles/{profile_id}/posts) or CREATE_STRUCTURED_POST_JOB (POST /api/v3/profiles/{profile_id}/structured_posts/jobs); both take media URLs. Then create the ad with the post_id.',
               },
             ],
           );
