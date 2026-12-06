@@ -405,10 +405,14 @@ export function appleTargetingRemoved(plan: CompiledRequest, state: unknown[]): 
       targeting_removed: 'unknown',
       targeting_removed_meaning: 'The ad group was not read, so the entries a targeting edit drops cannot be listed.',
     };
-  const removed: JsonObject = {};
+  const removed: JsonObject = {},
+    emptied: string[] = [];
   for (const [dimension, next] of Object.entries(plan.body.targeting)) {
     const old = before && obj(before[dimension]) ? (before[dimension] as JsonObject) : {};
     if (!obj(next)) continue;
+    // An include list sent empty while the ad group held entries removes that limit (r25-targetclear-global).
+    if (Array.isArray(next.include) && !next.include.length && Array.isArray(old.include) && old.include.length)
+      emptied.push(dimension);
     for (const side of ['include', 'exclude'] as const) {
       if (!Array.isArray(next[side])) continue;
       const kept = (next[side] as unknown[]).map(v => stable(v)),
@@ -422,7 +426,15 @@ export function appleTargetingRemoved(plan: CompiledRequest, state: unknown[]): 
       'Per targeting dimension, the entries of include and exclude the ad group holds now and this edit drops (each list replaces the dimension’s list whole). Dropping an exclude entry widens delivery.',
     ...(Object.values(removed).some(d => obj(d) && Array.isArray(d.exclude))
       ? {widens_delivery: 'This edit removes excluded entries, so the ad group can serve where it did not.'}
-      : {}),
+      : emptied.length
+        ? {
+            widens_delivery:
+              'This edit empties the include list of ' +
+              emptied.join(', ') +
+              ', which removes that limit, so the ad group can serve where it did not. Apple’s page does not say how an empty list is treated, so the read-back shows what it holds.',
+            include_emptied: emptied,
+          }
+        : {}),
   };
 }
 

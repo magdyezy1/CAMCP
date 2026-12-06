@@ -6,6 +6,9 @@ import {
   tiktokAdgroupWithoutUnchanged,
 } from '../src/tiktok-adgroup-updates.js';
 import {namesSpendField, namesActiveStatus} from '../src/spend-effects.js';
+import {differing} from '../src/verification-reads.js';
+import {spendConfirmationError} from '../src/preflight.js';
+import {providerHooks} from '../src/provider-hooks.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import type {CompiledRequest, JsonObject} from '../src/types.js';
 
@@ -90,7 +93,7 @@ const filled = (r: JsonObject, body: JsonObject = {adgroup_name: 'New name'}) =>
   tiktokAdgroupUpdateImpact(plan, read(row(r)));
   return plan.body as JsonObject;
 };
-test('only the bid field of the ad group’s strategy is restated, per strategy', () => {
+test('only the bid field of the ad groupâ€™s strategy is restated, per strategy', () => {
   // A custom cost-per-click bid: the price, never the conversion price beside it.
   let body = filled({bid_price: 2, conversion_bid_price: 3});
   assert.equal(body.bid_price, 2);
@@ -143,6 +146,52 @@ test('a named incremental field is disclosed as adding, and never restated', () 
   assert.deepEqual((plan.body as JsonObject).zipcode_ids, ['z2']);
 });
 
+// r25-targetclear-global: a limit the update removes is seen, as the Smart+ edit shows it. The page (update-an-ad-group v1.3, read 2026-12-06) documents no
+// limit for languages (empty), gender (GENDER_UNLIMITED) and age_groups ([]); the other lists are sent as given and shown, with no claim that they clear.
+test('a classic update that removes a targeting limit shows before and "cleared (no limit)", widens, and needs the spend flag', () => {
+  const state = read(row({gender: 'GENDER_MALE', age_groups: ['AGE_25_34']})),
+    plan = update({languages: [], gender: 'GENDER_UNLIMITED', age_groups: []}),
+    impact = tiktokAdgroupUpdateImpact(plan, state)!,
+    shown = impact.targeting_changes as JsonObject;
+  assert.deepEqual(shown.languages, {before: ['en'], after: 'cleared (no limit)'});
+  assert.deepEqual(shown.gender, {before: 'GENDER_MALE', after: 'cleared (no limit)'});
+  assert.deepEqual(shown.age_groups, {before: ['AGE_25_34'], after: 'cleared (no limit)'});
+  assert.match(
+    String(impact.widens_delivery),
+    /removes the limit of languages, age_groups, gender|removes the limit of/,
+  );
+  // The values go to TikTok as given.
+  assert.deepEqual((plan.body as JsonObject).languages, []);
+  assert.equal((plan.body as JsonObject).gender, 'GENDER_UNLIMITED');
+  // The edit asks for spend_change_confirmed, naming the changed fields (and not the ones restated at their read value).
+  const asked = spendConfirmationError(plan, state);
+  assert.equal(asked?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  assert.deepEqual((asked?.details as JsonObject).fields, ['age_groups', 'gender', 'languages']);
+});
+
+test('the read-back of a classic clear: a value TikTok still holds is a difference, an absent key is the clear applied', () => {
+  assert.deepEqual(differing({languages: []}, {languages: ['en']}), ['/languages']);
+  assert.deepEqual(differing({languages: []}, {}), []);
+  assert.deepEqual(differing({gender: 'GENDER_UNLIMITED'}, {gender: 'GENDER_MALE'}), ['/gender']);
+});
+
+test('a classic update that empties a list the page is silent on shows it before and after without saying it clears', () => {
+  const plan = update({interest_category_ids: [], audience_ids: ['a2']}),
+    impact = tiktokAdgroupUpdateImpact(plan, read(row({interest_category_ids: ['i1'], audience_ids: ['a1']})))!,
+    shown = impact.targeting_changes as JsonObject;
+  assert.deepEqual(shown.interest_category_ids, {before: ['i1'], after: []});
+  assert.deepEqual(shown.audience_ids, {before: ['a1'], after: ['a2']});
+  assert.match(String(impact.widens_delivery), /does not say whether an empty list clears interest_category_ids/);
+  assert.doesNotMatch(JSON.stringify(shown), /cleared/);
+  // A change that removes no limit says nothing of widening, and an unchanged named field is not listed.
+  const narrow = tiktokAdgroupUpdateImpact(
+    update({audience_ids: ['a2'], languages: ['en']}),
+    read(row({audience_ids: ['a1']})),
+  )!;
+  assert.equal(narrow.widens_delivery, undefined);
+  assert.deepEqual(Object.keys(narrow.targeting_changes as JsonObject), ['audience_ids']);
+});
+
 test('an update whose ad group the read did not return is refused, and nothing is sent partial', () => {
   for (const state of [[], read(row({adgroup_id: '10'})), [{data: {list: []}}], [{}]])
     assert.throws(
@@ -168,4 +217,50 @@ test('the spend and activation rules still judge only what the caller changed', 
   tiktokAdgroupUpdateImpact(budget, state);
   assert.equal(tiktokAdgroupUnchangedFields(budget, state).includes('budget'), false);
   assert.equal(namesSpendField(tiktokAdgroupWithoutUnchanged(budget, state)), true);
+});
+
+// The read-back of a classic clear (r25-targetclear-global, coordinator review 2026-12-06): TikTok's get leaves the key out after an explicit [] (live 2026-12-06).
+const clearReadBack = (body: JsonObject, live: JsonObject) => {
+  const review = providerHooks('tiktok_native_action')!.review!,
+    plan = update(body),
+    item = review.verification!(
+      plan,
+      {data: {data: {adgroup_id: '9'}}} as never,
+      (path, query) =>
+        ({
+          gateway: 'tiktok_native_action',
+          method: 'GET',
+          path,
+          query,
+          headers: {},
+        }) as unknown as CompiledRequest,
+      () => [],
+    )[0]!,
+    actual = review.observed!(item.read, {data: {list: [live]}} as never) as JsonObject;
+  return {item, actual, changed: differing(item.expected, actual)};
+};
+
+test('classic clear read-back (a): the keys absent or null on the read are verified and the clear check says each reads back as no value', () => {
+  for (const live of [{adgroup_id: '9'}, {adgroup_id: '9', age_groups: null, languages: []}]) {
+    const {item, actual, changed} = clearReadBack({age_groups: [], languages: []}, live);
+    assert.deepEqual(changed, [], 'nothing differs');
+    const check = (item.observe!(actual) as JsonObject).clear_check;
+    assert.deepEqual(check.applied, ['languages', 'age_groups']);
+    assert.deepEqual(check.not_applied, {});
+  }
+});
+
+test('classic clear read-back (b)/(c): a list the read still holds is not applied and its held value is shown, a silent list as well', () => {
+  const {item, actual, changed} = clearReadBack(
+    {age_groups: [], interest_category_ids: []},
+    {adgroup_id: '9', age_groups: ['AGE_25_34'], interest_category_ids: ['1001']},
+  );
+  assert.deepEqual(changed.sort(), ['/age_groups', '/interest_category_ids']);
+  const check = (item.observe!(actual) as JsonObject).clear_check;
+  assert.deepEqual(check.not_applied, {age_groups: {read: ['AGE_25_34']}, interest_category_ids: {read: ['1001']}});
+  assert.match(check.meaning, /not applied/);
+  // A silent list that reads back with the key absent is the same rule: cleared.
+  const ok = clearReadBack({interest_category_ids: []}, {adgroup_id: '9'});
+  assert.deepEqual(ok.changed, []);
+  assert.deepEqual((ok.item.observe!(ok.actual) as JsonObject).clear_check.applied, ['interest_category_ids']);
 });

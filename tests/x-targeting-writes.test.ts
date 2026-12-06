@@ -183,6 +183,49 @@ test('X targeting on a PAUSED line item still asks for no spend flag', async () 
   }
 });
 
+// r25-targetclear-global: removing a criterion widens who a line item reaches, so on an ACTIVE line item it asks for the flag as a create does.
+const remove = {
+  action: 'x_accounts_account_id_targeting_criteria_targeting_criterion_id_delete',
+  params: {targeting_criterion_id: '1evd48o'},
+};
+test('X deleting a targeting criterion reads its line item and asks for spend_change_confirmed when that is ACTIVE', async () => {
+  const x = setup('ACTIVE');
+  try {
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await x.prepare(remove)) as any;
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    assert.match(String((x.calls[0] as any).path), /\/targeting_criteria\/1evd48o$/);
+    assert.match(String((x.calls[1] as any).path), /\/line_items\/xm3fw$/);
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+    const args = {
+      action: 'execute',
+      review_id: p.data.review_id,
+      idempotency_key: p.data.idempotency_key,
+      confirmed: true,
+    };
+    const refused = (await x.service.call('amcp_write', args, actor)) as any;
+    assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused).slice(0, 400));
+    assert.equal(x.writes(), 0);
+    const run = (await x.service.call('amcp_write', {...args, spend_change_confirmed: true}, actor)) as any;
+    assert.equal(run.success, true, JSON.stringify(run).slice(0, 400));
+    assert.equal(x.writes(), 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('X deleting a targeting criterion of a PAUSED line item asks for no spend flag', async () => {
+  const x = setup('PAUSED');
+  try {
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await x.prepare(remove)) as any;
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, false);
+  } finally {
+    x.store.close();
+  }
+});
+
 test('X targeting bodies are validated before any provider read', async () => {
   const x = setup();
   try {

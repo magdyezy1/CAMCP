@@ -9,6 +9,7 @@ import {
   catalogManualTargeting,
 } from './tiktok-smart-plus-catalog.js';
 import {adgroupSettingsCampaignCheck} from './tiktok-smart-plus-settings.js';
+import {tiktokClearCheck, tiktokClearedTargeting, tiktokClearedText, tiktokFilled} from './tiktok-targeting-clear.js';
 import type {Alternative} from './violation-set.js';
 import type {Invalid} from './tiktok-smart-plus-settings.js';
 
@@ -113,19 +114,17 @@ const known = new Set<string>(
     'gender',
   ].filter(k => !readOnlyTargeting.includes(k)),
 );
-const filled = (v: unknown) =>
-  v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && !v.length);
+const filled = tiktokFilled;
 /**
  * An explicit empty list clears a list setting ("no limit"): TikTok's update page (update-an-upgraded-smart-ad-group v1.3, read 2026-12-06) lists the values of each
  * field and says nothing against an empty list or for omission, so AMCP's nonempty rule was its own and refused what the ad group holds the way back from.
  * location_ids is required by the page except for a TRAVEL_ENTERTAINMENT campaign that keeps zipcode_ids (judged in the prerequisites, which read the campaign). An omission
  * stays a refusal (the leave-out guard); only the empty list says "no limit". Sent as given: the read-back is the proof of whether TikTok clears or keeps the old value.
  */
-export const clearedTargeting = (spec: JsonObject): string[] =>
-  Object.keys(spec).filter(k => Array.isArray(spec[k]) && !spec[k].length);
+export const clearedTargeting = tiktokClearedTargeting;
 const withoutCleared = (spec: JsonObject): JsonObject =>
   Object.fromEntries(Object.entries(spec).filter(([k]) => !clearedTargeting(spec).includes(k)));
-const clearedText = 'cleared (no limit)';
+const clearedText = tiktokClearedText;
 /**
  * The read-back's evidence of each clear: a key the read leaves out, null or [] is cleared (live, 2026-12-06: TikTok's get has no key for a list setting with no value);
  * only a nonempty value still held means TikTok kept it and the clear was not applied, and that value is shown. The check's status comes from the same rule
@@ -134,23 +133,7 @@ const clearedText = 'cleared (no limit)';
 export function clearObserved(b: JsonObject, actual: unknown): JsonObject | undefined {
   const names = obj(b.targeting_spec) ? clearedTargeting(b.targeting_spec) : [];
   if (!names.length) return undefined;
-  const row = obj(actual) && obj(actual.targeting_spec) ? actual.targeting_spec : {},
-    notApplied: JsonObject = {},
-    applied: string[] = [];
-  for (const k of names)
-    if (filled(row[k])) notApplied[k] = {read: row[k]};
-    else applied.push(k);
-  return {
-    clear_check: {
-      applied,
-      not_applied: notApplied,
-      meaning: Object.keys(notApplied).length
-        ? 'TikTok kept the old value of ' +
-          Object.keys(notApplied).join(', ') +
-          ': the clear was not applied (the value it still holds is shown).'
-        : 'Each cleared setting reads back as no value.',
-    },
-  };
+  return tiktokClearCheck(names, obj(actual) && obj(actual.targeting_spec) ? actual.targeting_spec : {});
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const label = (mode: string, suggest: boolean) =>
