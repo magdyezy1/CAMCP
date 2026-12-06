@@ -132,12 +132,12 @@ export const raisingStrategy = (b: JsonObject): boolean =>
 const ceil2 = (n: number) => Math.ceil(n * 100 - 1e-9) / 100;
 /**
  * The most a day can spend under the budget and its strategy. SCALE_BUDGET: the budget plus increase_budget (the page's example: 50 and an increase of 50 reach 100).
- * AUTO_BUDGET_INCREASE: "increase by 20%, up to 10 times per day"; the page does not say whether the steps compound, so the fail-closed reading counts them
- * compounding (1.2 to the 10th, about 6.19 times the budget), as the owner's caps must not be judged on the smaller reading until the owner chooses it.
+ * AUTO_BUDGET_INCREASE: TikTok's help page "About Smart+ auto budget increase" (read 2026-12-06, updated August 2026) says "Each increment equals 20% of the
+ * original budget" and "The budget can increase up to 10 times per day", so the steps are additive: budget x (1 + 10 x 0.2) = 3 x budget per day.
  */
 export function budgetCeiling(strategy: unknown, budget: unknown, setting: unknown): number | undefined {
   if (typeof budget !== 'number' || !Number.isFinite(budget)) return undefined;
-  if (strategy === 'AUTO_BUDGET_INCREASE') return ceil2(budget * 1.2 ** 10);
+  if (strategy === 'AUTO_BUDGET_INCREASE') return ceil2(budget * 3);
   if (strategy === 'SCALE_BUDGET') {
     const inc = obj(setting) ? setting.increase_budget : undefined;
     return typeof inc === 'number' && Number.isFinite(inc) ? ceil2(budget + inc) : undefined;

@@ -901,7 +901,7 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
                 b.scale_budget_setting ?? g.scale_budget_setting,
               ) ?? 'an amount AMCP cannot compute',
             ) +
-            ' (the budget plus the safe increase, or the goal-based increase’s worst case), against ' +
+            ' (the budget plus the safe increase, or for the goal-based increase 3 times the budget: 10 steps of 20% of the original budget per TikTok’s help page), against ' +
             String(budgetCeiling(g.budget_auto_adjust_strategy, g.budget, g.scale_budget_setting) ?? 'unknown') +
             ' now. The owner’s caps judge that amount.',
         }

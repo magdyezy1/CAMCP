@@ -532,8 +532,8 @@ Ads" and "Get Smart Text recommendations"
   `scale_budget_setting` `{target_cpa, increase_budget}` (also on an ad group edit). The most a day can
   spend is what the owner's caps judge, at every create and edit and for a budget-only edit of an
   object already on a strategy: budget plus increase for `SCALE_BUDGET`, and for
-  `AUTO_BUDGET_INCREASE` the worst case of 10 compounding 20% steps (the page does not say whether
-  they compound). Both need a spending policy on the account and `spend_change_confirmed`.
+  `AUTO_BUDGET_INCREASE` the worst case of 10 additive steps of 20% of the original budget, three
+  times the budget (TikTok's help page: "Each increment equals 20% of the original budget", "up to 10 times per day"). Both need a spending policy on the account and `spend_change_confirmed`.
   An advertiser without the allowlist gets TikTok's code 40118 and nothing changes (the refusal says
   what to ask TikTok for). The RTA and customer lifecycle fields are set at create only. Status changes
   use the Smart+ status family; other keys are refused with

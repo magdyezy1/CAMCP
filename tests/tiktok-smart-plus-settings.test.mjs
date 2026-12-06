@@ -381,8 +381,8 @@ test('the spending gate and the owner policy see the safe budget increase at its
 });
 
 test('the ceiling helper: goal-based worst case, safe ceiling at create and at a budget-only edit, no double count, a policy is required', () => {
-  // T1: AUTO counts 20% steps, 10 times, compounding (the fail-closed reading).
-  assert.equal(budgetCeiling('AUTO_BUDGET_INCREASE', 100, undefined), 619.18);
+  // T1: AUTO counts 10 additive steps of 20% of the original budget (TikTok's help page): 3 times the budget.
+  assert.equal(budgetCeiling('AUTO_BUDGET_INCREASE', 100, undefined), 300);
   assert.equal(budgetCeiling('SCALE_BUDGET', 100, {increase_budget: 900}), 1000);
   assert.equal(budgetCeiling('UNSET', 100, undefined), 100);
   const auto = tiktokSmartPlusCampaignUpdatePolicyAmounts(
@@ -394,7 +394,7 @@ test('the ceiling helper: goal-based worst case, safe ceiling at create and at a
   );
   assert.deepEqual(
     [auto.amounts[0].key, auto.amounts[0].amount, auto.old[0].amount],
-    ['campaign:80:ceiling', 619.18, 100],
+    ['campaign:80:ceiling', 300, 100],
   );
   // T2: at a create the whole ceiling is the amount, with no baseline.
   const created = ceilingPolicyAmounts(

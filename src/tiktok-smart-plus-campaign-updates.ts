@@ -183,6 +183,7 @@ const strategyEffect = (b: JsonObject): string => {
 /** Against the normalized review state: the campaign exists, and a budget edit applies only to a campaign that has a budget. */
 export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state: unknown[]): JsonObject {
   const b = plan.body as JsonObject,
+    {advertiser_id: _advertiser, ...rest} = b, // next_call payloads carry the account in account_id
     c = campaignOf(plan, state);
   if (!c)
     throw new MirrorError(
@@ -262,8 +263,7 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
               action: 'tiktok_smart_plus_campaign_update',
               account_id: plan.accountId,
               payload: {
-                ...b,
-                advertiser_id: undefined,
+                ...rest,
                 budget_auto_adjust_strategy: 'SCALE_BUDGET',
                 budget_mode: 'BUDGET_MODE_DAY',
               },
@@ -322,7 +322,7 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
               arguments: {
                 action: 'tiktok_smart_plus_campaign_update',
                 account_id: plan.accountId,
-                payload: {...b, advertiser_id: undefined, excluded_audience_ids: merged},
+                payload: {...rest, excluded_audience_ids: merged},
               },
             },
           },
