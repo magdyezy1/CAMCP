@@ -61,6 +61,12 @@ const microsoftCatalog: CatalogHooks = Object.freeze({
     )
       throw new MirrorError('INVALID_ARGUMENT', 'Invalid Microsoft help arguments.');
   },
+  // r25-toolhelp-enum: the frozen amcp_tool_help schema does not list this gateway, so its help is its own discovery.
+  helpCall: (operation?: string) => ({
+    tool: microsoftGateway,
+    arguments:
+      operation === undefined ? {action: 'LIST_ACTIONS'} : {action: 'DESCRIBE_ACTION', target_action: operation},
+  }),
   help(input: JsonObject, tool: ToolDefinition, schema: () => JsonObject) {
     if (input.operation) {
       const action = microsoftActions.find(a => a.name === input.operation);

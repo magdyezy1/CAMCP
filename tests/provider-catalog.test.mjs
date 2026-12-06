@@ -56,6 +56,8 @@ test('the providers’ catalog hooks: frozen, of the contract, and each tool ext
       'supplemental',
       'own',
       'helpArguments',
+      // r25-toolhelp-enum: the call that returns its help where the frozen amcp_tool_help schema does not list it.
+      'helpCall',
       'help',
       'aliases',
     ]),
@@ -180,7 +182,8 @@ test('the help tool’s extension gateways are the providers whose tool and cata
   assert.deepEqual(toolHelp(context, {}).amcp_extensions, {gateways: ['microsoft_ads_native_action']});
   assert.equal(
     toolHelp(context, {gateway: 'amcp_tool_help'}).amcp_arguments.gateway,
-    'Any tool tools/list shows, including the AMCP tools and microsoft_ads_native_action.',
+    // r25-toolhelp-enum: the sentence says what a client that checks tools/list sends instead.
+    'A gateway of this tool’s schema. Accepted beyond it, for a client that does not check tools/list: the AMCP tools and microsoft_ads_native_action; a client that checks asks an AMCP tool for {action:"help"} and an extension gateway for LIST_ACTIONS.',
   );
   assert.deepEqual(
     registeredProviderHooks.filter(h => h.catalog?.own).map(h => h.gateway),
