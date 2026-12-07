@@ -2214,6 +2214,23 @@ export interface WriteReviewHooks {
     // The review's own state, at prepare (Tag Manager's complete workspace snapshot answers its check without a second read; review S3-2).
     state?: readonly unknown[],
   ): NameLookup | undefined;
+  /**
+   * The prerequisites a write names that its provider itself would refuse if wrong (a reference to an object the account may not have), each read
+   * before the review is stored (r25-undecided-prereq, 2026-12-07; src/undecided-prerequisite.ts). A read that PROVES the reference wrong refuses the
+   * prepare; a read that failed at the provider, or whose answer cannot be read, leaves the check undecided: the review says so and the provider decides
+   * at execute. Not for an authority or ownership check (that the actor may use an object), and not for the review's own state: those keep refusing.
+   * Asked at prepare only.
+   */
+  prerequisiteLookups?(plan: CompiledRequest, read: StateReadBuilder): PrerequisiteLookup[];
+}
+/** One prerequisite of a write the provider decides if AMCP cannot (`WriteReviewHooks.prerequisiteLookups`). Reads only; nothing is sent. */
+export interface PrerequisiteLookup {
+  /** What is checked, in plain words that finish "The ... could not be checked" (for example "offline event sets named in the ad"). */
+  what: string;
+  /** The reads, each read-only and made through the review's guarded reader, once (`singleAttempt`). */
+  reads: CompiledRequest[];
+  /** From every response, in order: returns when the reference holds, throws a MirrorError when the answer proves it wrong, and throws anything else when the answer cannot be read. */
+  decide(responses: TransportResult[]): void;
 }
 /** An existing object that holds a name a write claims, as the review names it. */
 export interface NameHolder {

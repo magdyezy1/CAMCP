@@ -275,7 +275,11 @@ export function editsWorld({now = Date.now()} = {}) {
    * (code 40002). `extras`: what a read of an ad adds to its tracking_info beyond what was sent. `mode`: 'lost' loses the
    * answer of a write, 'error' answers code 40002.
    */
-  const behaviour = {update: 'merge', pixel: 'stored', extras: {}, mode: ''};
+  const behaviour = {update: 'merge', pixel: 'stored', extras: {}, mode: '', offline: '', pixelList: ''};
+  const offlineSets = {
+    6000: {event_set_id: '6000', name: 'Store visits'},
+    6001: {event_set_id: '6001', name: 'Phone orders'},
+  };
   const requests = [],
     writes = [];
   let n = 0,
@@ -326,11 +330,29 @@ export function editsWorld({now = Date.now()} = {}) {
       );
     }
     if (method === 'GET' && path === '/v1.3/pixel/list/') {
+      if (behaviour.pixelList === 'down')
+        return Response.json({code: 50000, message: 'Service error', request_id: 'r' + ++n, data: {}}, {status: 503});
       const p = pixels[q('pixel_id')];
       return ok({
         pixels: p ? [structuredClone(p)] : [],
         page_info: {page: 1, page_size: 10, total_number: p ? 1 : 0, total_page: 1},
       });
+    }
+    // r25-undecided-prereq: the advertiser's offline event sets. The response shape (`data.event_sets`) is the package's own reading, not a recorded sample.
+    if (method === 'GET' && path === '/v1.3/offline/get/') {
+      if (behaviour.offline === 'down')
+        return Response.json({code: 50000, message: 'Service error', request_id: 'r' + ++n, data: {}}, {status: 503});
+      if (behaviour.offline === 'refused') return refusal('No permission for offline event sets');
+      // The answer two TikTok test logins gave (live check, 2026-12-07): the app lacks the permission for this read.
+      if (behaviour.offline === 'denied')
+        return Response.json({
+          code: 40001,
+          message: 'advertiser does not grant you /offline/get/:GET permission',
+          request_id: 'r' + ++n,
+          data: {},
+        });
+      if (behaviour.offline === 'shape') return ok({offline_sets: []});
+      return ok({event_sets: Object.values(offlineSets).map(s => structuredClone(s))});
     }
     if (method === 'GET' && path === '/v1.3/identity/info/') {
       const i = identities[q('identity_type') + ':' + q('identity_id')];
@@ -429,7 +451,21 @@ export function editsWorld({now = Date.now()} = {}) {
     }
     throw new Error('Unexpected TikTok request ' + method + ' ' + path);
   };
-  return {groups, ads, campaigns, pixels, identities, posts, portfolios, behaviour, requests, writes, handle, now};
+  return {
+    groups,
+    ads,
+    campaigns,
+    pixels,
+    offlineSets,
+    identities,
+    posts,
+    portfolios,
+    behaviour,
+    requests,
+    writes,
+    handle,
+    now,
+  };
 }
 
 /**

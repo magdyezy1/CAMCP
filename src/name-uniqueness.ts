@@ -1,5 +1,5 @@
 import {MirrorError} from './errors.js';
-import {defaultCheckUnavailable} from './provider-validation.js';
+import {providerReadFailure} from './undecided-prerequisite.js';
 import type {NameHolder, NameLookup} from './provider-adapter.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
@@ -55,8 +55,7 @@ async function readNamesOf(lookup: NameLookup, read: Read): Promise<NameReading>
     if (batch.length) incomplete = 'list_not_whole';
   } catch (e) {
     // Only the provider's own answers leave the check unknown; AMCP's authority refusals are raised.
-    if (!defaultCheckUnavailable(e)) throw e;
-    incomplete = 'read_failed:' + e.code;
+    incomplete = 'read_failed:' + providerReadFailure(e).code;
   }
   if (!responses.length) return {holders: [], incomplete: incomplete ?? 'read_failed'};
   try {
