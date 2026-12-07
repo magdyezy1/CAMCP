@@ -94,6 +94,7 @@ import {validateState} from './write-state.js';
 import {assertWriteShape} from './write-shape.js';
 import {wireContractCheck} from './wire-contracts.js';
 import {snapshotPlans, stateRead} from './write-snapshots.js';
+import {checkPrerequisite, prerequisiteUndecidedReason} from './undecided-prerequisite.js';
 import {
   confirmations,
   hashPeople,
@@ -1184,6 +1185,24 @@ export class WriteReviewService {
     return readNames(lookup, request => read({...request, singleAttempt: true}));
   }
   /**
+   * The prerequisites the write's provider declares (`prerequisiteLookups`), read through the review's guarded reader (src/undecided-prerequisite.ts):
+   * one a read proves wrong throws its own refusal; each one that could not be decided is returned as the sentence the review shows. Prepare only.
+   */
+  private async prerequisites(actor: Actor, plan: CompiledRequest, connectionId: string): Promise<string[]> {
+    const lookups =
+      reviewHooks(plan.gateway)?.prerequisiteLookups?.(plan, (path, query = {}, body, method = 'GET') =>
+        stateRead(plan, path, query, body, method),
+      ) ?? [];
+    if (!lookups.length) return [];
+    const {read} = this.guardedReader(actor, plan, connectionId, 'The read of a prerequisite must be read-only.');
+    const notices: string[] = [];
+    for (const lookup of lookups) {
+      const outcome = await checkPrerequisite(lookup, read);
+      if (outcome.status === 'undecided') notices.push(prerequisiteUndecidedReason(lookup.what, outcome.reason));
+    }
+    return notices;
+  }
+  /**
    * At execute, before anything is claimed or sent: a name this review claimed, free or unknown when it was prepared, that an object holds now
    * is a changed state (STATE_CHANGED, nothing sent). A read that cannot be completed leaves it to the provider, as at prepare.
    */
@@ -1803,6 +1822,8 @@ export class WriteReviewService {
     const claimed = await this.claimedNames(actor, plan, c.id, {prefetched: seen, state});
     if (claimed && refusingHolders(claimed).length) throw nameRefusal(refusingHolders(claimed));
     const nameCheck = claimed ? nameCheckOf(claimed) : undefined;
+    // A prerequisite the provider itself would refuse if wrong: proven wrong refuses here, a read that failed is undecided and said so (r25-undecided-prereq).
+    const undecidedPrerequisites = await this.prerequisites(actor, plan, c.id);
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),
       ),
@@ -1880,6 +1901,11 @@ export class WriteReviewService {
       requirements.reasons = [
         ...requirements.reasons,
         {effect: 'name_may_clash', reason: nameWarningReason(nameCheck)},
+      ];
+    if (undecidedPrerequisites.length)
+      requirements.reasons = [
+        ...requirements.reasons,
+        ...undecidedPrerequisites.map(reason => ({effect: 'prerequisite_not_checked', reason})),
       ];
     // R2.5 M3, L2-12 (the lead's decision on Q2, 2026-11-17): the provider's validate-only check also runs when the call says nothing
     // about it, the deployment's policy turns the default on and the provider declares it (Google Ads), and not when the call sends

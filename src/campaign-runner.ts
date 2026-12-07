@@ -492,6 +492,8 @@ const supersededRefusal = (
       {
         superseded_by: successor ?? null,
         next_call: {tool: 'amcp_campaign', arguments: {action: 'get', id: successor}},
+        // The plan's own state, not an argument (r25-remedy-class): the remedy sends the caller to next_call.
+        remedy_class: 'amcp_state',
       },
       400,
       false,
@@ -519,7 +521,7 @@ const supersededRefusal = (
     return new MirrorError(
       'INVALID_ARGUMENT',
       'The continuation of this campaign plan was not finished: plan {to}, which was to carry its remaining steps, has not been made. {by} started it and finishes it by repeating continue_as_new (next_call); an editor can cancel this plan instead.',
-      details,
+      {...details, remedy_class: 'amcp_state'},
       400,
       false,
       named,
@@ -527,7 +529,7 @@ const supersededRefusal = (
   return new MirrorError(
     'INVALID_ARGUMENT',
     'The continuation of this campaign plan was not finished: plan {to}, which was to carry its remaining steps, has not been made. {by} started it and finishes it by repeating continue_as_new (next_call); if that cannot be done, an editor can cancel this plan once it has stood for {minutes} minutes.',
-    details,
+    {...details, remedy_class: 'amcp_state'},
     400,
     false,
     waiting,
@@ -2995,7 +2997,10 @@ export class CampaignRunner {
     // again in the new plan, so a reference into it never resolves to an empty result.
     const adoptable = (s: JsonObject) => settled(s) && s.status !== 'skipped_unchanged',
       carried = run.steps.filter((s: JsonObject) => !adoptable(s));
-    if (!carried.length) bad('Every step of this plan is settled; nothing remains to continue.', 'INVALID_ARGUMENT');
+    if (!carried.length)
+      bad('Every step of this plan is settled; nothing remains to continue.', 'INVALID_ARGUMENT', {
+        remedy_class: 'amcp_state',
+      });
     // A catalog retirement is bound to its steps too (r25-planmodel, item 4 of the audit of 2026-11-25): the retailer IDs it retires are what each step's native review checks
     // against the catalog, a binding only catalog_plan can make, so a plan made by a continuation had no check and created the product the retirement refuses.
     if (hasBinding(run, previewBindings))

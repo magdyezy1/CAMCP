@@ -15,7 +15,7 @@
     ".mirror/REPORTS/evidence-hashes.json": "4e7aaef7581dc3e7d92aae618d0c5f76e4f70a99017bbdb71ae8dae12441b939",
     "generated/apple-platform-v1-models.json": "47933c604b2a34950effbdab18b2ac709046b390a42153adb8d9171590edd65c",
     "generated/registry.json": "cf5c03c51e57d9a80c18ac83ca0ead24f2fd4ddb674779d99869a33b31119e09",
-    "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
+    "generated/vendor-routes.json": "b747b7141c36f365ea76894f6d7d4ae5f033dfb35e9f682418c1ec0b3e3a3752",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
     "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
@@ -414,18 +414,18 @@
     },
     {
       "gateway": "ga4_native_action",
-      "routes": 18,
-      "executable": 18,
-      "anchored_executable": 18,
+      "routes": 40,
+      "executable": 40,
+      "anchored_executable": 40,
       "read_unanchored": 0,
       "by_anchor_status": {
-        "vendor_spec": 18
+        "vendor_spec": 40
       },
       "executable_by_anchor_status": {
-        "vendor_spec": 18
+        "vendor_spec": 40
       },
       "target": {
-        "anchored_executable": 18,
+        "anchored_executable": 40,
         "met": true
       }
     },
@@ -1007,6 +1007,28 @@
     "ga4_native_action/ga4_data_report/quota_snapshot": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-data-v1alpha","method":"analyticsdata.properties.getPropertyQuotasSnapshot"}},
     "ga4_native_action/ga4_data_report/realtime": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-data-v1beta","method":"analyticsdata.properties.runRealtimeReport"}},
     "ga4_native_action/ga4_list_properties/ga4_list_properties": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.accountSummaries.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_account": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.accounts.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_conversion_event": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.conversionEvents.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_custom_dimension": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.customDimensions.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_custom_metric": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.customMetrics.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_data_retention_settings": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.getDataRetentionSettings"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_data_sharing_settings": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.accounts.getDataSharingSettings"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_data_stream": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.dataStreams.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_key_event": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.keyEvents.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_measurement_protocol_secret": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.dataStreams.measurementProtocolSecrets.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_get_property": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.get"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_conversion_events": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.conversionEvents.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_custom_dimensions": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.customDimensions.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_custom_metrics": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.customMetrics.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_data_streams": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.dataStreams.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_firebase_links": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.firebaseLinks.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_google_ads_links": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.googleAdsLinks.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_key_events": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.keyEvents.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_measurement_protocol_secrets": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.dataStreams.measurementProtocolSecrets.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_list_properties": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.list"}},
+    "ga4_native_action/ga4_metadata_ops/admin_run_access_report_account": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.accounts.runAccessReport"}},
+    "ga4_native_action/ga4_metadata_ops/admin_run_access_report_property": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.properties.runAccessReport"}},
+    "ga4_native_action/ga4_metadata_ops/admin_search_change_history_events": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-admin-v1beta","method":"analyticsadmin.accounts.searchChangeHistoryEvents"}},
     "ga4_native_action/ga4_metadata_ops/check_compatibility": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-data-v1beta","method":"analyticsdata.properties.checkCompatibility"}},
     "ga4_native_action/ga4_metadata_ops/get_metadata": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-data-v1beta","method":"analyticsdata.properties.getMetadata"}},
     "ga4_native_action/ga4_report_task_ops/get": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"ga4-data-v1alpha","method":"analyticsdata.properties.reportTasks.get"}},

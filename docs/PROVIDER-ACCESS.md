@@ -41,9 +41,9 @@ counted on its own; none implies another.
 
 | Layer | Actions |
 |---|---:|
-| Catalog (listed) | 3291 |
-| Pinned (an exact request mapping) | 3189 |
-| Locally qualified (a contract with tests) | 2687 |
+| Catalog (listed) | 3313 |
+| Pinned (an exact request mapping) | 3211 |
+| Locally qualified (a contract with tests) | 2709 |
 | Read-accepted (ledger, current contract) | 0 |
 | Write-accepted (ledger, current contract) | 0 |
 | Refused (ledger) | 0 |

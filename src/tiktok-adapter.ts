@@ -133,6 +133,7 @@ import {
 } from './tiktok-adgroup-updates.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokNameLookup} from './tiktok-name-lookup.js';
+import {tiktokPrerequisiteLookups} from './tiktok-offline-sets.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
 import {
   resolveTiktokAttached,
@@ -948,6 +949,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // duplicate name unless the request carries a request_id (every Smart+ create does), and then it is a warning (r25-name-uniqueness,
     // 2026-12-04; src/tiktok-name-lookup.ts cites the pages).
     nameLookup: tiktokNameLookup,
+    // The offline event sets an Upgraded Smart+ ad names are read from the advertiser's list before the review is stored; a failed read is undecided (r25-undecided-prereq).
+    prerequisiteLookups: tiktokPrerequisiteLookups,
     // Q1, owner 2026-11-15 (R2.5 M4, the lead's design (b) of L5): a child created ENABLE under parents the review reads serving serves at
     // once, so it asks for spend_change_confirmed (src/preflight.ts), and a standard one's review says so (Smart+ families say it themselves).
     activatesUnderServingParent: tiktokActivatesUnderServingParent,

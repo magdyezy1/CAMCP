@@ -34,6 +34,18 @@ export const linkedinRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // r25-remedy-class (2026-12-07): LinkedIn's own answer to the upload's first call carried an address AMCP cannot parse. The request is not at
+  // fault, so the shared "correct the argument" advice would be wrong. The file was not stored.
+  {
+    codes: ['INVALID_UPLOAD_URL'],
+    remedy: {
+      category: 'provider',
+      owner: 'provider',
+      action:
+        'LinkedIn’s answer carried an upload address AMCP cannot use, so the file was not stored; no argument of this call is at fault. Prepare the same upload again later, and report the request ID if it recurs.',
+      mutation_retry_safe: false,
+    },
+  },
   // Audience templates: the selected account, the complete template collection and the segments it names.
   {
     codes: ['LINKEDIN_TEMPLATE_*', 'INVALID_AUDIENCE_TEMPLATE'],

@@ -119,8 +119,8 @@
       "captured_at": "2026-09-05T11:07:56.934Z",
       "sha256": "934e260de26a1f267760fc46041e10053a60be1a54aba9af7a0100b198d0a502",
       "methods": 55,
-      "mapped": 1,
-      "no_mapped_action": 54,
+      "mapped": 23,
+      "no_mapped_action": 32,
       "meaning": "Complete for this pinned document, not all provider APIs or account access."
     },
     {
@@ -7594,8 +7594,21 @@
       "method": "POST",
       "path": "/v1beta/{+entity}:runAccessReport",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_run_access_report_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_run_access_report_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7646,8 +7659,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7659,8 +7733,15 @@
       "method": "POST",
       "path": "/v1beta/{+account}:searchChangeHistoryEvents",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_search_change_history_events",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7672,8 +7753,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7698,8 +7840,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7711,8 +7914,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7789,8 +8053,15 @@
       "method": "GET",
       "path": "/v1beta/properties",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_properties",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7802,8 +8073,21 @@
       "method": "POST",
       "path": "/v1beta/{+entity}:runAccessReport",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_run_access_report_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_run_access_report_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7828,8 +8112,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7867,8 +8212,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/keyEvents",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_key_events",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7893,8 +8245,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7932,8 +8345,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/customDimensions",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_custom_dimensions",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7958,8 +8378,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/dataStreams",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_data_streams",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7984,8 +8411,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8023,8 +8511,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8062,8 +8611,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/measurementProtocolSecrets",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_measurement_protocol_secrets",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8114,8 +8670,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8127,8 +8744,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/conversionEvents",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_conversion_events",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8153,8 +8777,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/firebaseLinks",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_firebase_links",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8205,8 +8836,69 @@
       "method": "GET",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_account",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_conversion_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_dimension",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_custom_metric",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_retention_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_sharing_settings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_data_stream",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_key_event",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_measurement_protocol_secret",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_get_property",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8231,8 +8923,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/customMetrics",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_custom_metrics",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8257,8 +8956,15 @@
       "method": "GET",
       "path": "/v1beta/{+parent}/googleAdsLinks",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_list_google_ads_links",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {

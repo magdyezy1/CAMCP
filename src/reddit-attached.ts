@@ -171,7 +171,7 @@ async function confirmAuthor(
       'Reddit did not confirm profile ' +
         profile +
         ' for this ad account just now (its profile list), so AMCP does not use the one it had attached. Sync the login in Connections, then try again.',
-      {field: 'profile_id'},
+      {field: 'profile_id', remedy_class: 'provider_read'},
     );
   // The scope guard learns every profile the list named, from every page, as it does from a native read of the list.
   stage.observe(read, {data: rows});

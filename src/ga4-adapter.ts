@@ -11,6 +11,7 @@ import {measurementVerificationPhase} from './measurement-writes.js';
 // Wave 4c round 6 (w4c-arc6-versions): the owner's realtime test properties (MSR-04).
 import {ga4TestProperties, saveGa4TestProperty} from './measurement-test-properties.js';
 import {usageNotExposed} from './provider-usage.js';
+import {extendGa4Tool, ga4AccessReportGuard, ga4AccountScope} from './ga4-admin-reads.js';
 
 /**
  * Wave 4c (transport and catalog): GA4's part of the delegated compiler (src/delegated-native.ts). Its body is the
@@ -80,6 +81,10 @@ function ga4JobEnvelope(read: CompiledRequest, result: TransportResult, data: Js
 export const ga4Hooks: ProviderHooks = Object.freeze({
   gateway: 'ga4_native_action',
   delegated: ga4Delegated,
+  // R2.5 M7 wave 1: the Admin API reads, as actions of ga4_metadata_ops (src/ga4-admin-reads.ts).
+  catalog: Object.freeze({tools: Object.freeze({ga4_native_action: extendGa4Tool})}),
+  // Account reads only for an account the login lists, and no e-mail or IP dimension in an access report.
+  scope: Object.freeze({assert: ga4AccessReportGuard, resource: ga4AccountScope}),
   checks: Object.freeze({
     routeWrite: assertMeasurementWrite,
     state: Object.freeze({
@@ -98,6 +103,9 @@ export const ga4Hooks: ProviderHooks = Object.freeze({
       /\/properties\/[^/:]+:(?:runReport|batchRunReports|runPivotReport|batchRunPivotReports|runRealtimeReport|checkCompatibility|runFunnelReport)$/.test(
         pathname,
       ) ||
+      // R2.5 M7: the Admin API's access reports and change history are POST reads.
+      /^\/v1beta\/(?:accounts|properties)\/[^/:]+:runAccessReport$/.test(pathname) ||
+      /^\/v1beta\/accounts\/[^/:]+:searchChangeHistoryEvents$/.test(pathname) ||
       /^\/v1beta\/properties\/[^/:]+\/audienceExports\/[^/:]+:query$/.test(pathname) ||
       /^\/v1alpha\/properties\/[^/:]+\/reportTasks\/[^/:]+:query$/.test(pathname),
   }),
