@@ -1146,10 +1146,16 @@
     "returns": "AMCP note: Nothing is written from this tool: writes are previews (dry_run:false, a refusal whose next_call is amcp_write inspect)."
    },
    "listed": {
-    "returns": "Microsoft Advertising (Bing Ads) v13 JSON API. Discover LIST_ACTIONS / DESCRIBE_ACTION; provide account_id and native PascalCase payload. Reads include campaign hierarchy, budgets and account-bound async reports. Use amcp_write for reviewed Add/Update/Delete Search campaigns, ad groups, responsive search ads, keywords and targeting criteria. New serving entities must be Paused. campaign_id supplies parent context for ads, keywords and ad-group extension associations. Set/DeleteAdExtensionsAssociations links existing extensions to the account or Search hierarchy; provide discovered ad_extension_types. Linking can activate serving. Money is decimal account currency, not Google micros. Independent AMCP extension; live use requires your own developer token and OAuth connection."
+    "returns": {
+     "sha256": "5830aa6e80334ff886d4e9f706bf02d6c1e73d475b0620e59ef30a404fd7b75e",
+     "length": 871
+    }
    },
    "listed_read_only": {
-    "returns": "Microsoft Advertising (Bing Ads) v13 JSON API. Discover LIST_ACTIONS / DESCRIBE_ACTION; provide account_id and native PascalCase payload. Reads include campaign hierarchy, budgets and account-bound async reports. Use amcp_write for reviewed Add/Update/Delete Search campaigns, ad groups, responsive search ads, keywords and targeting criteria. New serving entities must be Paused. campaign_id supplies parent context for ads, keywords and ad-group extension associations. Set/DeleteAdExtensionsAssociations links existing extensions to the account or Search hierarchy; provide discovered ad_extension_types. Linking can activate serving. Money is decimal account currency, not Google micros. Independent AMCP extension; live use requires your own developer token and OAuth connection."
+    "returns": {
+     "sha256": "5830aa6e80334ff886d4e9f706bf02d6c1e73d475b0620e59ef30a404fd7b75e",
+     "length": 871
+    }
    },
    "tail": {
     "returns": "In this read-only deployment amcp_write offers inspect only, so the changes named here are refused."
@@ -1170,12 +1176,15 @@
    },
    "described_own": {
     "returns": {
-     "sha256": "78ba235fb0e6abea82201077812004b6a426a66dd2301bb8ba887684fb9bbd01",
-     "length": 918
+     "sha256": "0cc7f5e33eba2f6ae767063a233e151d9d082e62fad5e710b0d164dbf8483563",
+     "length": 1003
     }
    },
    "owned_own": {
-    "returns": "Microsoft Advertising (Bing Ads) v13 JSON API. Discover LIST_ACTIONS / DESCRIBE_ACTION; provide account_id and native PascalCase payload. Reads include campaign hierarchy, budgets and account-bound async reports. Use amcp_write for reviewed Add/Update/Delete Search campaigns, ad groups, responsive search ads, keywords and targeting criteria. New serving entities must be Paused. campaign_id supplies parent context for ads, keywords and ad-group extension associations. Set/DeleteAdExtensionsAssociations links existing extensions to the account or Search hierarchy; provide discovered ad_extension_types. Linking can activate serving. Money is decimal account currency, not Google micros. Independent AMCP extension; live use requires your own developer token and OAuth connection."
+    "returns": {
+     "sha256": "5830aa6e80334ff886d4e9f706bf02d6c1e73d475b0620e59ef30a404fd7b75e",
+     "length": 871
+    }
    },
    "own_text_own": {
     "returns": false
@@ -1413,62 +1422,62 @@
   "list_tools": {
    "strict": {
     "descriptions": {
-     "sha256": "1bde09d071adf74b3a9f33d210131e2e79fb81d7804e3c5fcf65669c9b0a87b6",
-     "length": 12543
+     "sha256": "49421055bcd368932901748e00c1c568943443db43ccabae31ac9679827f7c28",
+     "length": 12628
     },
     "whole": {
-     "sha256": "90b3b6a3ce904177fe9fed81da7bd221e2b404dea3c29a7cd2bceff7f7b17efd",
-     "length": 64290
+     "sha256": "3504c65a6cdcc0a796c96a2353bd844b983518e806a51600fb6bd8e6e395691a",
+     "length": 64375
     }
    },
    "enhanced": {
     "descriptions": {
-     "sha256": "1bde09d071adf74b3a9f33d210131e2e79fb81d7804e3c5fcf65669c9b0a87b6",
-     "length": 12543
+     "sha256": "49421055bcd368932901748e00c1c568943443db43ccabae31ac9679827f7c28",
+     "length": 12628
     },
     "whole": {
-     "sha256": "90b3b6a3ce904177fe9fed81da7bd221e2b404dea3c29a7cd2bceff7f7b17efd",
-     "length": 64290
+     "sha256": "3504c65a6cdcc0a796c96a2353bd844b983518e806a51600fb6bd8e6e395691a",
+     "length": 64375
     }
    },
    "enhanced_pagination": {
     "descriptions": {
-     "sha256": "1bde09d071adf74b3a9f33d210131e2e79fb81d7804e3c5fcf65669c9b0a87b6",
-     "length": 12543
+     "sha256": "49421055bcd368932901748e00c1c568943443db43ccabae31ac9679827f7c28",
+     "length": 12628
     },
     "whole": {
-     "sha256": "90b3b6a3ce904177fe9fed81da7bd221e2b404dea3c29a7cd2bceff7f7b17efd",
-     "length": 64290
+     "sha256": "3504c65a6cdcc0a796c96a2353bd844b983518e806a51600fb6bd8e6e395691a",
+     "length": 64375
     }
    },
    "enhanced_envelope": {
     "descriptions": {
-     "sha256": "1bde09d071adf74b3a9f33d210131e2e79fb81d7804e3c5fcf65669c9b0a87b6",
-     "length": 12543
+     "sha256": "49421055bcd368932901748e00c1c568943443db43ccabae31ac9679827f7c28",
+     "length": 12628
     },
     "whole": {
-     "sha256": "90b3b6a3ce904177fe9fed81da7bd221e2b404dea3c29a7cd2bceff7f7b17efd",
-     "length": 64290
+     "sha256": "3504c65a6cdcc0a796c96a2353bd844b983518e806a51600fb6bd8e6e395691a",
+     "length": 64375
     }
    },
    "enhanced_fields": {
     "descriptions": {
-     "sha256": "1bde09d071adf74b3a9f33d210131e2e79fb81d7804e3c5fcf65669c9b0a87b6",
-     "length": 12543
+     "sha256": "49421055bcd368932901748e00c1c568943443db43ccabae31ac9679827f7c28",
+     "length": 12628
     },
     "whole": {
-     "sha256": "90b3b6a3ce904177fe9fed81da7bd221e2b404dea3c29a7cd2bceff7f7b17efd",
-     "length": 64290
+     "sha256": "3504c65a6cdcc0a796c96a2353bd844b983518e806a51600fb6bd8e6e395691a",
+     "length": 64375
     }
    },
    "enhanced_all": {
     "descriptions": {
-     "sha256": "1bde09d071adf74b3a9f33d210131e2e79fb81d7804e3c5fcf65669c9b0a87b6",
-     "length": 12543
+     "sha256": "49421055bcd368932901748e00c1c568943443db43ccabae31ac9679827f7c28",
+     "length": 12628
     },
     "whole": {
-     "sha256": "bf4fb075e38c42d5517d10f0d4dae104f63dd0cf51e58438be73efadc9121373",
-     "length": 60502
+     "sha256": "02d19fd4cae20cfc993eb46b2d43e8c34211250fca79a0431788a94342ad3e40",
+     "length": 60587
     }
    }
   },
@@ -1818,8 +1827,8 @@
     "commerce_native_action": "Commerce gateway: woocommerce_list_stores lists the WooCommerce stores configured in AMCP, without a store request; store products are read through amcp_workspace catalog_sources and catalog_source. Shopify and Salla have no AMCP connection, and Shopify, Salla and WooCommerce expansion is parked. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): woocommerce_store_ops.",
     "amcp_tool_help": "Discover compact AMCP MCP gateways and inspect the exact nested schema for an operation. This is read-only metadata and does not call an advertising platform.",
     "microsoft_ads_native_action": {
-     "sha256": "41ce744f58402c330fdf809c6ef164805f21ea2681a5b85a687ef86a98cd9bbd",
-     "length": 1018
+     "sha256": "3411e8b5564f9fd3d4b584f6ca6f69701564f6aced9f1bb9d02cd9554996101c",
+     "length": 1103
     },
     "amcp_workspace": {
      "sha256": "e3d6bd2de9c96552315c57812523a36d2e227ac5feb3c0a96223341de519b2c4",
@@ -1842,8 +1851,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "43424225db9ff6e3b1c37e6fce573fbb06f62e9194d0545655cb01e037d6463f",
-    "length": 91723
+    "sha256": "802b730bdc55627ce19fec92ebfd806734d6a8e528328d1d0ca154679b2e92b2",
+    "length": 91808
    }
   },
   "read_only/full_descriptions": {
@@ -1878,12 +1887,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "1588aa668af59c4a7a701b2331593639638a066d6ea748775f492da965ed2fbc",
-    "length": 71788
+    "sha256": "8a158482946c8178f8f7278687ba355c66b150f6bfada9d75c60295b6433a7c6",
+    "length": 71873
    },
    "whole": {
-    "sha256": "75c89f6e22f356092bbc5657612aca7d09487ec656079eb123bfc48d650f3b5b",
-    "length": 145971
+    "sha256": "82572c4d8b71c5b56627742fbb93ca46d0cdb9db901b01948fbc9f03947500b2",
+    "length": 146056
    }
   },
   "read_only/enhanced_all": {
@@ -1918,12 +1927,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "f3f1817b29de54875a878b7ace7261cf84513829bc4de91aeaa110eacc646076",
-    "length": 17540
+    "sha256": "4647ccc76d10f2b7c1640d80b4e2d26fc055089ad96d625c2ca0f738bf0bb570",
+    "length": 17625
    },
    "whole": {
-    "sha256": "30560cdd27b7fe0c2f35ca047168a8a31bbd1a9fd534870c033a9fc434b7f064",
-    "length": 87935
+    "sha256": "c4cfb4db942055957cb412f9064cc29c458e0932e4d4ebff180cb7fb9b994dbf",
+    "length": 88020
    }
   },
   "writes/strict": {
@@ -1985,8 +1994,8 @@
     "commerce_native_action": "Commerce gateway: woocommerce_list_stores lists the WooCommerce stores configured in AMCP, without a store request; store products are read through amcp_workspace catalog_sources and catalog_source. Shopify and Salla have no AMCP connection, and Shopify, Salla and WooCommerce expansion is parked. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): woocommerce_store_ops.",
     "amcp_tool_help": "Discover compact AMCP MCP gateways and inspect the exact nested schema for an operation. This is read-only metadata and does not call an advertising platform.",
     "microsoft_ads_native_action": {
-     "sha256": "78ba235fb0e6abea82201077812004b6a426a66dd2301bb8ba887684fb9bbd01",
-     "length": 918
+     "sha256": "0cc7f5e33eba2f6ae767063a233e151d9d082e62fad5e710b0d164dbf8483563",
+     "length": 1003
     },
     "amcp_workspace": {
      "sha256": "e3d6bd2de9c96552315c57812523a36d2e227ac5feb3c0a96223341de519b2c4",
@@ -2015,8 +2024,8 @@
     }
    },
    "whole": {
-    "sha256": "1a62e6cce43def2371bb9bff30e1b306992c4bc4137105866ad7422e02400eaf",
-    "length": 94269
+    "sha256": "36320bf17574131aece91403a60108017dd1090e1da69742eb75007d0a810e0d",
+    "length": 94354
    }
   },
   "writes/full_descriptions": {
@@ -2051,12 +2060,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "3253d0a51517f2c0bf256225503af80e3cc152c92bdfff98cf8dcf9fd383b056",
-    "length": 76481
+    "sha256": "ae45735609c48785a52c6673107577f99aa4b0603de078cb81dd51e60afba680",
+    "length": 76566
    },
    "whole": {
-    "sha256": "241aa53712bb21f6d12289631aae690e754429a418b0c06cf51f902be6da87af",
-    "length": 151736
+    "sha256": "ee5f3272eadb9d5a33fce081d23c699d397692d65d258bdc47c954faff3b61c7",
+    "length": 151821
    }
   },
   "writes/enhanced_all": {
@@ -2091,12 +2100,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "8db71b1324866c51cafe69d44bebfcee1287e296f5fcb539bc7acb8eb142cd4f",
-    "length": 19014
+    "sha256": "f57e24f39e3df037a1b340a3925bead0ca7451990c50551d75c0235b8b84a24c",
+    "length": 19099
    },
    "whole": {
-    "sha256": "188f89562bb50f1048e5f2d2c7ffd689f3083cffc70706c72fb8e78a7f6da8ec",
-    "length": 90481
+    "sha256": "b701f64a0aea31017b199b845efb36dfaac77205ab15332b4fd26de171e87b13",
+    "length": 90566
    }
   },
   "provider_jobs/strict": {
@@ -2161,8 +2170,8 @@
     "commerce_native_action": "Commerce gateway: woocommerce_list_stores lists the WooCommerce stores configured in AMCP, without a store request; store products are read through amcp_workspace catalog_sources and catalog_source. Shopify and Salla have no AMCP connection, and Shopify, Salla and WooCommerce expansion is parked. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): woocommerce_store_ops.",
     "amcp_tool_help": "Discover compact AMCP MCP gateways and inspect the exact nested schema for an operation. This is read-only metadata and does not call an advertising platform.",
     "microsoft_ads_native_action": {
-     "sha256": "6b071514f6921eac24613008a1ac5f22ab85944d12bc820e9a27aca73469e85d",
-     "length": 1056
+     "sha256": "8f4d75943c34295b3b7e507c491443df383c72588bd206224be8ea952dbedc1c",
+     "length": 1141
     },
     "amcp_workspace": {
      "sha256": "e3d6bd2de9c96552315c57812523a36d2e227ac5feb3c0a96223341de519b2c4",
@@ -2185,8 +2194,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "6fdeeeedb145df793d1774734127180145fa967664339c0f7f720c2d8a2901c1",
-    "length": 92255
+    "sha256": "f011a71461207efcbbb4b5f1e72fdffba3e6256af8b47b6aac5b7deb2ad112f1",
+    "length": 92340
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2221,12 +2230,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "50786e2404bc07bf3f47cf937a48d413897c1474413b072dded71f06efb9894b",
-    "length": 72178
+    "sha256": "06af61f16c287943a10eca373ab9b2d17d1dac1fd56959bc31c74e4b79142a2a",
+    "length": 72263
    },
    "whole": {
-    "sha256": "348f43ca093154c21559275add95bfb4420d2c5c627f8b16a10e37f1f9867db9",
-    "length": 146389
+    "sha256": "706eac7dd269c3b54bf5c821a85aa3f6bf67ea55291f9d3dda627fbe6ca0787b",
+    "length": 146474
    }
   },
   "provider_jobs/enhanced_all": {
@@ -2261,12 +2270,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "445b567931115baf435b911c0f7f3f322cb992da3d491b5881c0c23682a5d500",
-    "length": 18044
+    "sha256": "809f23af31a1576d752a38c2d3b39e5f6997688c3bd2ba53e81220af073ebced",
+    "length": 18129
    },
    "whole": {
-    "sha256": "36d1dd9d2e2003be9f8d8dfc635c7b6d7679715523b7b6103e2321d41f133ed1",
-    "length": 88467
+    "sha256": "6f3665272ca966d723de9c46f53aba772a5da7f3d94275f8b7f30b514502ff00",
+    "length": 88552
    }
   }
  },
