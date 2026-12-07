@@ -6,6 +6,7 @@ import {
   redditCreativeOutcome,
   validateRedditCreativePrerequisites,
 } from './reddit-creative-writes.js';
+import {redditCatalogKind, assertRedditCatalogWrite} from './reddit-catalog-writes.js';
 import type {CompiledRequest, JsonObject, Connection} from './types.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
@@ -26,6 +27,8 @@ export function redditWriteKind(plan: CompiledRequest) {
 }
 export function assertRedditWrite(plan: CompiledRequest) {
   if (redditCreativeKind(plan)) return assertRedditCreative(plan);
+  // r25-m8-reddit-catalog-writes: the product catalog, feed, set and product writes judge their own rules (src/reddit-catalog-writes.ts).
+  if (redditCatalogKind(plan)) return assertRedditCatalogWrite(plan);
   const route = redditWriteKind(plan);
   if (!route)
     throw new MirrorError(

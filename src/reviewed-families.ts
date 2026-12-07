@@ -110,6 +110,7 @@ import {microsoftCriterionFamily} from './microsoft-campaign-criteria.js';
 import {microsoftSearchFamily} from './microsoft-native.js';
 import {redditWriteFamily} from './reddit-writes.js';
 import {redditCreativeFamily} from './reddit-creative-writes.js';
+import {redditCatalogFamily} from './reddit-catalog-writes.js';
 import {searchConsoleSiteFamily} from './measurement-writes.js';
 import {snapConversionFamily} from './snapchat-custom-conversions.js';
 import {snapTemplateFamily} from './snapchat-dynamic-templates.js';
@@ -309,6 +310,7 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     microsoftSearchFamily, // microsoft_search
     redditWriteFamily, // reddit_classic
     redditCreativeFamily, // reddit_creatives
+    redditCatalogFamily, // reddit_catalogs
     searchConsoleSiteFamily, // search_console_sites
     snapConversionFamily, // snapchat_custom_conversions
     snapTemplateFamily, // snapchat_dynamic_templates

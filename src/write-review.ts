@@ -871,17 +871,29 @@ export class WriteReviewService {
    * `automatic.completeArguments` completes the call's arguments from the account's stored attachments before anything is compiled. Prepare only; it reads
    * and sends nothing, and the review's own reads still prove the value, at prepare and at execute.
    */
-  private completeArguments(
+  private async completeArguments(
     actor: Actor,
     gateway: string,
     args: JsonObject,
     connectionId: unknown,
     callWith: (field: string, value: unknown) => JsonObject,
-  ): {arguments: JsonObject; found: JsonObject} | undefined {
+  ): Promise<{arguments: JsonObject; found: JsonObject} | undefined> {
     const complete = providerHooks(gateway)?.automatic?.completeArguments;
     return complete?.(args, {
       callWith,
       attached: (account, kind) => this.attachedOf(actor, gateway, account, connectionId)(kind),
+      // r25-m8-reddit-catalog-writes: a read of the provider's own record, through the review's authority (`treeReader`), which the scope guard learns from
+      // as it does from a native read (the business an ad account's record names is the one a catalog create is made under).
+      read: async call => {
+        const shell = applyExecutionRisk(this.delegated.compile(gateway, call)),
+          result = await this.treeReader(actor, shell, connectionId as string | undefined)(shell);
+        new ScopeGuard(this.registry, this.store).observe(
+          shell,
+          this.store.resolveConnection(actor, gateway, shell.accountId, connectionId as string | undefined),
+          result.data,
+        );
+        return result;
+      },
     });
   }
   /**
@@ -1561,7 +1573,13 @@ export class WriteReviewService {
     // attachments, and goes into the call before it is compiled; an inspect makes no lookup (r25-auto-xrg).
     const early =
       isDelegated && input.action !== 'inspect'
-        ? this.completeArguments(actor, input.gateway, args, input.connection_id ?? nativeArgs.connection_id, callWith)
+        ? await this.completeArguments(
+            actor,
+            input.gateway,
+            args,
+            input.connection_id ?? nativeArgs.connection_id,
+            callWith,
+          )
         : undefined;
     const plan = applyExecutionRisk(
       isDelegated

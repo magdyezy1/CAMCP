@@ -18,6 +18,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 // Wave 4c round 6 (w4c-arc6-tables): the retired actions' facts and their freezing.
 import type {RetiredActions} from './provider-adapter.js';
 import {deepFrozen} from './frozen-facts.js';
+import {redditCatalogKind} from './reddit-catalog-writes.js';
 
 /**
  * The provider adapter registry (ARC-01): one adapter per provider gateway, each with its lifecycle status. This module
@@ -327,6 +328,8 @@ function googlePausedCreation(plan: CompiledRequest): boolean {
  * any other field, status or route keeps everyWriteConfirmsSpend.
  */
 function redditPauseOrRenameOnly(plan: CompiledRequest): boolean {
+  // r25-m8-reddit-catalog-writes (lead rule 5, 2026-12-08): a product catalog, feed, set or product write spends nothing and starts no delivery.
+  if (redditCatalogKind(plan)) return true;
   const data = parentRecord(plan.body) ? plan.body.data : undefined,
     keys = parentRecord(data) ? Object.keys(data) : [];
   return (

@@ -273,12 +273,83 @@ export async function completeRedditRead(
 }
 
 /**
+ * The business of a product catalog create that the call leaves out (r25-m8-reddit-catalog-writes, lead rule 2; owner 2026-12-01: nobody types what the API
+ * proves). The ad account's own record, read just now through the review's authority (`stage.read`, a read-only GET of a path that names the account),
+ * names its business (the pinned v3 Ad Account, `business_id`), and the scope guard learns that business from the same read (observeReddit). A business the
+ * caller typed is kept and held to the same record: another one is refused (ACCOUNT_SCOPE_MISMATCH, nothing sent); a record that names none leaves the
+ * ownership rule to decide, as for a read, and a call that left it out is asked for it. Prepare only.
+ */
+async function completeCatalogBusiness(
+  args: JsonObject,
+  stage: ArgumentsStage,
+): Promise<{arguments: JsonObject; found: JsonObject} | undefined> {
+  const native = args.arguments;
+  if (!obj(native) || native.action !== 'CREATE_PRODUCT_CATALOG' || !stage.read) return undefined;
+  const accounts = [...new Set(given(native, ['account_id', 'ad_account_id']).map(String))],
+    typed = [...new Set(given(native, ['business_id']).map(String))];
+  // No single account to read, or values the compiler refuses itself: left to it.
+  if (accounts.length !== 1 || typed.length > 1) return undefined;
+  const answer = await stage.read({
+      operation: 'reddit_account_ops',
+      arguments: {
+        action: 'GET_AD_ACCOUNT',
+        account_id: accounts[0],
+        ...(native.connection_id !== undefined ? {connection_id: native.connection_id} : {}),
+        ...(native.connectionId !== undefined ? {connectionId: native.connectionId} : {}),
+      },
+    }),
+    row = obj(answer.data) && obj(answer.data.data) ? answer.data.data : undefined,
+    business =
+      typeof row?.business_id === 'string' &&
+      businessPattern.test(row.business_id) &&
+      (row.id === undefined || row.id === accounts[0])
+        ? row.business_id
+        : undefined;
+  if (typed.length) {
+    if (business === undefined || business === typed[0]) return undefined;
+    throw new MirrorError(
+      'ACCOUNT_SCOPE_MISMATCH',
+      'Reddit’s record of ad account ' +
+        accounts[0] +
+        ' names another business than the business_id of this call. Leave business_id out and AMCP uses the ad account’s own business. Nothing was sent.',
+      {field: 'business_id'},
+      403,
+    );
+  }
+  if (!business)
+    throw new MirrorError(
+      'MISSING_PARAMETER',
+      'Reddit’s record of ad account ' +
+        accounts[0] +
+        ' names no business, so AMCP cannot find the business_id. Send business_id yourself.',
+      {parameter: 'business_id'},
+    );
+  return {
+    arguments: {
+      ...args,
+      arguments: {...native, params: {...(obj(native.params) ? native.params : {}), business_id: business}},
+    },
+    found: {
+      business: {id: business},
+      message: foundAutomatically('Reddit business', {id: business, proof: businessProof}),
+    },
+  };
+}
+/** What a write's call leaves out that the ad account's own lists or record settle: a catalog's business, or a post's author. */
+export function completeRedditArguments(
+  args: JsonObject,
+  stage: ArgumentsStage,
+): Promise<{arguments: JsonObject; found: JsonObject} | undefined> | {arguments: JsonObject; found: JsonObject} | undefined {
+  return args.operation === 'reddit_catalog_ops' ? completeCatalogBusiness(args, stage) : completeAuthorArguments(args, stage);
+}
+
+/**
  * The post author a create leaves out (`params.profile_id`), which the compiler needs to build the path: the one profile Reddit lists for the call's ad
  * account, filled before the call is compiled (several: a choice; none or never read: what Reddit lacks, under the compiler's own code). The ad account
  * is the call's own `account_id` (or `ad_account_id`); a call that names none, or two that disagree, is left to the compiler and the scope check. A
  * profile the caller names is never touched. Nothing is read: the review's complete profile list proves the author, at prepare and at execute.
  */
-export function completeRedditArguments(
+function completeAuthorArguments(
   args: JsonObject,
   stage: ArgumentsStage,
 ): {arguments: JsonObject; found: JsonObject} | undefined {

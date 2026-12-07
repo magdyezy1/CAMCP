@@ -20,6 +20,7 @@ import {
   authorizeRedditPlanningRead,
   extendRedditTool,
   redditAudienceRoutes,
+  redditCatalogWriteRoutes,
   redditReadRoutes,
 } from './reddit-extensions.js';
 import {assertRedditReportRules} from './reddit-report-rules.js';
@@ -46,7 +47,10 @@ const redditAliases: Record<string, string[]> = {
  * name the account under /ad_accounts/.
  */
 const redditDelegated: DelegatedHooks = Object.freeze({
-  routes: Object.freeze({components: 'reddit-v3', list: () => [...redditAudienceRoutes, ...redditReadRoutes()]}),
+  routes: Object.freeze({
+    components: 'reddit-v3',
+    list: () => [...redditAudienceRoutes, ...redditReadRoutes(), ...redditCatalogWriteRoutes()],
+  }),
   aliases: (parameter: string) => redditAliases[parameter],
   joinedArrays: true as const,
   // An update sent as the fields it changes is the native `{data: fields}` body (r25-update-shapes); a body that holds `data` is the caller's own.
@@ -138,8 +142,9 @@ function redditResourceScope(
   const business = businessReads.exec(decoded);
   if (business)
     return (
-      plan.readOnly &&
-      plan.method === (business[2]!.endsWith('query') ? 'POST' : 'GET') &&
+      // r25-m8-reddit-catalog-writes: the one business write is a catalog create, made under a business the account's own record or profile list proved.
+      ((plan.readOnly && plan.method === (business[2]!.endsWith('query') ? 'POST' : 'GET')) ||
+        (!plan.readOnly && plan.method === 'POST' && business[2] === 'product_catalogs')) &&
       store.ownsResource(connection, id, 'businesses/' + business[1])
     );
   const entity = ownedEntity.exec(decoded);
