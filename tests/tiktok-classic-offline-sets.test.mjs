@@ -40,9 +40,15 @@ test('classic ad create and update: the sets the creatives name are found, once 
       path,
     );
   // Other TikTok writes and other gateways name none here.
-  assert.deepEqual(tiktokNamedOfflineSets(plan('/v1.3/adgroup/create/', [{tracking_offline_event_set_ids: ['6000']}])), []);
   assert.deepEqual(
-    tiktokNamedOfflineSets({...plan(create, [{tracking_offline_event_set_ids: ['6000']}]), gateway: 'meta_native_action'}),
+    tiktokNamedOfflineSets(plan('/v1.3/adgroup/create/', [{tracking_offline_event_set_ids: ['6000']}])),
+    [],
+  );
+  assert.deepEqual(
+    tiktokNamedOfflineSets({
+      ...plan(create, [{tracking_offline_event_set_ids: ['6000']}]),
+      gateway: 'meta_native_action',
+    }),
     [],
   );
 });
@@ -91,11 +97,23 @@ test('classic ad: a list that failed (40001 denied, 503) or cannot be read is un
     throw new MirrorError('UPSTREAM_UNAVAILABLE', 'down', {http_status: 503, provider_code: 50000}, 503, true);
   });
   assert.equal(down.status, 'undecided');
-  for (const data of [{data: {offline_sets: []}}, {data: {data: {event_sets: [{id: '6999'}]}}}, {data: {data: {event_sets: [], page_info: {total_number: 3}}}}])
-    assert.deepEqual(await checkPrerequisite(lookup, async () => ({data})), {status: 'undecided', reason: 'unreadable'});
+  for (const data of [
+    {data: {offline_sets: []}},
+    {data: {data: {event_sets: [{id: '6999'}]}}},
+    {data: {data: {event_sets: [], page_info: {total_number: 3}}}},
+  ])
+    assert.deepEqual(await checkPrerequisite(lookup, async () => ({data})), {
+      status: 'undecided',
+      reason: 'unreadable',
+    });
 });
 
 test('classic ad: a request naming no set reads nothing', () => {
-  for (const creatives of [[{ad_name: 'x'}], [], [{tracking_offline_event_set_ids: []}], [{tracking_offline_event_set_ids: ['x']}]])
+  for (const creatives of [
+    [{ad_name: 'x'}],
+    [],
+    [{tracking_offline_event_set_ids: []}],
+    [{tracking_offline_event_set_ids: ['x']}],
+  ])
     assert.deepEqual(tiktokPrerequisiteLookups(plan(create, creatives), builder), []);
 });
