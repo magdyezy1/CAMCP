@@ -1403,6 +1403,21 @@ export function tiktokSmartPlusAdState(read: CompiledRequest, d: JsonObject): Js
     };
   }
 }
+/** An app promotion ad group (APP_PROMOTION, APP_INSTALL or APP_RETARGETING): APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT (a catalog one also CLICK). */
+export const tiktokAppAdGroup = (group: JsonObject): boolean =>
+  ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
+  (catalogGroup(group) ? catalogAppGoals : ['INSTALL', 'IN_APP_EVENT', 'VALUE']).includes(group.optimization_goal as string);
+/** Offline event sets are valid only on the ads of app promotion ad groups: the create's and the update's one rule (r25-tiktok-offline-edit, 2026-12-07). */
+export function offlineSetsGroupCheck(config: unknown, groupId: unknown, group: JsonObject): void {
+  const info = obj(config) ? config.tracking_info : undefined;
+  if (!tiktokAppAdGroup(group) && obj(info) && info.tracking_offline_event_set_ids !== undefined)
+    invalid(
+      'ad_configuration.tracking_info.tracking_offline_event_set_ids',
+      'Offline event sets are valid only on the ads of app promotion ad groups (APP_INSTALL or APP_RETARGETING); ad group ' +
+        groupId +
+        ' is not one.',
+    );
+}
 /** Checked against the state read before review and again before execution. */
 export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: unknown[]): void {
   if (!tiktokSmartPlusAdKind(plan)) return;
@@ -1424,9 +1439,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     website = group.promotion_type === 'WEBSITE' && websiteGoals.includes(group.optimization_goal as string),
     // r25-tracking-gaps item 4: an app promotion ad group (APP_PROMOTION, APP_INSTALL or APP_RETARGETING; "Create an Upgraded Smart+ Ad Group", read 2026-12-03) is
     // APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT. Its ads take the creative fields every Spark Ad takes and no landing page or form.
-    app =
-      ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
-      (catalog ? catalogAppGoals : ['INSTALL', 'IN_APP_EVENT', 'VALUE']).includes(group.optimization_goal as string),
+    app = tiktokAppAdGroup(group),
     // r25-smartplus-app-rest: a Growth Max (MINIS) ad group (MINI_GAME or MINI_APP, goal VALUE); its ads' destination is a TikTok Minis URL in
     // landing_page_url_list ("create-an-upgraded-smart-mini-games-campaign", ad table, read 2026-12-04: "Specify a valid TikTok Minis URL").
     minis =
@@ -1542,17 +1555,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   }
   if (app && b.page_list !== undefined)
     invalid('page_list', 'Ad group ' + b.adgroup_id + ' is an app promotion ad group; its ads take no Instant Form.');
-  if (
-    !app &&
-    obj((b.ad_configuration as JsonObject).tracking_info) &&
-    ((b.ad_configuration as JsonObject).tracking_info as JsonObject).tracking_offline_event_set_ids !== undefined
-  )
-    invalid(
-      'ad_configuration.tracking_info.tracking_offline_event_set_ids',
-      'Offline event sets are valid only on the ads of app promotion ad groups (APP_INSTALL or APP_RETARGETING); ad group ' +
-        b.adgroup_id +
-        ' is not one.',
-    );
+  offlineSetsGroupCheck(b.ad_configuration as JsonObject, b.adgroup_id, group);
   if (website && b.page_list !== undefined)
     invalid(
       'page_list',

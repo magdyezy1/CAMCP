@@ -49,6 +49,7 @@ import {
   sparkReads,
   sparkPrerequisites,
   tiktokSmartPlusAdProjection,
+  offlineSetsGroupCheck,
 } from './tiktok-smart-plus-ads.js';
 import type {Violation} from './tiktok-smart-plus-ads.js';
 import {
@@ -397,8 +398,10 @@ export function tiktokSmartPlusAdUpdateFollowUp(
   const patchNamesPixel = obj(patch?.tracking_info) && patch.tracking_info.tracking_pixel_id !== undefined,
     kept = patch && !patchNamesPixel ? tiktokHeldPixel(held) : undefined,
     pixel = named ?? (numeric(kept) ? kept : undefined);
-  const cpp = b.custom_product_page_list !== undefined;
-  if (pixel === undefined && !cpp) return reads;
+  const cpp = b.custom_product_page_list !== undefined,
+    // The offline event sets are valid on an app promotion ad group only, so the ad's ad group is read when the edit names them (r25-tiktok-offline-edit).
+    offline = obj(patch?.tracking_info) && patch.tracking_info.tracking_offline_event_set_ids !== undefined;
+  if (pixel === undefined && !cpp && !offline) return reads;
   if (pixel !== undefined && named === undefined) reads.push({...read, ...tiktokAdPixelRead(plan.accountId, pixel)});
   const group = String(row?.adgroup_id);
   if (numeric(group))
@@ -731,6 +734,20 @@ function configurationPrerequisites(
   // A key that differs from the read is a change, and only what AMCP qualifies may change (review S1-1); one equal to the read is a restate.
   if (plan.readRestated !== true) found.push(...changedKeyViolations(current, config));
   pixelPrerequisites(plan, row, config, values, ad, found);
+  // r25-tiktok-offline-edit (2026-12-07): a change of the offline event sets is judged against the ad's ad group by the create's own rule; the sets the ad
+  // already holds, restated, are no change. That the advertiser has each set is the prerequisite lookup's (src/tiktok-offline-sets.ts), which reads what the edit sends.
+  const sets = obj(config.tracking_info) ? config.tracking_info.tracking_offline_event_set_ids : undefined,
+    held = obj(current.tracking_info) ? current.tracking_info.tracking_offline_event_set_ids : undefined;
+  if (sets !== undefined && !sameValue(held, sets)) {
+    const {id, group} = groupRowOf(row, values);
+    if (!group)
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'The ad group of Smart+ ad ' + ad + ' was not returned for the selected advertiser.',
+        {smart_plus_ad_id: ad},
+      );
+    collect(found, () => offlineSetsGroupCheck(config, id, group));
+  }
 }
 
 /**
@@ -1296,7 +1313,11 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
   }
   const live = row.operation_status === 'ENABLE',
     edits = content.some(k => b[k] !== undefined),
-    pixel = tiktokAdPixel(b.ad_configuration);
+    pixel = tiktokAdPixel(b.ad_configuration),
+    offlineSets = (c: unknown) =>
+      obj(c) && obj(c.tracking_info) ? c.tracking_info.tracking_offline_event_set_ids : undefined,
+    setsAfter = offlineSets(b.ad_configuration),
+    setsBefore = offlineSets(row.ad_configuration);
   if (live && removed.length && !override)
     throw new MirrorError(
       'CREATIVE_EDIT_CONFIRMATION_REQUIRED',
@@ -1363,6 +1384,18 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
                 : verifiedPixel(row, pixel, state)
                   ? {verified_live: '2026-12-03', meaning: tiktokPixelVerifiedNote}
                   : {}),
+          },
+        }
+      : {}),
+    // The offline event sets before and after (r25-tiktok-offline-edit, 2026-12-07); the read-back compares them with the rest of tracking_info.
+    ...(setsAfter !== undefined
+      ? {
+          offline_event_sets: {
+            before: Array.isArray(setsBefore) ? setsBefore.map(String) : null,
+            after: Array.isArray(setsAfter) ? setsAfter.map(String) : null,
+            ...(sameSetting(setsBefore, setsAfter) ? {restated_unchanged: true} : {}),
+            meaning:
+              'Offline event sets are data the ad reports against: changing them spends nothing, changes no budget or bid and starts or stops no delivery. AMCP checked each set against the advertiser’s own offline event set list.',
           },
         }
       : {}),
@@ -1491,6 +1524,7 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-custom-identity.test.mjs',
       'tests/tiktok-smart-plus-addons.test.mjs',
       'tests/tiktok-smart-plus-tracking-urls.test.mjs',
+      'tests/tiktok-offline-edit.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdUpdateKind,

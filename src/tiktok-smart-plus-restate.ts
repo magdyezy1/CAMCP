@@ -522,6 +522,10 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
       for (const [k, v] of Object.entries(obj(value) ? value : {})) {
         if (sameValue(before[k], v)) continue;
         if (k === 'tracking_pixel_id') continue;
+        // r25-tiktok-offline-edit (2026-12-07): the offline event sets are qualified. Their shape (1 to 50 distinct numeric IDs; an empty list is refused, the page
+        // documents no clear) is checkConfigurationEdit's, the app promotion ad group is `offlineSetsGroupCheck` (src/tiktok-smart-plus-ads.ts), and that the
+        // advertiser has each set is the prerequisite lookup's (src/tiktok-offline-sets.ts).
+        if (k === 'tracking_offline_event_set_ids') continue;
         if (partnerKeys.includes(k)) {
           // r25-m4b-smartcreative (A13): DOUBLE_VERIFY, IAS and ZEFR are the page's partners (allowlist-only: TikTok's answer decides).
           if (v !== 'UNSET' && !trackingPartners.includes(v as string))
