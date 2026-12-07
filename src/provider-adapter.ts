@@ -1899,7 +1899,7 @@ export interface MutationResponse {
 /** What the review gives a provider that reads part of a write's state itself: the review's services and access check. */
 export interface ReviewStateContext {
   readonly store: Store;
-  readonly transport: NativeTransport;
+  readonly transport: Pick<NativeTransport, 'request'>;
   readonly credentials: CredentialProvider;
   readonly actor: Actor;
   /** The review's access check (actor, deployment, grants, the write's scope), run again; it returns the connection. */

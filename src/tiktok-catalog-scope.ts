@@ -384,7 +384,8 @@ async function verifyBcMembership(
     mine = await readIds(
       read,
       request,
-      {tiktokBcMembershipRead: 'list'},
+      // `fresh`: this check runs before every read of a review on purpose (r25-prepare-memo), so a prepare never answers it from an earlier ask.
+      {tiktokBcMembershipRead: 'list', fresh: true},
       bcListPath,
       page => ({page, page_size: tiktokPageCap.bcGet}),
       bcIds,
@@ -400,7 +401,7 @@ async function verifyBcMembership(
   const members = await readIds(
     read,
     request,
-    {tiktokBcMembershipRead: 'advertisers'},
+    {tiktokBcMembershipRead: 'advertisers', fresh: true},
     bcAssetPath,
     page => ({bc_id: m.bc_id, asset_type: 'ADVERTISER', page, page_size: tiktokPageCap.bcAssetGet}),
     bcAdvertisers,
@@ -478,7 +479,7 @@ export async function verifyTiktokAssignment(
     assigned = await readIds(
       read,
       request,
-      {tiktokAssignmentRead: true},
+      {tiktokAssignmentRead: true, fresh: true},
       assignedPath,
       page => assignmentQuery(a.bc_id, a.catalog_id, page),
       assignedAdvertisers,

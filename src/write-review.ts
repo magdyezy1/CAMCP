@@ -1,4 +1,5 @@
 import {accountReadKey, sharedAccountRead} from './account-read-memo.js';
+import {prepareRequest, withPrepareReadMemo} from './prepare-read-memo.js';
 import {readRole} from './review-state-core.js';
 import {allowlistMeaning} from './allowlist-notes.js';
 import {unsupportedProviderAlias} from './retired-provider-actions.js';
@@ -44,7 +45,7 @@ import {materialFields, surfacedMaterial} from './review-diff.js';
 import {recurringStatePaths} from './review-friction.js';
 import {accountWriteGranted, assertAccountWrite} from './write-access.js';
 import {pausedParentFollowUp, validatePausedParents} from './paused-parents.js';
-import {familyOf, readThroughFamilies} from './reviewed-families.js';
+import {familyOf, readThroughFamilies, reviewedFamilies} from './reviewed-families.js';
 import {builtInputs, builtMark} from './built-requests.js';
 import {groupRenewer, reviewWindowMs} from './review-window.js';
 import {assertWritesNotPaused} from './owner-operations.js';
@@ -650,7 +651,8 @@ export class WriteReviewService {
     onDispatch?: () => void,
   ) {
     const access = this.authority(actor, reviewPlan, request, connection, auth);
-    const response = await this.transport.request(request, access(), auth, undefined, {
+    // A prepare asks an identical read-only request once (src/prepare-read-memo.ts); the authority checks above and below run for every ask.
+    const response = await prepareRequest(this.transport, actor)(request, access(), auth, undefined, {
       beforeAttempt: () => {
         access();
         beforeDispatch?.();
@@ -741,6 +743,9 @@ export class WriteReviewService {
     connectionId: string,
     unsafe: string,
     binding?: {value: (credentials: Credentials) => string | undefined; changed: () => never},
+    // r25-prepare-memo: a family's own state hook reads in sequences it designs, including a deliberate second read to compare with the first
+    // (X targeting, Criteo campaigns, Google discovery: "changed during preparation"), so none of its reads is answered from the prepare's memo.
+    fresh = false,
   ) {
     let bound: string | undefined;
     const read = async (request: CompiledRequest): Promise<TransportResult> => {
@@ -762,7 +767,7 @@ export class WriteReviewService {
         bound ??= value;
       }
       access();
-      const response = await this.request(actor, plan, request, c, auth);
+      const response = await this.request(actor, plan, fresh ? {...request, fresh: true} : request, c, auth);
       const reader = access();
       // r25-snap-ownership: a state read of an entity this login already owns keeps that ownership fresh, as the generic loop's does (below).
       // `authorize` ran before the request, so an ID not owned never reached the provider; `observe` learns nothing new from a state read.
@@ -1019,7 +1024,7 @@ export class WriteReviewService {
     const family = familyOf(plan);
     if (family?.state)
       return family.state(plan, {
-        guarded: (unsafe, binding) => this.guardedReader(actor, plan, connectionId, unsafe, binding),
+        guarded: (unsafe, binding) => this.guardedReader(actor, plan, connectionId, unsafe, binding, true),
         sameLogin,
       });
     // The provider's parts of the state, where the review named it (src/<provider>-adapter.ts `writes`).
@@ -1043,7 +1048,7 @@ export class WriteReviewService {
         normalizeSnapshot(read, result.data),
         await ownState.state(plan, {
           store: this.store,
-          transport: this.transport,
+          transport: {request: prepareRequest(this.transport, actor)},
           credentials: this.credentials,
           actor,
           access,
@@ -1063,6 +1068,7 @@ export class WriteReviewService {
       this.access(actor, plan, connectionId);
       let result: TransportResult;
       try {
+        const familyReads = reviewedFamilies().some(f => f.reader && f.isRead?.(read));
         const load = () =>
           readThroughFamilies(read, async page => {
             const current = await this.renewing(actor, connectionId, () => {
@@ -1070,7 +1076,15 @@ export class WriteReviewService {
               new ScopeGuard(this.registry, this.store).authorize(page, now);
               return now;
             });
-            const response = await this.request(actor, plan, page, current, auth);
+            // r25-prepare-memo: a read a family's own reader handles (Google bid and goal discovery, TikTok catalogs) is built into the requests the
+            // family chooses, some of them a deliberate second read to compare with the first ("changed during discovery"): none comes from the memo.
+            const response = await this.request(
+              actor,
+              plan,
+              page !== read || familyReads ? {...page, fresh: true} : page,
+              current,
+              auth,
+            );
             this.access(actor, plan, connectionId);
             return response;
           });
@@ -1374,7 +1388,8 @@ export class WriteReviewService {
       });
     const evidence = evidenceForm(input.evidence);
     const reviewing = actionHandler(this.reviewActions, input.action);
-    if (reviewing) return reviewing({input, actor, evidence, origin});
+    // One prepare (or inspect) asks the same provider read once; execute below never does (src/prepare-read-memo.ts).
+    if (reviewing) return withPrepareReadMemo(async () => reviewing({input, actor, evidence, origin}));
     if (input.action !== 'execute' || typeof input.review_id !== 'string')
       fail('INVALID_ARGUMENT', 'Use prepare or execute with a review_id.');
     return this.executeReview({input, actor, origin});

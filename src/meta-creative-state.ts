@@ -177,7 +177,7 @@ export function metaCreativeIdentityReads(p: CompiledRequest) {
 export async function metaCreativeState(
   p: CompiledRequest,
   store: Store,
-  transport: NativeTransport,
+  transport: Pick<NativeTransport, 'request'>,
   credentials: CredentialProvider,
   actor: Actor,
   authorize: () => Connection,

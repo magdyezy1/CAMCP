@@ -933,10 +933,12 @@ test('the app list is read as TikTok answers it (data.apps); an answer without a
   const f = fixture();
   try {
     asAppPromotion(f);
-    // The discovery reads the list twice before the review's own read: only the review's read answers without apps.
-    f.state.appsAnswer = n => (n > 2 ? {list: []} : undefined);
-    assertRefused(await prepareGroup(f, appCatalogGroup()), 'STATE_READ_FAILED', {writes: () => f.writes.length});
-    assert.equal(f.state.appReads, 3);
+    // r25-prepare-memo: the discovery's reads of the list and the review's own read are one request in a prepare (the memo), so the answer without
+    // apps reaches both: the app is not found, refused, nothing written (the property this test held; the review's own STATE_READ_FAILED wording
+    // is no longer reachable within one prepare, because the review no longer asks TikTok a second time).
+    f.state.appsAnswer = () => ({list: []});
+    assertRefused(await prepareGroup(f, appCatalogGroup()), 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(f.state.appReads, 1, 'the list was read once for the whole prepare');
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
