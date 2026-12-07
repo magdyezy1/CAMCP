@@ -59,6 +59,7 @@ import {measurementGoogleGoals} from './measurement-google-goals.js';
 import {googleChangeHistory} from './google-change-history.js';
 import {ga4AdminConfig} from './ga4-admin-config.js';
 import {ga4AdminPage} from './ga4-admin-reads.js';
+import {microsoftReadPage} from './microsoft-read-page.js';
 import {measurementLedger} from './measurement-ledger.js';
 import {trackingGaps} from './measurement-tracking-gaps.js';
 import {wooCommerceSource, type WooCommerceRequest} from './woocommerce-source.js';
@@ -441,7 +442,12 @@ export const nativeReadSteps = Object.freeze({
     // R2.5 M7: a GA4 Measurement Protocol secret's value and a Google Ads link's creator e-mail address never leave it.
     const ga4Admin = ga4AdminPage(p, result.data);
     if (ga4Admin) return ga4Admin;
-    if (p.gateway === microsoftGateway) validateMicrosoftResponse(p, result);
+    if (p.gateway === microsoftGateway) {
+      validateMicrosoftResponse(p, result);
+      // R2.5 M6 wave 1: an e-mail address or phone number in a new Microsoft read never leaves this function.
+      const microsoft = microsoftReadPage(p, result.data);
+      if (microsoft) return microsoft;
+    }
     if (placeActionReadKind(p)) return {data: placeActionReadResult(p, result.data, result.status)};
     return undefined;
   },

@@ -3,6 +3,7 @@ import {microsoftEvidence} from './microsoft-evidence.js';
 // Read below while this module is evaluated: the data comes from a leaf, not from the family module that imports this
 // one (ARC-04).
 import {microsoftAssociationContracts} from './microsoft-association-contracts.js';
+import {microsoftReadContracts} from './microsoft-read-contracts.js';
 import {
   microsoftAssociationWrite,
   assertMicrosoftAssociation,
@@ -45,6 +46,10 @@ type Contract = {
   parent?: string;
   origin?: string;
   doc?: string;
+  /** R2.5 M6 wave 1 reads (src/microsoft-read-contracts.ts): the answer is a plain list, not records with an Id. */
+  loose?: boolean;
+  /** Payload fields that choose account or customer level: filled with Account, refused with anything else. */
+  accountScope?: string[];
 };
 const contracts: Contract[] = [
   {
@@ -106,6 +111,8 @@ contracts.push(
   ...microsoftAssociationContracts,
   // Campaign location criteria (CMP-03): their own reviewed family, src/microsoft-campaign-criteria.ts.
   ...microsoftCriterionContracts(),
+  // R2.5 M6 wave 1 (reads): Campaign Management Get operations, unverified live.
+  ...microsoftReadContracts,
   {
     name: 'GetBudgetsByIds',
     method: 'POST',
@@ -352,6 +359,15 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
       );
     body.AccountId = input.account_id;
   }
+  // R2.5 M6 wave 1: a read that can answer at customer level is held to the selected account's level (Account is the
+  // default, anything else is refused: a customer-level answer can hold other accounts' entities).
+  for (const k of c.accountScope ?? []) {
+    body[k] ??= 'Account';
+    set.rule(k, () => {
+      if (body[k] !== 'Account')
+        fail(k + ' must be Account: AMCP reads the selected account only, and customer-level data can span accounts.');
+    });
+  }
   for (const k of Object.keys(body))
     set.rule(k, () => {
       if (!c.fields.includes(k)) fail('Unsupported top-level payload field: ' + k, {allowed: c.fields});
@@ -368,7 +384,7 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
   for (const [k, v] of Object.entries(body))
     if (c.fields.includes(k) && !missing.has(k))
       set.rule(k, () => {
-        if (['AccountId', 'CampaignId', 'AdGroupId'].includes(k)) id(v, k);
+        if (['AccountId', 'CampaignId', 'AdGroupId', 'AssetGroupId', 'ParentEntityId'].includes(k)) id(v, k);
         if (/Ids$/.test(k) && k !== 'ReportRequestId' && v !== null) ids(v, k);
       });
   if (input.campaign_id !== undefined) set.rule('campaign_id', () => id(input.campaign_id, 'campaign_id'));
@@ -778,6 +794,12 @@ export function validateMicrosoftResponse(plan: CompiledRequest, result: Transpo
   if (c.result === 'Account') {
     if (!object(value) || String(value.Id) !== plan.accountId)
       throw new MirrorError('STATE_TARGET_MISMATCH', 'Microsoft returned a different account.', {}, 502);
+    return;
+  }
+  // R2.5 M6 wave 1 reads: a list, or null for none (the Errors check above already refused a failed answer).
+  if (c.loose) {
+    if (value !== undefined && value !== null && !Array.isArray(value))
+      throw new MirrorError('UPSTREAM_RESPONSE_INVALID', 'Microsoft did not return the expected list.', {}, 502);
     return;
   }
   // A campaign without location criteria may answer its whole-set read (no IDs asked) with null: an empty set.
