@@ -17,6 +17,8 @@ const gateway = 'snapchat_native_action',
   registry = new Registry();
 const actor = {tenantId: 'snapchat-chunks', userId: 'operator', role: 'operator'},
   owner = {...actor, role: 'admin'};
+// A connection ID is a UUID: the renewing account-list read is checked against the gateway schema.
+const snapConnection = '13131313-1313-4131-8131-131313131314';
 const link = 'https://drive.google.com/file/d/abcdefghijklmno/view?usp=sharing';
 const mp4 = size => {
   const b = Buffer.alloc(size, 7);
@@ -33,7 +35,7 @@ function fixture(file, mode = '') {
   store.putConnection(
     owner,
     {
-      id: 'snap',
+      id: snapConnection,
       tenantId: actor.tenantId,
       gateway,
       accounts: ['123'],
@@ -181,7 +183,8 @@ function fixture(file, mode = '') {
       store.db
         .prepare('UPDATE resource_ownership SET expires_at=? WHERE resource LIKE ?')
         .run(Date.now() - 1000, 'media/%'),
-    own: id => store.rememberResource(store.resolveConnection(actor, gateway, '123', 'snap'), '123', 'media/' + id),
+    own: id =>
+      store.rememberResource(store.resolveConnection(actor, gateway, '123', snapConnection), '123', 'media/' + id),
     close: () => store.close(),
   };
 }
@@ -371,7 +374,14 @@ test('a queued existing_media_id review run by the worker at minute 20 after its
         actor,
       ),
     );
-    ok(await f.call({action: 'execute_async', review_id: p.data.review_id, idempotency_key: p.data.idempotency_key, confirmed: true}));
+    ok(
+      await f.call({
+        action: 'execute_async',
+        review_id: p.data.review_id,
+        idempotency_key: p.data.idempotency_key,
+        confirmed: true,
+      }),
+    );
     return p;
   };
   const run = async () => {

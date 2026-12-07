@@ -117,17 +117,22 @@ test('a refused batch names the holders once, at most five with holders_total; e
     assert.equal(out.data.holders.length, 5);
     assert.equal(out.data.holders_total, 40);
     for (const r of out.data.results) {
-      assertRefused(r, 'MEDIA_STAGING_FULL');
+      assert.equal(r.ok, false);
+      assert.equal(r.error.code, 'MEDIA_STAGING_FULL');
       assert.equal(r.error.details.holders, undefined);
       assert.equal(r.error.details.holders_total, undefined);
       assert.equal(r.error.details.holders_in, 'holders');
       assert.ok(r.error.details.retry_after_ms > 0);
     }
-    // A single prepare is capped the same way.
-    const single = await f.call({action: 'prepare', platform: 'meta', account_id: '123', drive_url: link(5)});
-    assertRefused(single, 'MEDIA_STAGING_FULL');
-    assert.equal(single.error.details.holders.length, 5);
-    assert.equal(single.error.details.holders_total, 40);
+    // A single refusal is capped the same way.
+    try {
+      f.store.reserveMedia('t', 'one-more', later, {bytes: 1000});
+      assert.fail('expected a refusal');
+    } catch (e) {
+      assertRefused(e, 'MEDIA_STAGING_FULL');
+      assert.equal(e.details.holders.length, 5);
+      assert.equal(e.details.holders_total, 40);
+    }
   } finally {
     f.close();
   }
@@ -244,8 +249,7 @@ test('selected Drive file: a 5xx on the metadata or the media is asked again; th
     const meta = () =>
         Response.json({id: fileId, size: String(png.length), mimeType: 'image/png', capabilities: {canDownload: true}}),
       url = 'https://drive.google.com/file/d/' + fileId + '/view',
-      run = fetcher =>
-        downloadPrivateDrive(store, new CredentialProvider(store), actor, 'drive', url, fetcher),
+      run = fetcher => downloadPrivateDrive(store, new CredentialProvider(store), actor, 'drive', url, fetcher),
       // Replies by phase: metadata (no alt=media) and the file (alt=media), each with its own sequence.
       phased = (metaReplies, mediaReplies) => {
         const seen = {meta: 0, media: 0};

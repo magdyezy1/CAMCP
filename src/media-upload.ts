@@ -600,14 +600,38 @@ export class MediaUploadService {
     }
     return p;
   }
+  /**
+   * ScopeGuard's ownership check of the media read. A review lasts 30 minutes, longer than the five-minute ownership observation of a media ID
+   * already in the provider, so inside a worker or execute call a lapse is renewed from the account's own list, read-only, as for a write
+   * (src/review-window.ts); a media ID the account no longer lists stays refused.
+   */
+  private async authorizeRenewing(p: UploadPlan, c: Connection): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        new ScopeGuard(this.registry, this.store).authorize(p.read, c);
+        return;
+      } catch (e) {
+        const renew = groupRenewer();
+        if (
+          !renew ||
+          !p.existing_media_id ||
+          attempt >= 1 ||
+          !(e instanceof MirrorError) ||
+          e.code !== 'RESOURCE_SCOPE_REQUIRED' ||
+          !(await renew(e.details as JsonObject, p.connection_id))
+        )
+          throw e;
+      }
+    }
+  }
   private async state(actor: Actor, p: UploadPlan): Promise<unknown> {
     if (p.source_drive) driveAccess(this.store, actor, p.source_drive.connection_id, p.source_drive.url);
     const c = this.access(actor, p.platform, p.account_id, p.connection_id);
-    new ScopeGuard(this.registry, this.store).authorize(p.read, c);
+    await this.authorizeRenewing(p, c);
     this.ownerScope(p, c);
     const auth = await this.credentials.get(c),
       current = this.access(actor, p.platform, p.account_id, p.connection_id);
-    new ScopeGuard(this.registry, this.store).authorize(p.read, current);
+    await this.authorizeRenewing(p, current);
     this.ownerScope(p, current);
     const access = nativeAuthority(this.store, this.registry, actor, p.read, current, auth, () => {
       const c = this.access(actor, p.platform, p.account_id, p.connection_id);
@@ -2405,26 +2429,7 @@ export class MediaUploadService {
       auth = await this.credentials.get(c),
       current = this.access(actor, p.platform, p.account_id, p.connection_id);
     this.ownerScope(p, current);
-    if (p.existing_media_id) {
-      // A review lasts 30 minutes, longer than the five-minute ownership observation of the media: a lapse is renewed from the account's own
-      // list, read-only, as for a write (src/review-window.ts); a media ID the account no longer lists stays refused.
-      for (let attempt = 0; ; attempt++) {
-        try {
-          new ScopeGuard(this.registry, this.store).authorize(p.read, current);
-          break;
-        } catch (e) {
-          const renew = groupRenewer();
-          if (
-            !renew ||
-            attempt >= 1 ||
-            !(e instanceof MirrorError) ||
-            e.code !== 'RESOURCE_SCOPE_REQUIRED' ||
-            !(await renew(e.details as JsonObject, p.connection_id))
-          )
-            throw e;
-        }
-      }
-    }
+    if (p.existing_media_id) await this.authorizeRenewing(p, current);
     if (
       !options.readOnly &&
       this.executionContext.getStore() !== undefined &&
