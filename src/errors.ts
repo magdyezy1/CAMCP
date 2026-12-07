@@ -160,6 +160,8 @@ const nestedDetailKeys = [
   'retry_after_ms',
   'scope_denial',
   'login_customer_id',
+  // r25-remedy-class: the cause marker that picks a remedy over the generic one (workspaceRemedy), kept through a re-raise.
+  'remedy_class',
 ];
 /**
  * V2-RPT-05: re-raises the error of an inner tool result (`{success: false, error: {code, message, retryable,
@@ -981,6 +983,27 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
         'TikTok no longer lets a deleted object, or an ad group or ad under a deleted campaign or ad group, change status, so correcting the request will not help and nothing was sent. Choose an object that is not deleted and does not sit under a deleted parent, or create it again under a live one.',
       mutation_retry_safe: false,
     };
+  // r25-remedy-class (lead, 2026-12-07, live call): a login the provider rejected is fixed by reauthorizing it, never by inspecting a native
+  // error. AMCP's own fail-fast (src/connection-health.ts refreshGate) sends no request, so the remedy says so; a rejection carried in the
+  // provider's own reply (details.upstream) keeps the caution about a write that was already submitted.
+  if (e.code === 'REAUTHORIZATION_REQUIRED')
+    return {
+      category: 'grant',
+      owner: 'workspace_or_account_admin',
+      action: Object.hasOwn(e.details, 'upstream')
+        ? 'The provider rejected this login. A workspace or account administrator reauthorizes it from the Connections page of the AMCP website; then send the call again (prepare a fresh review for a write). If this was a write, inspect its receipt before sending it again.'
+        : 'Nothing was sent to the provider. The login was rejected or holds no usable credentials. A workspace or account administrator reauthorizes it from the Connections page of the AMCP website; then send the call again (prepare a fresh review for a write).',
+      mutation_retry_safe: false,
+    };
+  // The step-up check of an approval on the website (src/campaign-runner.ts): nothing was recorded.
+  if (e.code === 'REAUTH_REQUIRED')
+    return {
+      category: 'auth',
+      owner: 'user',
+      action:
+        'Nothing was recorded. The person approving confirms it is them on the website (password or two-step code), then the same approval is sent again.',
+      mutation_retry_safe: false,
+    };
   const provider =
     Object.hasOwn(e.details, 'upstream') ||
     [
@@ -1528,6 +1551,43 @@ function workspaceRemedy(e: MirrorError): ErrorRemedy | undefined {
           : e.details.surface_revision !== undefined
             ? 'Use a name from details.did_you_mean, or run details.list_call to find the exact one, then send the call again. If your tool definitions may be out of date (details.surface_revision differs from the one you last saw), list the tools again or reconnect first.'
             : 'Use a name from details.did_you_mean, or run details.list_call to find the exact one, then send the call again.',
+      mutation_retry_safe: false,
+    };
+  // r25-remedy-class (lead's audit, 2026-12-07): the generic remedy below tells the caller to correct an argument. These refusals are not
+  // caused by a caller's argument, so each has its own remedy, chosen before it. The causes: AMCP's own handling (exclusive codes),
+  // AMCP's own record of a plan or job (INVALID_JOB_STATE, or `details.remedy_class: 'amcp_state'`), the account's own settings as
+  // the provider reports them (UNSUPPORTED_TIMEZONE_OFFSET, or 'account_state'), and a provider read that did not confirm what
+  // AMCP had attached ('provider_read'). A site of a code that other sites raise for a caller's mistake sets the marker itself.
+  if (['UNKNOWN_JOB_KIND', 'INVALID_LEASE', 'INVALID_UPLOAD'].includes(e.code))
+    return {
+      category: 'internal',
+      owner: 'amcp',
+      action:
+        'AMCP’s own job or upload handling refused this; no argument of this call caused it and none can fix it. Nothing was sent to the provider. Report the request ID to AMCP support.',
+      mutation_retry_safe: false,
+    };
+  if (e.code === 'INVALID_JOB_STATE' || e.details.remedy_class === 'amcp_state')
+    return {
+      category: 'state',
+      owner: 'operator',
+      action:
+        'No argument of this call is wrong: AMCP’s own record of the plan, run or job is in a state that does not allow this step, as the message says. Read its current state, follow the next call in the answer when it carries one, and continue from there. Nothing was sent to a provider.',
+      mutation_retry_safe: false,
+    };
+  if (e.code === 'UNSUPPORTED_TIMEZONE_OFFSET' || e.details.remedy_class === 'account_state')
+    return {
+      category: 'state',
+      owner: 'provider_or_account_admin',
+      action:
+        'The ad account’s own settings or current state, as the provider reports them, stop this request (the message names which). No argument of this call is wrong, so changing arguments will not help. Change it in the provider’s own interface, or use another account or object, then prepare the request again.',
+      mutation_retry_safe: false,
+    };
+  if (e.details.remedy_class === 'provider_read')
+    return {
+      category: 'provider',
+      owner: 'provider',
+      action:
+        'The provider’s own read did not confirm what AMCP had attached, so nothing was sent; no argument of this call is at fault. Sync the login on the website’s Connections page, then prepare the same request again. If the provider still does not confirm it, report the request ID.',
       mutation_retry_safe: false,
     };
   if (/^(INVALID|MISSING|CONFLICTING|UNSUPPORTED|UNKNOWN)_/.test(e.code))

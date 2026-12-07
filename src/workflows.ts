@@ -1597,7 +1597,10 @@ export function zonedMidnight(date: string, zone: string, allowFractionalOffset 
       hourCycle: 'h23',
     });
   } catch {
-    throw new MirrorError('INVALID_TIMEZONE', 'The account timezone is not recognized.');
+    // The zone is the account's own, as the provider reports it: no argument names it (r25-remedy-class).
+    throw new MirrorError('INVALID_TIMEZONE', 'The account timezone is not recognized.', {
+      remedy_class: 'account_state',
+    });
   }
   /** The local wall clock at an instant, read as UTC milliseconds. */
   const wall = (instant: number) => {

@@ -106,7 +106,7 @@ test('Meta token expiry is a reauthorization at HTTP 400 and 401, with the body 
     assert.deepEqual(shared.cooldowns, []);
     const out = errorResult(error, 'r', 1);
     assert.match(out.error.next_action, /Reconnect the provider from Connections/);
-    assert.match(out.error.remedy.action, /Reconnect the affected provider identity/);
+    assert.match(out.error.remedy.action, /reauthorizes it from the Connections page/); // r25-remedy-class: the remedy names who reauthorizes it
     assert.equal(
       reportSourceError(error, {platform: 'meta', account_id: '123', connection_id: 'c'}).next_action,
       'Reconnect the affected login in Connections, sync its accounts, then retry this report.',
