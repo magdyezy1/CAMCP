@@ -48,6 +48,18 @@ test('a nested rule named relative to a list element keeps the element index (Ta
   );
 });
 
+test('a nested rule under a dotted parent keeps the parent path; a root label like body is no path', () => {
+  const outer = violationSet('INVALID_X');
+  outer.rule('data.attributes', nestedLone(true, 'name'));
+  outer.rule('body', nestedLone(true, 'pagination'));
+  outer.rule('data.type', refuse);
+  const e = caught(() => outer.done());
+  assert.deepEqual(
+    e.details.violations.map(v => v.field),
+    ['data.attributes.name', 'pagination', 'data.type'],
+  );
+});
+
 test('a nested lone refusal folded alone by an outer loneAsOld set still answers without a field', () => {
   const outer = violationSet('INVALID_X', [], true);
   outer.rule('items[0]', nestedLone(true, 'items[0].leaf'));

@@ -902,7 +902,7 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       ),
     ),
     'INVALID_CRITEO_LINE_ITEM',
-    ['data.type', 'name'],
+    ['data.type', 'data.attributes.name'],
     2,
     'data.type',
   );

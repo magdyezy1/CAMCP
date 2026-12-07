@@ -45,6 +45,9 @@ export interface Violation {
  */
 const ruleFieldOf = new WeakMap<MirrorError, string>();
 
+/** Rule names that stand for a whole part of the request, not a path a nested rule is relative to. */
+const rootLabels = new Set(['body', 'query', 'request', 'payload']);
+
 /** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
 const maxViolations = 20;
 /** What a multi-violation message says first when any rule is impossible. */
@@ -130,8 +133,9 @@ export function collectViolations(
       ...rest
     } = e.details;
     let deep = ruleFieldOf.get(e);
-    // A rule named relative to an element of a list (GTM's `changeStatus` under `changes[0]`) keeps the element's index in front.
-    if (deep !== undefined && field?.endsWith(']') && !deep.startsWith(field)) deep = field + '.' + deep;
+    // A rule named relative to its outer rule (GTM's `changeStatus` under `changes[0]`, Criteo's `name` under `data.attributes`) keeps the outer
+    // path in front; the root labels that name a whole request part ("body", "query"...) are no path.
+    if (deep !== undefined && field && !rootLabels.has(field) && !deep.startsWith(field)) deep = field + '.' + deep;
     found.push({
       // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field); a nested
       // set's lone refusal brings the deepest rule name it knew.
