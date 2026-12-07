@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {pushFixture, ad, texts, account, gateway, TIKTOK} from './fixtures/tiktok-smart-plus-push.mjs';
 import {resolveTiktokAttached, tiktokInspectProbe} from '../dist/src/tiktok-attached.js';
+import {assertTiktokSmartPlusAd} from '../dist/src/tiktok-smart-plus-ads.js';
 
 /**
  * The identity of an ad under a custom identity (package r25-identity-fill; owner 2026-12-01: nobody types what the API proves; the finding of the TikTok
@@ -211,6 +212,37 @@ test('a Smart+ body its shape rules refuse sends no identity read (they refuse i
   assert.equal(r.said, undefined);
   assert.deepEqual(r.s.reads, []);
   assert.equal(r.plan.body.ad_configuration.identity_id, undefined);
+});
+
+/** What the shape rules of a Smart+ ad create answer for this body: the refusal's details. */
+const shapeRefusal = body => {
+  try {
+    assertTiktokSmartPlusAd(smartPlan(body), body);
+  } catch (e) {
+    return {code: e.code, ...e.details};
+  }
+  assert.fail('the shape rules were expected to refuse');
+};
+const fieldsOf = d => (d.violations ?? [{field: d.field}]).map(v => v.field);
+
+test('a body that breaks other rules does not list the identity prepare would fill (gate 53 finding)', async () => {
+  const broken = {dark_post_status: 'ON', identity_authorized_bc_id: '9'};
+  const missing = shapeRefusal(custom(broken));
+  assert.equal(missing.code, 'INVALID_TIKTOK_SMART_PLUS_AD');
+  assert.equal(missing.violations_count, 2);
+  assert.deepEqual(fieldsOf(missing).sort(), [
+    'ad_configuration.dark_post_status',
+    'ad_configuration.identity_authorized_bc_id',
+  ]);
+  // a typed identity_id that is invalid is judged as before
+  const typed = shapeRefusal(custom({...broken, identity_id: 'not valid!'}));
+  assert.equal(typed.violations_count, 3);
+  assert.ok(fieldsOf(typed).includes('ad_configuration.identity_id'));
+  // alone, the missing identity stays a violation of a body that never went through prepare
+  assert.deepEqual(fieldsOf(shapeRefusal(custom())), ['ad_configuration.identity_id']);
+  // with the other violations fixed, the same body gets its identity filled
+  const fixed = await run(smartPlan(custom()), {identities: [row('ci-1')]});
+  assert.equal(fixed.plan.body.ad_configuration.identity_id, 'ci-1');
 });
 
 test('a classic ad create fills each creative that names CUSTOMIZED_USER and no identity_id, and only those', async () => {

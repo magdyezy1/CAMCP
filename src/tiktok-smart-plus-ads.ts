@@ -442,7 +442,12 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
       true,
       leadCreatives,
     );
-  refuse(found);
+  // A custom identity that names no identity_id is no violation of a body that breaks other rules: prepare fills it from the advertiser's identity list
+  // once the rest holds (fillCustomIdentity in src/tiktok-attached.ts, which skips a body its shape rules refuse), so listing it would send the caller after a field AMCP finds
+  // itself (live finding, gate 53, 2026-12-07). Alone it stays a violation (a body that never went through prepare); a typed, invalid identity_id is judged as before.
+  const unnamed =
+    custom && obj(body.ad_configuration) && [undefined, null, ''].includes(body.ad_configuration.identity_id as never);
+  refuse(unnamed && found.length > 1 ? found.filter(v => v.field !== 'ad_configuration.identity_id') : found);
 }
 /**
  * The deeplink of an ad ("Create an Upgraded Smart+ Ad", slug create-an-upgraded-smart-ad, read 2026-12-03): `deeplink_list` holds 0 to 1 items of
