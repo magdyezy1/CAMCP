@@ -289,9 +289,24 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
       'tracking_pixel_id must be the numeric ID of a pixel, or "0" for none.',
       t.tracking_pixel_id === undefined || t.tracking_pixel_id === '0' || numeric(t.tracking_pixel_id),
     );
-    // The other eight keys are restated verbatim from a read and typed by TikTok.
+    rule(
+      found,
+      p + 'tracking_info.tracking_offline_event_set_ids',
+      offlineSetsMessage,
+      t.tracking_offline_event_set_ids === undefined || offlineSetsShape(t.tracking_offline_event_set_ids),
+    );
+    // The other keys are restated verbatim from a read and typed by TikTok.
   }
 }
+/** 1 to 50 distinct numeric offline event set IDs: the create's rule and the edit's (r25-tiktok-offline-edit, 2026-12-07; an empty list clears nothing the page documents). */
+export const offlineSetsShape = (sets: unknown): boolean =>
+  Array.isArray(sets) &&
+  sets.length > 0 &&
+  sets.length <= 50 &&
+  sets.every(numeric) &&
+  new Set(sets).size === sets.length;
+export const offlineSetsMessage =
+  'tracking_offline_event_set_ids lists 1 to 50 distinct numeric offline event set IDs.';
 
 /** Where an ad whose ad_configuration holds a setting AMCP cannot send back can still be edited: everything that sends no ad_configuration. */
 export const unreadableAlternatives: Alternative[] = [

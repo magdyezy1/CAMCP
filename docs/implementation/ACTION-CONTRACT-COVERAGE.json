@@ -90625,7 +90625,8 @@
         "tests/tiktok-smart-plus-instant-form-edits.test.mjs",
         "tests/tiktok-smart-plus-custom-identity.test.mjs",
         "tests/tiktok-smart-plus-addons.test.mjs",
-        "tests/tiktok-smart-plus-tracking-urls.test.mjs"
+        "tests/tiktok-smart-plus-tracking-urls.test.mjs",
+        "tests/tiktok-offline-edit.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ad_edits",
@@ -91167,7 +91168,8 @@
         "tests/tiktok-smart-plus-instant-form-edits.test.mjs",
         "tests/tiktok-smart-plus-custom-identity.test.mjs",
         "tests/tiktok-smart-plus-addons.test.mjs",
-        "tests/tiktok-smart-plus-tracking-urls.test.mjs"
+        "tests/tiktok-smart-plus-tracking-urls.test.mjs",
+        "tests/tiktok-offline-edit.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ad_edits",

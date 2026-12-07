@@ -150,7 +150,10 @@ test('the lookup names the sets of an update that carries a patch, and the class
     method: 'POST',
     path: '/v1.3/smart_plus/ad/update/',
     accountId: '123',
-    body: {smart_plus_ad_id: '5300', ad_configuration_patch: {tracking_info: {tracking_offline_event_set_ids: ['6000']}}},
+    body: {
+      smart_plus_ad_id: '5300',
+      ad_configuration_patch: {tracking_info: {tracking_offline_event_set_ids: ['6000']}},
+    },
   };
   assert.deepEqual(tiktokNamedOfflineSets(smart), ['6000']);
   // Classic: creatives[].tracking_offline_event_set_ids is sent by /v1.3/ad/update/ (pinned further in tests/tiktok-classic-offline-sets.test.mjs).

@@ -3,7 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {collectViolations, refuseViolations, violationSet} from './violation-set.js';
 import type {Violation} from './violation-set.js';
-import {checkProductInfo} from './tiktok-smart-plus-restate.js';
+import {checkProductInfo, offlineSetsMessage, offlineSetsShape} from './tiktok-smart-plus-restate.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
@@ -1090,18 +1090,8 @@ export function checkAdConfiguration(
       // "Max size: 50", valid only when the campaign is APP_PROMOTION with APP_INSTALL or APP_RETARGETING); whether the ad group is an app one is the state's.
       collect(found, () => {
         const sets = t.tracking_offline_event_set_ids;
-        if (
-          sets !== undefined &&
-          (!Array.isArray(sets) ||
-            !sets.length ||
-            sets.length > 50 ||
-            !sets.every(s => numeric(s)) ||
-            new Set(sets).size !== sets.length)
-        )
-          invalid(
-            at + 'tracking_info.tracking_offline_event_set_ids',
-            'tracking_offline_event_set_ids lists 1 to 50 distinct numeric offline event set IDs.',
-          );
+        if (sets !== undefined && !offlineSetsShape(sets))
+          invalid(at + 'tracking_info.tracking_offline_event_set_ids', offlineSetsMessage);
       });
       // r25-m4b-smartcreative (A13): the partners (allowlist-only at TikTok, which decides) and the tracking URLs, https only.
       checkTrackingExtras(t, at, found, collect, invalid);
@@ -1406,7 +1396,9 @@ export function tiktokSmartPlusAdState(read: CompiledRequest, d: JsonObject): Js
 /** An app promotion ad group (APP_PROMOTION, APP_INSTALL or APP_RETARGETING): APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT (a catalog one also CLICK). */
 export const tiktokAppAdGroup = (group: JsonObject): boolean =>
   ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
-  (catalogGroup(group) ? catalogAppGoals : ['INSTALL', 'IN_APP_EVENT', 'VALUE']).includes(group.optimization_goal as string);
+  (catalogGroup(group) ? catalogAppGoals : ['INSTALL', 'IN_APP_EVENT', 'VALUE']).includes(
+    group.optimization_goal as string,
+  );
 /** Offline event sets are valid only on the ads of app promotion ad groups: the create's and the update's one rule (r25-tiktok-offline-edit, 2026-12-07). */
 export function offlineSetsGroupCheck(config: unknown, groupId: unknown, group: JsonObject): void {
   const info = obj(config) ? config.tracking_info : undefined;
