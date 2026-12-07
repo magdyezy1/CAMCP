@@ -4,7 +4,17 @@ import type {CreatedLookupContext, StateReadBuilder} from './provider-adapter.js
 import {normalizeAccount} from './account-id.js';
 import {defineFamily, fail} from './family-kit.js';
 import {tiktokPixelEventTermsSentence} from './tiktok-pixel-events.js';
-import {body, catalogFamily, invalid, namedCreated, obj, same, unverified, type Role, type Route} from './tiktok-catalog-kit.js';
+import {
+  body,
+  catalogFamily,
+  invalid,
+  namedCreated,
+  obj,
+  same,
+  unverified,
+  type Role,
+  type Route,
+} from './tiktok-catalog-kit.js';
 
 /**
  * Creating, changing and deleting TikTok offline event sets (r25-tiktok-offline-writes; owner scope: the Offline Events
@@ -46,7 +56,8 @@ function rowsOf(data: JsonObject): Row[] {
       auto_tracking: typeof r.auto_tracking === 'boolean' ? r.auto_tracking : null,
     };
   });
-  if (new Set(rows.map(r => r.event_set_id)).size !== rows.length) unverified('TikTok listed an offline event set twice.');
+  if (new Set(rows.map(r => r.event_set_id)).size !== rows.length)
+    unverified('TikTok listed an offline event set twice.');
   return rows.sort((a, b) => a.event_set_id.localeCompare(b.event_set_id));
 }
 const autoCount = (rows: Row[]) => rows.filter(r => r.auto_tracking === true).length;
@@ -73,7 +84,8 @@ const roles: Record<string, Role> = {
     project(data, c) {
       const rows = rowsOf(data),
         row = rows.find(r => r.event_set_id === c.set),
-        taken = typeof c.name === 'string' ? rows.find(r => r.event_set_id !== c.set && same(r.name, c.name)) : undefined;
+        taken =
+          typeof c.name === 'string' ? rows.find(r => r.event_set_id !== c.set && same(r.name, c.name)) : undefined;
       return {
         set: row ? {present: true, ...row} : {present: false, event_set_id: c.set},
         name_taken_by: taken?.event_set_id ?? null,
@@ -117,14 +129,20 @@ const setOf = (states: JsonObject[]) => {
   return s;
 };
 const absent = (b: JsonObject): never =>
-  fail('STATE_NOT_FOUND', 'Offline event set ' + b.event_set_id + ' is not an offline event set of the selected advertiser.', {
-    event_set_id: b.event_set_id,
-  });
+  fail(
+    'STATE_NOT_FOUND',
+    'Offline event set ' + b.event_set_id + ' is not an offline event set of the selected advertiser.',
+    {
+      event_set_id: b.event_set_id,
+    },
+  );
 const limitReached = (): never =>
   invalid(
     code,
     'auto_tracking',
-    'The advertiser already has ' + autoTrackingLimit + ' offline event sets with auto_tracking on, the most TikTok allows. Turn it off on one first.',
+    'The advertiser already has ' +
+      autoTrackingLimit +
+      ' offline event sets with auto_tracking on, the most TikTok allows. Turn it off on one first.',
   );
 const common = {
   provider: 'tiktok',
@@ -186,9 +204,12 @@ const routes: Record<string, Route> = {
     }),
     outcome: (_b, d) => d.event_set_id === undefined || setId(String(d.event_set_id)),
     verification(b, receipt, before) {
-      const ids = Array.isArray(before[0]?.sets) ? (before[0]!.sets as JsonObject[]).map(s => String(s.event_set_id)) : [],
+      const ids = Array.isArray(before[0]?.sets)
+          ? (before[0]!.sets as JsonObject[]).map(s => String(s.event_set_id))
+          : [],
         id = receipt.event_set_id;
-      if (id !== undefined && !setId(String(id))) fail('VERIFICATION_UNSUPPORTED', 'The creation receipt names no valid offline event set.');
+      if (id !== undefined && !setId(String(id)))
+        fail('VERIFICATION_UNSUPPORTED', 'The creation receipt names no valid offline event set.');
       return [
         {
           role: 'created',
@@ -209,7 +230,8 @@ const routes: Record<string, Route> = {
         invalid(code, 'event_set_id', 'event_set_id must be the numeric event_set_id from /offline/get/.');
       if (b.name === undefined && b.auto_tracking === undefined)
         invalid(code, 'name', 'An update changes name, auto_tracking or both (the description cannot be changed).');
-      if (b.name !== undefined && !nameOk(b.name)) invalid(code, 'name', 'name must be 1 to ' + nameLimit + ' characters.');
+      if (b.name !== undefined && !nameOk(b.name))
+        invalid(code, 'name', 'name must be 1 to ' + nameLimit + ' characters.');
       if (b.auto_tracking !== undefined && typeof b.auto_tracking !== 'boolean')
         invalid(code, 'auto_tracking', 'auto_tracking must be true or false.');
     },
@@ -220,14 +242,19 @@ const routes: Record<string, Route> = {
       const renames = b.name !== undefined && s.name !== b.name,
         toggles = b.auto_tracking !== undefined && s.auto_tracking !== b.auto_tracking;
       if (!renames && !toggles)
-        invalid(code, 'name', 'Offline event set ' + b.event_set_id + ' already has this name and auto_tracking setting.');
+        invalid(
+          code,
+          'name',
+          'Offline event set ' + b.event_set_id + ' already has this name and auto_tracking setting.',
+        );
       if (renames && states[0]?.name_taken_by)
         fail(
           'CONFIGURATION_EXISTS',
           'The advertiser already has an offline event set named "' + b.name + '" (' + states[0].name_taken_by + ').',
           {event_set_id: states[0].name_taken_by},
         );
-      if (toggles && b.auto_tracking === true && Number(states[0]?.auto_tracking_count) >= autoTrackingLimit) limitReached();
+      if (toggles && b.auto_tracking === true && Number(states[0]?.auto_tracking_count) >= autoTrackingLimit)
+        limitReached();
     },
     impact: (b, states) => ({
       ...common,
@@ -247,7 +274,12 @@ const routes: Record<string, Route> = {
     verification: b => [
       {
         role: 'set_after',
-        ctx: {account: b.advertiser_id, set: b.event_set_id, name: b.name !== undefined, auto: b.auto_tracking !== undefined},
+        ctx: {
+          account: b.advertiser_id,
+          set: b.event_set_id,
+          name: b.name !== undefined,
+          auto: b.auto_tracking !== undefined,
+        },
         expected: {
           set: {
             present: true,
@@ -298,7 +330,11 @@ const routes: Record<string, Route> = {
 };
 
 /** A lost create is looked up in the advertiser's offline event set list by name (the list dates no set; prepare refused a name in use). */
-export function tiktokOfflineEventSetCreated(plan: CompiledRequest, read_: StateReadBuilder, context: CreatedLookupContext) {
+export function tiktokOfflineEventSetCreated(
+  plan: CompiledRequest,
+  read_: StateReadBuilder,
+  context: CreatedLookupContext,
+) {
   const b = body(plan);
   if (plan.path !== '/v1.3/offline/create/' || typeof b.name !== 'string' || !plan.accountId) return undefined;
   const account = normalizeAccount(plan.gateway, plan.accountId);

@@ -62,7 +62,12 @@ test('an offline event set is created, changed and deleted: nothing is sent at p
     assert.equal(ok(await f.verify(p)).data.status, 'verified');
 
     const up = ok(
-      await f.prepare('tiktok_offline_update', {advertiser_id: account, event_set_id: '9100', name: 'DNU renamed', auto_tracking: true}),
+      await f.prepare('tiktok_offline_update', {
+        advertiser_id: account,
+        event_set_id: '9100',
+        name: 'DNU renamed',
+        auto_tracking: true,
+      }),
     );
     assert.match(up.data.creative_impact.effect, /campaigns created afterwards/);
     ok(await f.execute(up));
@@ -99,11 +104,16 @@ test('the fields are exactly the pages’: anything else is refused before any r
     await refuse('tiktok_offline_create', {...create, event_set_id: '9001'}, /event_set_id/);
     await refuse('tiktok_offline_update', {advertiser_id: account, event_set_id: 'abc', name: 'x'}, /event_set_id/);
     await refuse('tiktok_offline_update', {advertiser_id: account, event_set_id: '9001'}, /name/);
-    await refuse('tiktok_offline_update', {advertiser_id: account, event_set_id: '9001', description: 'x'}, /description/);
+    await refuse(
+      'tiktok_offline_update',
+      {advertiser_id: account, event_set_id: '9001', description: 'x'},
+      /description/,
+    );
     await refuse('tiktok_offline_delete', {advertiser_id: account, event_set_id: '0'}, /event_set_id/);
     await refuse('tiktok_offline_delete', {advertiser_id: account, event_set_id: '9001', name: 'x'}, /name/);
     const other = await f.prepare('tiktok_offline_create', {...create, advertiser_id: '999'});
-    assertRefused(other, 'INVALID_TIKTOK_OFFLINE_EVENT_SET', {writes: f.writes});
+    // Another advertiser is refused by the scope guard before the family's own check.
+    assertRefused(other, 'ACCOUNT_SCOPE_MISMATCH', {writes: f.writes});
     assert.equal(f.requests.length, 0);
   } finally {
     f.close();
@@ -124,25 +134,37 @@ test('a create or rename to a name another set holds is refused (any case), and 
       {writes: f.writes},
     );
     assertRefused(
-      await f.prepare('tiktok_offline_update', {advertiser_id: account, event_set_id: '9001', name: 'Existing store sales'}),
+      await f.prepare('tiktok_offline_update', {
+        advertiser_id: account,
+        event_set_id: '9001',
+        name: 'Existing store sales',
+      }),
       'INVALID_TIKTOK_OFFLINE_EVENT_SET',
       {writes: f.writes},
     );
   } finally {
     f.close();
   }
-  const full = fixture(Array.from({length: 10}, (_, i) => row(String(9200 + i), 'Auto ' + i, true)).concat(row('9300', 'Manual')));
+  const full = fixture(
+    Array.from({length: 10}, (_, i) => row(String(9200 + i), 'Auto ' + i, true)).concat(row('9300', 'Manual')),
+  );
   try {
-    assertRefused(await full.prepare('tiktok_offline_create', {...create, auto_tracking: true}), 'INVALID_TIKTOK_OFFLINE_EVENT_SET', {
-      writes: full.writes,
-    });
+    assertRefused(
+      await full.prepare('tiktok_offline_create', {...create, auto_tracking: true}),
+      'INVALID_TIKTOK_OFFLINE_EVENT_SET',
+      {
+        writes: full.writes,
+      },
+    );
     assertRefused(
       await full.prepare('tiktok_offline_update', {advertiser_id: account, event_set_id: '9300', auto_tracking: true}),
       'INVALID_TIKTOK_OFFLINE_EVENT_SET',
       {writes: full.writes},
     );
     ok(await full.prepare('tiktok_offline_create', {...create, auto_tracking: false}));
-    ok(await full.prepare('tiktok_offline_update', {advertiser_id: account, event_set_id: '9200', auto_tracking: false}));
+    ok(
+      await full.prepare('tiktok_offline_update', {advertiser_id: account, event_set_id: '9200', auto_tracking: false}),
+    );
   } finally {
     full.close();
   }
@@ -196,8 +218,7 @@ test('a state read TikTok refuses keeps refusing the review: nothing is stored a
       ['tiktok_offline_update', {advertiser_id: account, event_set_id: '9001', name: 'x'}],
       ['tiktok_offline_delete', {advertiser_id: account, event_set_id: '9001'}],
     ]) {
-      const r = await f.prepare(action, payload);
-      assert.equal(r.success, false, action);
+      assertRefused(await f.prepare(action, payload), 'PROVIDER_ACCESS_DENIED', {writes: f.writes});
     }
     assert.equal(f.writes(), 0);
   } finally {
@@ -209,7 +230,10 @@ test('event uploads about people stay blocked: offline track and batch have no r
   const f = fixture();
   try {
     for (const [action, payload] of [
-      ['tiktok_offline_track', {event_set_id: '9001', event: 'Purchase', context: {}, properties: {}, timestamp: '2026-12-01T00:00:00Z'}],
+      [
+        'tiktok_offline_track',
+        {event_set_id: '9001', event: 'Purchase', context: {}, properties: {}, timestamp: '2026-12-01T00:00:00Z'},
+      ],
       ['tiktok_offline_batch', {event_set_id: '9001', batch: []}],
     ])
       assertRefused(await f.prepare(action, payload), 'WRITE_CONTRACT_UNAVAILABLE', {writes: f.writes});
@@ -220,12 +244,22 @@ test('event uploads about people stay blocked: offline track and batch have no r
 });
 
 test('a lost create is reconciled by name against the frozen list of sets', () => {
-  const plan = {gateway: 'tiktok_native_action', accountId: '123', method: 'POST', path: '/v1.3/offline/create/', body: create};
-  const lookup = tiktokCreated(plan, (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query, headers: {}}), {
-    state: [],
-    claimedAt: Date.now(),
-    existing: {ids: ['9001'], whole: true},
-  });
+  const plan = {
+    gateway: 'tiktok_native_action',
+    accountId: '123',
+    method: 'POST',
+    path: '/v1.3/offline/create/',
+    body: create,
+  };
+  const lookup = tiktokCreated(
+    plan,
+    (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query, headers: {}}),
+    {
+      state: [],
+      claimedAt: Date.now(),
+      existing: {ids: ['9001'], whole: true},
+    },
+  );
   assert.equal(lookup.reads[0].path, '/v1.3/offline/get/');
   const answer = rows => ({data: {code: 0, data: {event_set_list: rows}}});
   const hit = lookup.match([answer([row('9001', 'Existing store sales'), row('9150', 'DNU in-store')])]);
