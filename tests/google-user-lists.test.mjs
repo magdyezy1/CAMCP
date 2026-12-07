@@ -407,6 +407,7 @@ test('membershipLifeSpan on an update follows the type of the list the review re
     assert.match(JSON.stringify(unknown.data.creative_impact.lists), /did not say its type.*Google decides/);
     // The CRM update is sent and read back.
     const p = await life('79', 90);
+    assert.match(p.data.creative_impact.lists[0].membership_life_span.check, /Checked as a CRM_BASED list/);
     assert.equal((await f.execute(p)).success, true);
     assert.equal(f.records.get(name('79')).membershipLifeSpan, 90);
     assert.equal((await f.verify(p)).data.status, 'verified');
