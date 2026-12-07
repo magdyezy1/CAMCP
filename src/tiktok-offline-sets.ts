@@ -12,30 +12,46 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * request fields advertiser_id, event_set_ids and name; .mirror/CATALOG/tiktok_native_action.json). A set the list does not hold is refused here, naming it
  * and the sets the advertiser has. TikTok decides what it accepts, so a read that fails leaves the check undecided and TikTok decides at execute.
  *
+ * The classic ad create and update (`creatives[].tracking_offline_event_set_ids`) go through the same lookup (r25-tiktok-classic-offline, 2026-12-07).
+ *
  * UNCONFIRMED (no response sample of /offline/get/ is in the repo or its catalog): the answer is read as `data.event_sets`, each row with `event_set_id`. Any
  * other shape, a row without an ID, or a list that says it holds more than it returned is UNREADABLE, which is undecided, never a refusal.
  */
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
 const field = 'ad_configuration.tracking_info.tracking_offline_event_set_ids';
 
-/** The offline event set IDs the request names (only well-formed ones: the shape rules refuse the rest), without repeats. */
-export function tiktokNamedOfflineSets(plan: CompiledRequest): string[] {
+/** The classic ad create and update: each creative of `creatives` may carry `tracking_offline_event_set_ids` (catalog tiktok_ad_create, tiktok_ad_update; r25-tiktok-classic-offline, 2026-12-07). */
+const classicAdPaths = ['/v1.3/ad/create/', '/v1.3/ad/update/'];
+/** Other writes whose body could name sets and are left out: the ACO ad create and update are withheld (src/withheld-writes.ts); the classic campaign copy refuses the key (src/tiktok-copy-tasks.ts); the Smart+ campaign copy documents none. */
+
+/** Where the request names offline event sets: the field of each place and its well-formed IDs (the shape rules refuse the rest). */
+function namedPlaces(plan: CompiledRequest): {field: string; ids: string[]}[] {
   if (plan.gateway !== 'tiktok_native_action' || plan.method !== 'POST' || !object(plan.body)) return [];
   const b = plan.body as JsonObject,
-    config =
-      plan.path === tiktokSmartPlusAdPath
-        ? b.ad_configuration
-        : plan.path === tiktokSmartPlusAdUpdatePath
-          ? (b.ad_configuration ?? b.ad_configuration_patch)
-          : undefined,
-    info = object(config).tracking_info,
-    sets = object(info).tracking_offline_event_set_ids;
-  return Array.isArray(sets) ? [...new Set(sets.filter(numeric))] : [];
+    ids = (sets: unknown) => (Array.isArray(sets) ? [...new Set(sets.filter(numeric))] : []);
+  if (classicAdPaths.includes(plan.path))
+    return (Array.isArray(b.creatives) ? b.creatives : []).map((c, i) => ({
+      field: 'creatives[' + i + '].tracking_offline_event_set_ids',
+      ids: ids(object(c).tracking_offline_event_set_ids),
+    }));
+  const config =
+    plan.path === tiktokSmartPlusAdPath
+      ? b.ad_configuration
+      : plan.path === tiktokSmartPlusAdUpdatePath
+        ? (b.ad_configuration ?? b.ad_configuration_patch)
+        : undefined;
+  return [{field, ids: ids(object(object(config).tracking_info).tracking_offline_event_set_ids)}];
+}
+
+/** The offline event set IDs the request names, without repeats. */
+export function tiktokNamedOfflineSets(plan: CompiledRequest): string[] {
+  return [...new Set(namedPlaces(plan).flatMap(p => p.ids))];
 }
 
 export function tiktokPrerequisiteLookups(plan: CompiledRequest, read: StateReadBuilder): PrerequisiteLookup[] {
   const wanted = tiktokNamedOfflineSets(plan);
   if (!wanted.length || !plan.accountId) return [];
+  const classic = classicAdPaths.includes(plan.path);
   const list = read('/v1.3/offline/get/', {advertiser_id: normalizeAccount(plan.gateway, plan.accountId)});
   // The scope guard knows a TikTok read by the action it names (as the review's own state reads do).
   list.action = 'tiktok_offline_get';
@@ -57,7 +73,8 @@ export function tiktokPrerequisiteLookups(plan: CompiledRequest, read: StateRead
           absent = wanted.filter(id => !held.includes(id));
         if (absent.length)
           throw new MirrorError(
-            'INVALID_TIKTOK_SMART_PLUS_AD',
+            // A classic ad has no code of its own for an invalid body: it is refused as INVALID_ARGUMENT, as its other shape checks are.
+            classic ? 'INVALID_ARGUMENT' : 'INVALID_TIKTOK_SMART_PLUS_AD',
             'Offline event set' +
               (absent.length === 1 ? ' ' : 's ') +
               absent.slice(0, 5).join(', ') +
@@ -69,7 +86,7 @@ export function tiktokPrerequisiteLookups(plan: CompiledRequest, read: StateRead
                 : 'The advertiser has no offline event set.') +
               ' Nothing was sent.',
             {
-              field,
+              field: namedPlaces(plan).find(p => p.ids.some(id => absent.includes(id)))?.field ?? field,
               offline_event_set_ids: absent.slice(0, 20),
               advertiser_offline_event_set_ids: held.slice(0, 20),
               submission: 'not_sent',
