@@ -5,7 +5,7 @@
   "independent_extensions": [
     {
       "gateway": "microsoft_ads_native_action",
-      "actions": 36,
+      "actions": 81,
       "reviewed_mutation_actions": 20,
       "write_scope": "Search campaigns, ad groups, responsive search ads and keywords, campaign location criteria and ad extension associations",
       "reporting": "Native account-bound submit/poll with optional server CSV/TSV ZIP parsing and cached bounded pages; campaign overview normalizes Spend, Impressions, Clicks, Conversions and Revenue while retaining native metrics",
@@ -13,7 +13,7 @@
     },
     {
       "gateway": "reddit_native_action",
-      "actions": 76,
+      "actions": 89,
       "independent_routes": 2,
       "reviewed_mutation_actions": 13,
       "write_scope": "Classic campaigns, ad groups, existing-post ads and saved Reddit targeting audiences",
@@ -27,7 +27,7 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 600,
+      "modules": 603,
       "write_path_codes": 545,
       "documented_codes": 371,
       "family_codes": 131,
