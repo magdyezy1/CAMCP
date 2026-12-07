@@ -1721,14 +1721,14 @@
    },
    "microsoft_ads_native_action/strict": {
     "returns": {
-     "sha256": "f6ced9ebf3d41798f5994d434a67c42d0226cbfd6e3bf333deaa7cb1f603dc98",
-     "length": 14940
+     "sha256": "db172d1237b6104faafc86bac758a1155cd7be443890096ab39d60383b0aaea0",
+     "length": 18454
     }
    },
    "microsoft_ads_native_action/enhanced_all": {
     "returns": {
-     "sha256": "9f8799d4bae8a9b5e1a31508d37ca8e1b3084a1ed7caea98f71d2d0f9118c49a",
-     "length": 15320
+     "sha256": "4a0456cae523ed6e2908855f21bd74d9eb1d4ee9038810eff9986e09e8dcbfe0",
+     "length": 18834
     }
    },
    "unknown_native_action/strict": {
@@ -2753,28 +2753,28 @@
     "length": 2934
    },
    "microsoft_ads_native_action/strict": {
-    "sha256": "e473331e79922fcfc166278499c35a958d6e8e1faeb6757ecc01d4ca48a884bf",
-    "length": 52990
+    "sha256": "c635fd73b6e4193ec7db113085d8ec99db7fd9168b181755c745ac3265d5d26b",
+    "length": 59296
    },
    "microsoft_ads_native_action/enhanced": {
-    "sha256": "e473331e79922fcfc166278499c35a958d6e8e1faeb6757ecc01d4ca48a884bf",
-    "length": 52990
+    "sha256": "c635fd73b6e4193ec7db113085d8ec99db7fd9168b181755c745ac3265d5d26b",
+    "length": 59296
    },
    "microsoft_ads_native_action/enhanced_pagination": {
-    "sha256": "4916100c72bd7ee8400dceeb8f815f79c71e17bd73c7ddf4c3e42b5765768c26",
-    "length": 52953
+    "sha256": "b1909dc4c88a3cbf32deda21051ef7817b34fe345c2afb58815f5325eabcea82",
+    "length": 59846
    },
    "microsoft_ads_native_action/enhanced_envelope": {
-    "sha256": "e473331e79922fcfc166278499c35a958d6e8e1faeb6757ecc01d4ca48a884bf",
-    "length": 52990
+    "sha256": "c635fd73b6e4193ec7db113085d8ec99db7fd9168b181755c745ac3265d5d26b",
+    "length": 59296
    },
    "microsoft_ads_native_action/enhanced_fields": {
-    "sha256": "b3629c837a01b7463e9e745dd2b36dce3f30eaa875610f55b3bc582e6df2dc86",
-    "length": 72689
+    "sha256": "3104f4b6e1ff15ad8e7b5d7c89e3135bc5717b8bcb50a38ea0b889baf5385eaf",
+    "length": 81537
    },
    "microsoft_ads_native_action/enhanced_all": {
-    "sha256": "47c7af02058ba6a0205e8a0fc6c01b31b848da338935a29f91c107afcfa9dbce",
-    "length": 72645
+    "sha256": "653c85badbb5a2e2395787a65b52cbac8b194d5f071cb2e79d32ad0d36fa25e7",
+    "length": 82346
    },
    "unknown_native_action/strict": {
     "sha256": "b14bfe7921f694d84e824711dd6fc4c30e308d359f4c706cf76b77cb9e05212a",
@@ -3925,8 +3925,8 @@
      "code": "UNKNOWN_ACTION",
      "message": "No action named meta_ad_account_id_adlabels_get is in the captured catalog.",
      "details": {
-      "sha256": "f9eb52d32db8e3398cf796dfdab8cf7e4217478f44fcd5ca103cc5f10233b7f3",
-      "length": 636
+      "sha256": "d431d673283308e6dafd52e4086c788a96a06da03cea7b4fda2e7f723403b218",
+      "length": 637
      }
     }
    },
@@ -3936,8 +3936,8 @@
      "code": "UNKNOWN_ACTION",
      "message": "No action named NO_SUCH_ACTION is in the captured catalog.",
      "details": {
-      "sha256": "f17be5a5a68233cda0e37f7d772e24438d2889209b4673c5187ecc78a72e1636",
-      "length": 617
+      "sha256": "9003671fc7f8f524629bb38fd58afb9ccc9156f598caa494ad140e27abbe0078",
+      "length": 618
      }
     }
    },
