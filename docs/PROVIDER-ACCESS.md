@@ -43,7 +43,7 @@ counted on its own; none implies another.
 |---|---:|
 | Catalog (listed) | 3371 |
 | Pinned (an exact request mapping) | 3269 |
-| Locally qualified (a contract with tests) | 2767 |
+| Locally qualified (a contract with tests) | 2770 |
 | Read-accepted (ledger, current contract) | 0 |
 | Write-accepted (ledger, current contract) | 0 |
 | Refused (ledger) | 0 |

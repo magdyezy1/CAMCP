@@ -14,8 +14,9 @@ import type {CompiledRequest, JsonObject} from './types.js';
  *
  * The classic ad create and update (`creatives[].tracking_offline_event_set_ids`) go through the same lookup (r25-tiktok-classic-offline, 2026-12-07).
  *
- * UNCONFIRMED (no response sample of /offline/get/ is in the repo or its catalog): the answer is read as `data.event_sets`, each row with `event_set_id`. Any
- * other shape, a row without an ID, or a list that says it holds more than it returned is UNREADABLE, which is undecided, never a refusal.
+ * The answer is `data.event_set_list`, each row with `event_set_id` (TikTok's get-offline-event-sets page, and live answers of 2026-12-07; r25-tiktok-offline-writes
+ * corrected the earlier reading `data.event_sets`). Any other shape, a row without an ID, or a list that says it holds more than it returned is UNREADABLE,
+ * which is undecided, never a refusal.
  */
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
 const field = 'ad_configuration.tracking_info.tracking_offline_event_set_ids';
@@ -61,7 +62,7 @@ export function tiktokPrerequisiteLookups(plan: CompiledRequest, read: StateRead
       reads: [list],
       decide(responses) {
         const answer = object(object(responses[0]?.data).data),
-          rows = answer.event_sets,
+          rows = answer.event_set_list,
           total = object(answer.page_info).total_number;
         if (
           !Array.isArray(rows) ||

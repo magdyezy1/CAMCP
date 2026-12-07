@@ -1,6 +1,6 @@
 // Package r25-tiktok-classic-offline (2026-12-07). The offline event set check of the Upgraded Smart+ ad reaches the classic ad create and update
 // (creatives[].tracking_offline_event_set_ids) through the same lookup and the same prerequisite hook. Synthetic IDs only; the list's shape is the
-// package's reading (data.event_sets[].event_set_id, unconfirmed live).
+// shape of TikTok's get-offline-event-sets page and live answers (data.event_set_list[].event_set_id).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MirrorError} from '../dist/src/errors.js';
@@ -18,7 +18,7 @@ const plan = (path, creatives, extra = {}) => ({
 const builder = (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query});
 const create = '/v1.3/ad/create/';
 const update = '/v1.3/ad/update/';
-const answer = ids => ({data: {data: {event_sets: ids.map(event_set_id => ({event_set_id}))}}});
+const answer = ids => ({data: {data: {event_set_list: ids.map(event_set_id => ({event_set_id}))}}});
 const run = async (p, ids) => {
   const [lookup] = tiktokPrerequisiteLookups(p, builder);
   const seen = [];
@@ -99,8 +99,8 @@ test('classic ad: a list that failed (40001 denied, 503) or cannot be read is un
   assert.equal(down.status, 'undecided');
   for (const data of [
     {data: {offline_sets: []}},
-    {data: {data: {event_sets: [{id: '6999'}]}}},
-    {data: {data: {event_sets: [], page_info: {total_number: 3}}}},
+    {data: {data: {event_set_list: [{id: '6999'}]}}},
+    {data: {data: {event_set_list: [], page_info: {total_number: 3}}}},
   ])
     assert.deepEqual(await checkPrerequisite(lookup, async () => ({data})), {
       status: 'undecided',

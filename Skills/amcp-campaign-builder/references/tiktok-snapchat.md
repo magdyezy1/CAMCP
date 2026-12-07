@@ -2073,6 +2073,15 @@ not built: create the set by conditions.
 Pixel events (read 2026-11-30): `tiktok_pixel_event_create`, `_update`, `_delete` make and change Standard events by rule;
 TikTok says a Custom Pixel Event cannot be created there. Use binds TikTok's Business Products (Data) Terms. Visitor event
 uploads stay blocked.
+
+Offline event sets (read 2026-12-07): `tiktok_offline_create` (`name` up to 40 characters and not used by another set,
+`description`, `auto_tracking`), `tiktok_offline_update` (`event_set_id` and `name`, `auto_tracking` or both; the description
+cannot change) and `tiktok_offline_delete` (destructive: `allow_deletion`, and `destructive_confirmed` under the owner's tier).
+The set must be in the advertiser's own `/offline/get/` list (`data.event_set_list`), else `STATE_NOT_FOUND`; a name another set
+holds is `CONFIGURATION_EXISTS`; a field the pages do not list, or an eleventh `auto_tracking` set, is
+`INVALID_TIKTOK_OFFLINE_EVENT_SET`, which names the field. None spends money or starts delivery. `auto_tracking: true` makes
+campaigns created afterwards use the set. Offline event uploads (`tiktok_offline_track`, `tiktok_offline_batch`) carry
+people's data and stay blocked.
 ## Guided Snapchat website traffic
 
 Use `amcp_campaign recipes` and select `snapchat_website_traffic`. Preview the explicit business brief before

@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "b747b7141c36f365ea76894f6d7d4ae5f033dfb35e9f682418c1ec0b3e3a3752",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
+    "tools/route-anchor-documents.json": "2c655c99436cc9085c2aa7640586f483ff41246b867907888d683edc12d96959"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -176,6 +176,10 @@
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-copy-task-for-an-upgraded-smart-campaign/v1.3"
     },
+    "https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3"
+    },
     "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3"
@@ -191,6 +195,10 @@
     "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3": {
       "kind": "documented_url",
@@ -235,6 +243,10 @@
     "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/update-products/v1.3": {
       "kind": "documented_url",
@@ -596,19 +608,19 @@
     {
       "gateway": "tiktok_native_action",
       "routes": 562,
-      "executable": 412,
-      "anchored_executable": 29,
+      "executable": 415,
+      "anchored_executable": 32,
       "read_unanchored": 312,
       "by_anchor_status": {
-        "captured_only": 533,
-        "documented_url": 29
+        "captured_only": 530,
+        "documented_url": 32
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 29
+        "documented_url": 32
       },
       "target": {
-        "anchored_executable": 412,
+        "anchored_executable": 415,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3483,11 +3495,11 @@
     "tiktok_native_action//tiktok_oauth2_access_token_tip_sdk_renew": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0009.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_oauth2_access_token_tip_sdk_validate": {"status":"unqualified_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0009.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_offline_batch": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_offline_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_offline_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_offline_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3","checked_at":"2026-12-07"}},
+    "tiktok_native_action//tiktok_offline_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3","checked_at":"2026-12-07"}},
     "tiktok_native_action//tiktok_offline_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_offline_track": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_offline_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_offline_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3","checked_at":"2026-12-07"}},
     "tiktok_native_action//tiktok_optimizer_rule_batch_bind_get": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_optimizer_rule_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_optimizer_rule_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},

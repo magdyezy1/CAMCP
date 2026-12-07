@@ -136,6 +136,7 @@ import {tiktokCatalogMigrationFamily} from './tiktok-catalog-migrations.js';
 import {tiktokCatalogProductFamily} from './tiktok-catalog-products.js';
 import {tiktokCatalogSetFamily} from './tiktok-catalog-sets.js';
 import {tiktokCatalogVideoFamily} from './tiktok-catalog-videos.js';
+import {tiktokOfflineEventSetFamily} from './tiktok-offline-event-sets.js';
 import {tiktokPixelEventFamily} from './tiktok-pixel-events.js';
 import {tiktokChangeLogFamily} from './tiktok-change-logs.js';
 import {tiktokCtaPortfolioFamily} from './tiktok-cta-portfolios.js';
@@ -346,6 +347,7 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     tiktokLookalikeFamily, // tiktok_lookalikes
     // tiktok_negative_keywords: the campaign and ad group levels, and the account level (R2.5 M4, package r25-m4-search2, item 4), one family
     withTiktokAccountNegativeKeywords(tiktokNegativeKeywordFamily),
+    tiktokOfflineEventSetFamily, // tiktok_offline_event_sets
     tiktokReportFamily, // tiktok_report_jobs
     tiktokRuleAudienceFamily, // tiktok_rule_audiences
     tiktokPixelEventFamily, // tiktok_pixel_events

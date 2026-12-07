@@ -13,7 +13,7 @@
       "generated/vendor-routes.json": "b747b7141c36f365ea76894f6d7d4ae5f033dfb35e9f682418c1ec0b3e3a3752",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
-      "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
+      "tools/route-anchor-documents.json": "2c655c99436cc9085c2aa7640586f483ff41246b867907888d683edc12d96959"
     },
     "vendor_documents": "The SHA-256 of every pinned vendor document is in VENDOR-METHOD-COVERAGE.json summary.",
     "code": "The built classification modules under dist/src; the check reruns them, so a code change also makes it stale."
@@ -242,10 +242,10 @@
       "gateway": "tiktok_native_action",
       "actions": 562,
       "counts": {
-        "blocked_write": 137,
+        "blocked_write": 134,
         "media_workflow": 4,
         "native_read": 314,
-        "reviewed_write_family": 98,
+        "reviewed_write_family": 101,
         "unqualified_read": 9
       },
       "captured_catalog_complete": true,
@@ -270,7 +270,7 @@
   "acceptance_layers": {
     "catalog": 3371,
     "pinned": 3269,
-    "locally_qualified": 2767,
+    "locally_qualified": 2770,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -88515,16 +88515,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/offline/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-offline-event-sets.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-offline-event-sets.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_offline_event_sets",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0004.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3",
+        "checked_at": "2026-12-07"
       }
     },
     {
@@ -88533,16 +88536,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/offline/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-offline-event-sets.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-offline-event-sets.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_offline_event_sets",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0004.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3",
+        "checked_at": "2026-12-07"
       }
     },
     {
@@ -88602,16 +88608,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/offline/update/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-offline-event-sets.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-offline-event-sets.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_offline_event_sets",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0004.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3",
+        "checked_at": "2026-12-07"
       }
     },
     {
