@@ -20,7 +20,9 @@ const scanLimit = 500;
 /** An account filter in any form its provider documents (Meta's act_ prefix, Google Ads' dashes), compared as the provider binds it. */
 const sameAccount = (gateway: unknown, stored: unknown, wanted: string) =>
   stored === wanted ||
-  (typeof gateway === 'string' && typeof stored === 'string' && normalizeAccount(gateway, stored) === normalizeAccount(gateway, wanted));
+  (typeof gateway === 'string' &&
+    typeof stored === 'string' &&
+    normalizeAccount(gateway, stored) === normalizeAccount(gateway, wanted));
 // In operationKinds order: each feed kind is the record kind of the operation kind at the same index.
 const feedKinds = [
   ...feedDocumentKinds,
