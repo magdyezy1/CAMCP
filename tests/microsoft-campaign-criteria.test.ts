@@ -106,6 +106,10 @@ function fixture() {
     ]),
     adGroups: new Map<string, JsonObject>([['601', {Id: '601', Name: 'Synthetic ad group', Status: 'Paused'}]]),
     criteria: new Map<string, JsonObject>(),
+    // r25-gate50-findings: which campaign holds each ad group, the account's list reads, and an answer that fails them.
+    parents: new Map<string, string>([['601', '501']]),
+    listReads: [] as string[],
+    listStatus: 200,
     next: 9000,
     writes: [] as {method: string; path: string; body: JsonObject}[],
     reads: [] as string[],
@@ -125,6 +129,20 @@ function fixture() {
         b = JSON.parse(String(init?.body ?? '{}'));
       assert.equal(new Headers(init?.headers).get('CustomerAccountId'), '123');
       if (path.endsWith('/Account/Query')) return Response.json({Account: {Id: '123'}});
+      if (path.endsWith('/Campaigns/QueryByAccountId') || path.endsWith('/AdGroups/QueryByCampaignId')) {
+        const byAccount = path.endsWith('/Campaigns/QueryByAccountId');
+        state.listReads.push(byAccount ? 'campaigns' : 'ad groups of ' + b.CampaignId);
+        if (state.listStatus !== 200) return Response.json({Message: 'Synthetic'}, {status: state.listStatus});
+        return Response.json(
+          byAccount
+            ? {Campaigns: [...state.campaigns.values()].map(c => structuredClone(c))}
+            : {
+                AdGroups: [...state.adGroups.values()]
+                  .filter(a => state.parents.get(String(a.Id)) === b.CampaignId)
+                  .map(a => structuredClone(a)),
+              },
+        );
+      }
       if (path.endsWith('/Campaigns/QueryByIds'))
         return Response.json({
           Campaigns: b.CampaignIds.map((id: string) => structuredClone(state.campaigns.get(id) ?? null)),
@@ -872,4 +890,112 @@ test('CMP-03 (P7) campaign activation reads its location criteria: refused witho
   } finally {
     f.store.close();
   }
+});
+
+// r25-gate50-findings (finding 2): an ad group write that names no campaign_id gets its campaign from the account's own lists.
+const withoutCampaign = (args: JsonObject): JsonObject => {
+  const {campaign_id: _typed, ...rest} = args;
+  return rest;
+};
+const ageAtGroup = (parent = '601') => addRows([row(criteria.age(), 10, 'AdGroup', false, parent)], 'AdGroup');
+
+test('r25-gate50 an ad group criterion without campaign_id finds the campaign, shows it, and verifies', async () => {
+  const f = fixture();
+  try {
+    f.state.campaigns.set('502', {Id: '502', Name: 'Other', Status: 'Paused', CampaignType: 'Search'});
+    f.state.adGroups.set('602', {Id: '602', Name: 'Other group', Status: 'Paused'});
+    f.state.parents.set('602', '502');
+    const p = await f.prepare(withoutCampaign(ageAtGroup('602')));
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 600));
+    assert.equal(p.data.found_automatically.campaign.id, '502');
+    assert.match(p.data.found_automatically.message, /found automatically/);
+    assert.ok(p.data.execute_requirements.reasons.some((r: JsonObject) => r.effect === 'found_automatically'));
+    assert.equal((await f.execute(p)).success, true);
+    assert.equal((await f.verify(p)).data.status, 'verified');
+    // A typed campaign_id is not looked up, and is still checked as before.
+    f.state.listReads.length = 0;
+    const typed = await f.prepare(ageAtGroup('601'));
+    assert.equal(typed.success, true, JSON.stringify(typed.error ?? typed.data).slice(0, 300));
+    assert.equal(typed.data.found_automatically, undefined);
+    assert.deepEqual(f.state.listReads, []);
+    // A delete names its ad group in the body.
+    f.seed('9100', {...row(criteria.age(), 10, 'AdGroup', false, '602'), Id: '9100'});
+    const del = await f.prepare(
+      withoutCampaign(
+        call('DeleteAdGroupCriterions', {AdGroupId: '602', CriterionType: 'Targets', AdGroupCriterionIds: ['9100']}),
+      ),
+    );
+    assert.equal(del.data.found_automatically.campaign.id, '502', JSON.stringify(del.error ?? del.data).slice(0, 300));
+  } finally {
+    f.store.close();
+  }
+});
+
+test('r25-gate50 the campaign is refused, with the reason, only when it cannot be known', async () => {
+  const f = fixture();
+  try {
+    // Not in any campaign of the account.
+    const none = await f.prepare(withoutCampaign(ageAtGroup('999')));
+    assert.equal(none.error.code, 'STATE_NOT_FOUND', JSON.stringify(none.error));
+    assert.match(none.error.message, /999.*not in any Search campaign/);
+    // The list read fails.
+    f.state.listStatus = 500;
+    const failed = await f.prepare(withoutCampaign(ageAtGroup('601')));
+    // The review's own reader refuses the failed list with the platform's error; nothing is written.
+    assert.equal(failed.error.code, 'UPSTREAM_ERROR', JSON.stringify(failed.error));
+    assert.equal(f.state.writes.length, 0);
+    f.state.listStatus = 200;
+    // More campaigns than the bound of 40 reads can hold: the ad group sits in the last one.
+    for (let i = 1; i <= 45; i++)
+      f.state.campaigns.set('7' + i, {Id: '7' + i, Name: 'C' + i, Status: 'Paused', CampaignType: 'Search'});
+    f.state.campaigns.delete('501');
+    f.state.campaigns.set('501', {Id: '501', Name: 'Synthetic', Status: 'Paused', CampaignType: 'Search'});
+    f.state.listReads.length = 0;
+    const deep = await f.prepare(withoutCampaign(ageAtGroup('601')));
+    assert.equal(deep.error.code, 'INVALID_MICROSOFT_REQUEST', JSON.stringify(deep.error));
+    assert.match(deep.error.message, /within its bound: it read 39 of this account’s 46 Search campaigns/);
+    assert.equal(f.state.listReads.length, 40);
+    assert.equal(f.state.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('r25-gate50 ad group criteria of different campaigns in one write are refused naming both', async () => {
+  const f = fixture();
+  try {
+    f.state.campaigns.set('502', {Id: '502', Name: 'Other', Status: 'Paused', CampaignType: 'Search'});
+    f.state.adGroups.set('602', {Id: '602', Name: 'Other group', Status: 'Paused'});
+    f.state.parents.set('602', '502');
+    const mixed = withoutCampaign(
+      addRows(
+        [row(criteria.age(), 10, 'AdGroup', false, '601'), row(criteria.gender(), 10, 'AdGroup', false, '602')],
+        'AdGroup',
+      ),
+    );
+    const r = await f.prepare(mixed);
+    assert.equal(r.error.code, 'INVALID_MICROSOFT_REQUEST', JSON.stringify(r.error));
+    assert.match(r.error.message, /different campaigns \(501, 502\)/);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-gate50-findings (finding 3): Status is read-only for these criteria; the refusal says so and cites the page.
+test('r25-gate50 a criterion carrying Status is refused with Microsoft’s reason at both levels', () => {
+  for (const [level, page] of [
+    ['Campaign', /BiddableCampaignCriterion page says Status is read-only on add and on update/],
+    ['AdGroup', /BiddableAdGroupCriterion page says Status is read-only on add and on update/],
+  ] as const)
+    for (const status of ['Active', 'Paused'])
+      assert.throws(
+        () =>
+          assertMicrosoftWrite(compileMicrosoft(addRows([{...row(criteria.age(), 10, level), Status: status}], level))),
+        (e: unknown) =>
+          e instanceof MirrorError &&
+          e.code === 'INVALID_MICROSOFT_REQUEST' &&
+          page.test(e.message) &&
+          !/not part of this reviewed contract/.test(e.message),
+        level + ' ' + status,
+      );
 });

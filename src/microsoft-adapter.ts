@@ -34,6 +34,7 @@ import {microsoftAccountState} from './microsoft-account-state.js';
 import {microsoftBulk} from './microsoft-bulk-edits.js';
 import {microsoftNameLookup} from './microsoft-name-lookup.js';
 import {microsoftCriterionWrite} from './microsoft-campaign-criteria.js';
+import {resolveMicrosoftParent} from './microsoft-parent-lookup.js';
 
 /**
  * Wave 4c (transport and catalog): Microsoft's part of the catalog registry (src/catalog.ts). Its tool and catalog are
@@ -232,6 +233,8 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
     // Report submission creates a provider job: one attempt.
     singleAttempt: (plan: CompiledRequest) => plan.action === 'SubmitGenerateReport',
   }),
+  // The campaign of a write's ad group, found from the account's own lists when campaign_id is not sent (r25-gate50-findings; src/microsoft-parent-lookup.ts).
+  automatic: Object.freeze({resolve: resolveMicrosoftParent}),
   // Writes and campaigns (wave 4c): the guided Search recipe (CMP-03).
   campaign: Object.freeze({
     recipes: Object.freeze([

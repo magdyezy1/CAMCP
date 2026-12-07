@@ -8,6 +8,7 @@ import type {
   ExpectState,
   ProviderHooks,
   ProviderVerificationRead,
+  ResolveStage,
   StateTarget,
   WireHeaders,
 } from './provider-adapter.js';
@@ -28,7 +29,7 @@ import {assetSetCanonical} from './google-asset-set-writes.js';
 import {googleSegmentResource, googleSegmentCanonical} from './google-custom-segments.js';
 import {googleUserListCanonical} from './google-user-lists.js';
 import {googleValueRuleCanonical} from './google-value-rules.js';
-import {googleConfigurationObserved} from './google-configuration-writes.js';
+import {fillGoogleCreateDefaults, googleConfigurationObserved} from './google-configuration-writes.js';
 import {
   assertGoogleGenerationScope,
   googleGenerationKind,
@@ -928,7 +929,11 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
   contracts: googleAdsContracts,
   // The Merchant Center ID a feed asset set leaves out, from the customer's accepted Merchant Center links (src/google-ads-attached.ts; r25-auto-xrg,
   // owner 2026-12-01), proved by a read of Google's own list just now.
-  automatic: Object.freeze({resolve: resolveGoogleAttached}),
+  // And the membershipStatus a user list create leaves out, filled OPEN (src/google-configuration-writes.ts; r25-gate50-findings).
+  automatic: Object.freeze({
+    resolve: async (plan: CompiledRequest, stage: ResolveStage) =>
+      fillGoogleCreateDefaults(plan) ?? resolveGoogleAttached(plan, stage),
+  }),
   checks: Object.freeze({
     // Every reviewed write is checked against its pinned Discovery schema first.
     request: validateGoogleRequest,
