@@ -134,7 +134,7 @@ test('an expired review returns the call that prepares the same request again, a
     const input = {action: 'prepare', gateway: 'reddit_native_action', arguments: f.args};
     const p = await f.service.call('amcp_write', input, actor);
     assert.equal(p.success, true, JSON.stringify(p));
-    t.mock.timers.tick(301000);
+    t.mock.timers.tick(1801000); // past the 30-minute review window (owner 2026-12-07)
     f.bind();
     const expired = await f.service.call(
       'amcp_write',

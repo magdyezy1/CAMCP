@@ -185,7 +185,7 @@ integration records of each wave and in [package status](review/PACKAGE-STATUS.m
 
 ### Reviewed changes
 
-- **In source.** Every advertising change goes through one path: inspect, prepare a five-minute review that freezes
+- **In source.** Every advertising change goes through one path: inspect, prepare a 30-minute review that freezes
   the current state, its effect and its spend, then execute once with idempotency, read back and verify. Owner
   spending policies with caps in the account currency (P5); only the owner executes beyond a cap; an opt-in tier for
   destructive confirmation and opt-in approval modes; a write pause; recovery of uncertain writes without sending

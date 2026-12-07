@@ -32,7 +32,7 @@ export const routingSummaries: Readonly<Record<string, string>> = Object.freeze(
     help,
   amcp_write:
     'Use this for any single advertising or measurement change; use amcp_campaign when later steps need IDs that earlier steps create. ' +
-    'Safety: inspect needs no credentials or network; prepare reads state and freezes a five-minute, actor-bound review whose execute_requirements name every acknowledgement; execute sends it once after confirmed:true (idempotency_key defaults to the review_id) and never retries it; operator role and account write grants apply. ' +
+    'Safety: inspect needs no credentials or network; prepare reads state and freezes a 30-minute, actor-bound review whose execute_requirements name every acknowledgement; execute sends it once after confirmed:true (idempotency_key defaults to the review_id) and never retries it; operator role and account write grants apply. ' +
     'Core actions: inspect, prepare and execute (a Google Ads or Snapchat batch over 25 records is one review of parts of 25), status (a retained review read back without a provider request) and reconcile (read-only checks of an uncertain write; accept_applied with its reconciliation_id records what was observed). ' +
     'Confirmation: confirmed:true for execute (operator). ' +
     help,
@@ -62,7 +62,7 @@ export const routingSummaries: Readonly<Record<string, string>> = Object.freeze(
   amcp_media:
     'Use this to put an image or video into an ad account as a reviewed upload: a file uploaded on the website (source_id; list returns them under sources), a public HTTPS link (source_url), or a public or selected private Google Drive file (drive_url). ' +
     'Safety: the MCP client never downloads bytes; nothing publishes ads or posts; operator role, account write grants and durable idempotency apply; website uploads expire 30 minutes after the upload starts. ' +
-    'prepare fetches and encrypts the exact file for a five-minute review (fit_to_platform:true converts it); execute uploads those frozen bytes after explicit confirmation; execute_async and job_status queue and follow it; status reads provider processing; recovery and resume continue an interrupted upload within its original review, never an uncertain part. ' +
+    'prepare fetches and encrypts the exact file for a 30-minute review (fit_to_platform:true converts it); execute uploads those frozen bytes after explicit confirmation; execute_async and job_status queue and follow it; status reads provider processing; recovery and resume continue an interrupted upload within its original review, never an uncertain part. ' +
     'Other actions: plan (per-account variants), prepare_batch and execute_batch (ten files), drive_folder, import_drive, variant, inspect_eligibility (checks a file against a placement before any upload), prepare_library, reuse, cancel, list, library, asset, asset_usage (current Meta, Google and Snapchat references to an uploaded asset), asset_performance, save_asset_metadata, and retain_source and remove_source (workspace owner only). ' +
     'Supports PNG/JPEG and MP4/MOV. ' +
     'Confirmation: confirmed:true for execute, execute_batch, resume, execute_async, save_asset_metadata (operator); retain_source, remove_source (owner). ' +

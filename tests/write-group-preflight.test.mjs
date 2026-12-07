@@ -100,12 +100,12 @@ test('a group whose parts cannot all fit one review window is refused at prepare
   const f = googleBudgetFixture();
   process.env.AMCP_WRITE_GROUP_PART_SECONDS = '120';
   try {
-    // Eight parts of two minutes each cannot fit the fifteen-minute group window (r25-review-window).
-    const refused = await f.creates(200, each);
+    // Sixteen parts of two minutes each cannot fit the 30-minute window (r25-review-window; owner 2026-12-07 made it 30 minutes, so eight parts now fit).
+    const refused = await f.creates(400, each);
     assert.equal(refused.error.code, 'WRITE_GROUP_TOO_LONG', JSON.stringify(refused.error));
     assert.equal(refused.error.details.seconds_per_part, 120);
-    assert.equal(refused.error.details.parts, 8);
-    assert.equal(refused.error.details.review_window_seconds, 900);
+    assert.equal(refused.error.details.parts, 16);
+    assert.equal(refused.error.details.review_window_seconds, 1800);
     assert.equal(refused.error.category, 'request');
     assert.equal(f.writes.length, 0);
   } finally {
@@ -114,22 +114,22 @@ test('a group whose parts cannot all fit one review window is refused at prepare
   }
 });
 
-test('r25-review-window: a single review lasts five minutes, a part of a group fifteen, and three parts of two minutes now fit', async () => {
+test('r25-review-window: a single review and a part of a group both last 30 minutes (owner 2026-12-07), and three parts of two minutes fit', async () => {
   const f = googleBudgetFixture();
   process.env.AMCP_WRITE_GROUP_PART_SECONDS = '120';
   try {
     const single = await f.creates(1, each);
     assert.equal(single.success, true, JSON.stringify(single).slice(0, 400));
-    assert.equal(single.data.expires_in_seconds, 300);
+    assert.equal(single.data.expires_in_seconds, 1800);
     const left = id => f.store.document(f.actor.tenantId, 'write_review', id).expires_at - Date.now();
-    assert.ok(left(single.data.review_id) <= 300000 && left(single.data.review_id) > 280000);
+    assert.ok(left(single.data.review_id) <= 1800000 && left(single.data.review_id) > 1780000);
     const group = await f.creates(60, each);
     assert.equal(group.success, true, JSON.stringify(group).slice(0, 400));
     assert.equal(group.data.parts.length, 3);
     for (const p of group.data.parts) {
-      assert.ok(left(p.review_id) > 880000 && left(p.review_id) <= 900000, 'each part lasts fifteen minutes');
+      assert.ok(left(p.review_id) > 1780000 && left(p.review_id) <= 1800000, 'each part lasts 30 minutes');
     }
-    assert.ok(group.data.expires_in_seconds > 300, 'the group window is longer than a single review');
+    assert.ok(group.data.expires_in_seconds > 300, 'the group lasts longer than the old single window');
   } finally {
     delete process.env.AMCP_WRITE_GROUP_PART_SECONDS;
     f.close();

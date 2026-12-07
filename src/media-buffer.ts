@@ -34,6 +34,40 @@ export function mediaTooLarge(maximum: number, size?: number): MirrorError {
         {size: mebibytes(size), maximum: mebibytes(maximum)},
       );
 }
+/** HTTP 500, 502, 503 and 504 are a host's temporary trouble, never a sign that a file is private (r25-media-staging-2, owner 2026-12-07). */
+export const isTransientStatus = (status: number) => [500, 502, 503, 504].includes(status);
+/** Waits before the first and second retry: 1 second in all, far inside the 45 seconds a media lease lasts without progress. */
+const TRANSIENT_BACKOFF_MS = [250, 750];
+/** Sends the same request again, at most twice, while the host answers a transient status; the last answer is returned as it is. */
+export async function retryTransient(send: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await send();
+    if (!isTransientStatus(response.status) || attempt >= TRANSIENT_BACKOFF_MS.length) return response;
+    response.body?.cancel().catch(() => {});
+    await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, TRANSIENT_BACKOFF_MS[attempt]);
+      timer.unref();
+      signal?.addEventListener('abort', done, {once: true});
+    });
+  }
+}
+/** The refusal for a download whose host kept answering a transient status: retryable, and clear that sharing is not the cause. */
+export const temporaryDownloadRefusal = (code: string, host: string, status: number) =>
+  new MirrorError(
+    code,
+    host +
+      ' had a temporary problem (HTTP ' +
+      status +
+      '), so the file was not downloaded. The file’s sharing is not the cause. Try again in a moment.',
+    {reason: 'temporary', http_status: status, retry_after_ms: 5000},
+    503,
+    true,
+  );
 /**
  * How long a download may go without a byte before AMCP gives up on it (r25-media-drive-large, lead decision 2026-11-19):
  * under the 45 seconds a media lease lasts without progress, so a stalled download ends before its lease does.

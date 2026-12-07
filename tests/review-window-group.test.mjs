@@ -7,7 +7,7 @@ import {NativeTransport} from '../dist/src/transport.js';
 
 /**
  * r25-review-window (friction 1, step B): a group of 26 Snapchat creative updates is two parts. Creatives can be shared, so this login's observation
- * of each lasts five minutes, shorter than the 15-minute group window. When it lapsed while the group waited, execute renews it from the account's
+ * of each lasts five minutes, shorter than the 30-minute review window. When it lapsed while the group waited, execute renews it from the account's
  * own list narrowed to that ID and goes on; an ID the account no longer lists (it moved) refuses the whole group before part 1, with nothing sent.
  */
 const SNAP = '13131313-1313-4131-8131-131313131313',
@@ -172,19 +172,47 @@ test('a creative the account no longer lists refuses the whole group before part
   }
 });
 
-test('outside a group a lapsed observation is still refused at execute and never renewed', async () => {
-  const f = fixture();
+// Owner 2026-12-07: a single review lasts 30 minutes too, so its execute renews a lapsed observation like a group part (reads only; no write re-sent).
+test('a single review confirmed at minute 20, its observation lapsed, renews it from the account list and sends once', async () => {
+  const f = fixture(),
+    real = Date.now;
   try {
     f.observe();
     const single = await f.single({...f.creatives.get('creative1'), name: 'Renamed one'});
     assert.equal(single.success, true, JSON.stringify(single).slice(0, 400));
+    assert.equal(single.data.expires_in_seconds, 1800);
     f.lapse();
+    Date.now = () => real() + 20 * 60000;
     const before = f.lists.length;
-    const refused = await f.execute(single);
-    assert.equal(refused.error?.code, 'RESOURCE_SCOPE_REQUIRED', JSON.stringify(refused).slice(0, 400));
-    assert.equal(f.lists.length, before, 'no list was read');
+    const done = await f.execute(single);
+    assert.equal(done.success, true, JSON.stringify(done).slice(0, 600));
+    assert.ok(f.lists.length > before, 'the account list was read again');
+    assert.deepEqual(f.writes, [1], 'the write is sent once');
+  } finally {
+    Date.now = real;
+    f.store.close();
+  }
+});
+
+test('a single review still refuses after minute 30, and when its creative moved or its state changed', async () => {
+  const f = fixture(),
+    real = Date.now;
+  try {
+    f.observe();
+    const late = await f.single({...f.creatives.get('creative1'), name: 'Renamed one'});
+    Date.now = () => real() + 31 * 60000;
+    assert.equal((await f.execute(late)).error?.code, 'REVIEW_EXPIRED');
+    Date.now = real;
+    const moved = await f.single({...f.creatives.get('creative2'), name: 'Renamed two'});
+    f.lapse();
+    f.moved.add('creative2');
+    assert.equal((await f.execute(moved)).error?.code, 'RESOURCE_SCOPE_REQUIRED');
+    const changed = await f.single({...f.creatives.get('creative3'), name: 'Renamed three'});
+    f.creatives.set('creative3', {...f.creatives.get('creative3'), headline: 'Changed after review'});
+    assert.equal((await f.execute(changed)).error?.code, 'STATE_CHANGED');
     assert.deepEqual(f.writes, []);
   } finally {
+    Date.now = real;
     f.store.close();
   }
 });

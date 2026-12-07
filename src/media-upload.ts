@@ -5,7 +5,7 @@ import {MirrorError} from './errors.js';
 import {askModeFill, reviewApprovalPolicy, unlistedFlagRefusal} from './write-approval.js';
 import {fail} from './family-kit.js';
 import {violationSet} from './violation-set.js';
-import {reviewWindowMs} from './review-window.js';
+import {reviewWindowMs, singleReviewWindowMs} from './review-window.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
 import {Store, MEDIA_LEASE_MS} from './store.js';
@@ -101,7 +101,7 @@ const configured = (name: string, fallback: number, min: number, max: number) =>
 };
 /**
  * After its claim a transfer may continue this long (AMCP_MEDIA_TRANSFER_WINDOW_MINUTES, 5–180, default 60), always
- * within a website upload's absolute 30-minute deadline; the five-minute review governs confirmation only (MED-01 D).
+ * within a website upload's absolute 30-minute deadline; the 30-minute review governs confirmation only (MED-01 D).
  * Read with the throughput floor below in src/transport.ts, which limits each upload request by the same two (r25-mf-jobs F8).
  */
 export {MEDIA_TRANSFER_WINDOW_MS};
@@ -150,7 +150,7 @@ export const mediaTransferDeadline = (p: Pick<UploadPlan, 'upload_expires_at'>, 
 export const mediaTool = {
   name: 'amcp_media',
   description:
-    'Use this to put an image or video into an ad account as a reviewed upload: a file uploaded on the AMCP website (source_id; list returns them under sources), a public HTTPS link (source_url), or a public or selected private Google Drive file (drive_url). prepare fetches and encrypts the exact file for a five-minute review, capped by the original website upload’s absolute 30-minute deadline; fit_to_platform:true first scales media larger than 1080 on its short side or 1920 on its long side down to fit (never cropped), re-encodes an image above the platform limit and converts MOV to MP4 for X and LinkedIn, and request.transform says what changed; execute uploads those frozen bytes after explicit confirmation. Supports PNG/JPEG and MP4/MOV across Meta, TikTok, Snapchat, Google Ads, LinkedIn, X and DV360 (X/LinkedIn video: MP4). Google videos are uploaded as UNLISTED on the account Google-managed YouTube channel. Normal native media actions and platform_media_upload use this same server transfer; the MCP client never downloads bytes. status reads provider processing state; prepare_library reviews adding an X video to its account library once processing succeeds. Never publishes ads or posts. Uses operator role, account write grants and durable idempotency. Files up to the configured media limit (128 MiB by default) with lower platform image limits. Private files use a separate selected Google Drive connection. variant creates an encrypted, expiring preview with explicit contain/crop presets; prepare accepts variant_id. execute_async queues the frozen confirmed review; job_status shows durable progress. list returns account-scoped receipts and current temporary/retained sources. Website uploads, their thumbnails, variants and review copies expire 30 minutes after upload starts and cannot be retained; provider-hosted assets and metadata receipts are separate. retain_source makes an encrypted durable copy of one separately imported link/Drive original only for a current workspace owner, with source_id, confirmed:true and the exact expected_sha256; it keeps the temporary upload expiry and shares the unchanged file count/byte quota. Returned lib- source IDs work wherever source_id is accepted. remove_source permanently removes a retained original only with current owner authority, confirmed:true and its exact expected_sha256; provider uploads, historical receipts, frozen reviews and existing backups are separate. library searches retained metadata with search/tag/account filters and identity-bound cursors; asset shows exact verified campaign usage and current source expiry. asset_usage reads bounded current Meta v26 scalar image/video references (1–100 ads per page with an exact encrypted cursor) or complete Google v25 original-image asset links (1–1000 links, default 50, no cursor) in the original upload account, including ads outside retained plans. Google requires the exact account asset resource and uploaded SHA-256, adwords and current account access; its default ad_images view covers App, Demand Gen and Responsive Search. Explicit reference_view performance_max separately reads configured Performance Max image asset-group links, with native enabled/paused/removed status and exact group/campaign identity; asset groups are not individual ads. Explicit reference_view performance_max_brand separately inspects campaign-level LOGO/LANDSCAPE_LOGO links with explicitly enabled brand guidelines and exact Performance Max campaign identity; campaign links are not ads or asset groups. Responsive Display, Google video and other associations remain outside these views. Complete repeated collections and bracketed asset/customer reads must match; missing enabled flags/types stay unknown and removed links are counted separately. Meta requires ads_read or ads_management and current account access; reads require no upload write grant. Missing formats, historical assignment, delivery and performance attribution remain unknown. Keep the original asset, identity and login exact. Preserve page size and cursor for Meta; Google requires a fresh complete bounded read. Snapchat image/video asset_usage also supports the original-account snapchat_top_snap view: exact account/media UUIDs and uploaded SHA-256, current Snapchat Marketing API permission, complete repeated creative collections and bracketed original account/media observations. limit bounds all examined creatives at 1–1000 (default 50); each original-media discovery is capped at 1000 media rows. Native page size is 50. One read shares 84 attempts, 4102 rows, 8 MiB and 60 seconds. Any cursor, partial collection, changed source or foreign identity is refused. Only literal creative.top_snap_media_id is inspected; creative packaging/review and media-processing statuses do not establish ad delivery. Nested media, icons, previews, dynamic templates, lead-form media and other associations remain outside this view. It creates no snapshot or ownership/write grant and needs no upload write grant. This creates no plan or provider mutation. asset_performance lists compatible guided Meta, Google Ads, Snapchat or standard TikTok ad snapshots (LinkedIn: creative snapshots), or joins exact verified ad IDs (LinkedIn: exact sponsoredCreative URNs, never converted) with asset_id, plan_id and report_id; Google preserves the full customer/ad-group/ad resource identity and Smart+ remains separate; it preserves measurement definitions and does not establish historical creative assignment. save_asset_metadata updates local names/tags with operator role, confirmed:true and current metadata_revision passed as revision (0 when absent); it never changes provider media. recovery exposes safe continuation; resume supports Google video offsets and LinkedIn confirmed-part boundaries within the original review, never an uncertain part or finalization. reuse requires a fresh provider availability check. DV360 uploads creative assets by default; dv360_target ad_asset uploads a PNG/JPEG image (up to 5120 KB) as a Demand Gen image ad asset, optionally labelled with synthetic_content, and returns its assetId. inspect_eligibility checks source dimensions, duration and codec against a placement preset before any provider upload; it does not certify provider policy approval.',
+    'Use this to put an image or video into an ad account as a reviewed upload: a file uploaded on the AMCP website (source_id; list returns them under sources), a public HTTPS link (source_url), or a public or selected private Google Drive file (drive_url). prepare fetches and encrypts the exact file for a 30-minute review, capped by the original website upload’s absolute 30-minute deadline; fit_to_platform:true first scales media larger than 1080 on its short side or 1920 on its long side down to fit (never cropped), re-encodes an image above the platform limit and converts MOV to MP4 for X and LinkedIn, and request.transform says what changed; execute uploads those frozen bytes after explicit confirmation. Supports PNG/JPEG and MP4/MOV across Meta, TikTok, Snapchat, Google Ads, LinkedIn, X and DV360 (X/LinkedIn video: MP4). Google videos are uploaded as UNLISTED on the account Google-managed YouTube channel. Normal native media actions and platform_media_upload use this same server transfer; the MCP client never downloads bytes. status reads provider processing state; prepare_library reviews adding an X video to its account library once processing succeeds. Never publishes ads or posts. Uses operator role, account write grants and durable idempotency. Files up to the configured media limit (128 MiB by default) with lower platform image limits. Private files use a separate selected Google Drive connection. variant creates an encrypted, expiring preview with explicit contain/crop presets; prepare accepts variant_id. execute_async queues the frozen confirmed review; job_status shows durable progress. list returns account-scoped receipts and current temporary/retained sources. Website uploads, their thumbnails, variants and review copies expire 30 minutes after upload starts and cannot be retained; provider-hosted assets and metadata receipts are separate. retain_source makes an encrypted durable copy of one separately imported link/Drive original only for a current workspace owner, with source_id, confirmed:true and the exact expected_sha256; it keeps the temporary upload expiry and shares the unchanged file count/byte quota. Returned lib- source IDs work wherever source_id is accepted. remove_source permanently removes a retained original only with current owner authority, confirmed:true and its exact expected_sha256; provider uploads, historical receipts, frozen reviews and existing backups are separate. library searches retained metadata with search/tag/account filters and identity-bound cursors; asset shows exact verified campaign usage and current source expiry. asset_usage reads bounded current Meta v26 scalar image/video references (1–100 ads per page with an exact encrypted cursor) or complete Google v25 original-image asset links (1–1000 links, default 50, no cursor) in the original upload account, including ads outside retained plans. Google requires the exact account asset resource and uploaded SHA-256, adwords and current account access; its default ad_images view covers App, Demand Gen and Responsive Search. Explicit reference_view performance_max separately reads configured Performance Max image asset-group links, with native enabled/paused/removed status and exact group/campaign identity; asset groups are not individual ads. Explicit reference_view performance_max_brand separately inspects campaign-level LOGO/LANDSCAPE_LOGO links with explicitly enabled brand guidelines and exact Performance Max campaign identity; campaign links are not ads or asset groups. Responsive Display, Google video and other associations remain outside these views. Complete repeated collections and bracketed asset/customer reads must match; missing enabled flags/types stay unknown and removed links are counted separately. Meta requires ads_read or ads_management and current account access; reads require no upload write grant. Missing formats, historical assignment, delivery and performance attribution remain unknown. Keep the original asset, identity and login exact. Preserve page size and cursor for Meta; Google requires a fresh complete bounded read. Snapchat image/video asset_usage also supports the original-account snapchat_top_snap view: exact account/media UUIDs and uploaded SHA-256, current Snapchat Marketing API permission, complete repeated creative collections and bracketed original account/media observations. limit bounds all examined creatives at 1–1000 (default 50); each original-media discovery is capped at 1000 media rows. Native page size is 50. One read shares 84 attempts, 4102 rows, 8 MiB and 60 seconds. Any cursor, partial collection, changed source or foreign identity is refused. Only literal creative.top_snap_media_id is inspected; creative packaging/review and media-processing statuses do not establish ad delivery. Nested media, icons, previews, dynamic templates, lead-form media and other associations remain outside this view. It creates no snapshot or ownership/write grant and needs no upload write grant. This creates no plan or provider mutation. asset_performance lists compatible guided Meta, Google Ads, Snapchat or standard TikTok ad snapshots (LinkedIn: creative snapshots), or joins exact verified ad IDs (LinkedIn: exact sponsoredCreative URNs, never converted) with asset_id, plan_id and report_id; Google preserves the full customer/ad-group/ad resource identity and Smart+ remains separate; it preserves measurement definitions and does not establish historical creative assignment. save_asset_metadata updates local names/tags with operator role, confirmed:true and current metadata_revision passed as revision (0 when absent); it never changes provider media. recovery exposes safe continuation; resume supports Google video offsets and LinkedIn confirmed-part boundaries within the original review, never an uncertain part or finalization. reuse requires a fresh provider availability check. DV360 uploads creative assets by default; dv360_target ad_asset uploads a PNG/JPEG image (up to 5120 KB) as a Demand Gen image ad asset, optionally labelled with synthetic_content, and returns its assetId. inspect_eligibility checks source dimensions, duration and codec against a placement preset before any provider upload; it does not certify provider policy approval.',
   inputSchema: {
     type: 'object',
     required: ['action'],
@@ -1468,7 +1468,7 @@ export class MediaUploadService {
         linkedInMedia().assertResume(p, resumable, this.store.connectionCredentials(c), c.scopes);
       }
     }
-    // The five-minute review governs confirmation only. A resume continues within the transfer window set at the
+    // The 30-minute review governs confirmation only. A resume continues within the transfer window set at the
     // claim (MED-01 Stage D), which never outlasts a website upload's absolute deadline; older reviews keep theirs.
     const confirmBy = resuming ? (review.transfer_expires_at ?? review.expires_at) : review.expires_at;
     if (confirmBy <= Date.now()) fail('REVIEW_EXPIRED', 'Prepare and review the media again.');
@@ -1702,6 +1702,7 @@ export class MediaUploadService {
     if (['source_id', 'source_url', 'drive_url', 'variant_id', 'review_id'].some(k => shared[k] !== undefined))
       fail('INVALID_ARGUMENT', 'prepare_batch names each file inside files; the other arguments are shared.');
     const results: JsonObject[] = [];
+    let holders: JsonObject | undefined;
     for (const [index, item] of items.entries()) {
       try {
         if (!item || typeof item !== 'object' || Array.isArray(item))
@@ -1721,7 +1722,13 @@ export class MediaUploadService {
             : {index, ok: true, reused: true, result: r},
         );
       } catch (e) {
-        results.push({index, ...this.failure(e)});
+        const {ok, error} = this.failure(e);
+        // The holders of a full pool are the same for every refused file: given once, at the batch level (r25-media-staging-2).
+        if (Array.isArray(error.details?.holders)) {
+          const {holders: list, holders_total: total, ...rest} = error.details as JsonObject;
+          holders ??= {holders: list, holders_total: total ?? null};
+          results.push({index, ok, error: {...error, details: {...rest, holders_in: 'holders'}}});
+        } else results.push({index, ok, error});
       }
     }
     const reviewIds = results.filter(r => r.review_id).map(r => r.review_id);
@@ -1731,6 +1738,7 @@ export class MediaUploadService {
       requested: items.length,
       prepared: reviewIds.length,
       failed: results.filter(r => !r.ok).length,
+      ...(holders ? holders : {}),
       results,
       ...(reviewIds.length
         ? {next_call: {tool: 'amcp_media', arguments: {action: 'execute_batch', review_ids: reviewIds}}}
@@ -1848,7 +1856,7 @@ export class MediaUploadService {
         : {}),
     };
   }
-  /** prepare: the exact file frozen for a five-minute review, with the account state it was reviewed against. */
+  /** prepare: the exact file frozen for a 30-minute review, with the account state it was reviewed against. */
   private async prepareUpload({input, actor}: MediaCall): Promise<JsonObject> {
     if (
       !platforms.includes(input.platform) ||
@@ -1867,12 +1875,15 @@ export class MediaUploadService {
     if (!/^[A-Za-z0-9_-]+$/.test(account)) fail('INVALID_ARGUMENT', 'Invalid account ID.');
     const c = this.access(actor, input.platform, account, input.connection_id),
       reviewId = randomUUID();
-    // A member of prepare_batch is a group's part: it gets the group window (src/review-window.ts), a single upload review the five minutes. A member
-    // that reuses a media ID already in the provider is checked at execute against that ID's five-minute ownership, which nothing renews here, so it
-    // keeps the five minutes (r25-review-window, review S3-1).
+    // A member of prepare_batch is a group's part: it gets the group window (src/review-window.ts), a single upload review the single window (both 30
+    // minutes since 2026-12-07). A review that reuses a media ID already in the provider is checked at execute against that ID's five-minute ownership
+    // observation, which nothing renews here, so it stays at five minutes, the observation's life (r25-review-window, review S3-1).
     let expires =
       Date.now() +
-      reviewWindowMs(undefined, this.batchRun.getStore() === true && input.existing_media_id === undefined);
+      Math.min(
+        reviewWindowMs(undefined, this.batchRun.getStore() === true),
+        input.existing_media_id === undefined ? Infinity : 300000,
+      );
     if (
       input.platform === 'linkedin' &&
       typeof input.owner_urn === 'string' &&
@@ -2921,7 +2932,9 @@ export class MediaUploadService {
       state,
       state_hash: reviewStateHash(state, reviewVolatile(plan.read.gateway)),
       fingerprint: sha256(stable({tenant: actor.tenantId, user: actor.userId, plan})),
-      expires_at: Date.now() + 300000,
+      // created_at, because the feeds otherwise take the time from expires_at less the old five-minute window.
+      created_at: Date.now(),
+      expires_at: Date.now() + singleReviewWindowMs,
     };
     this.store.transaction(() => {
       // Do not replace a concurrently prepared review after the asynchronous reads.

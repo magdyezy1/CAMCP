@@ -64,8 +64,8 @@ Measured on the review workstation (FFmpeg 9.0, i7-12700H), which other builds s
 A 60-second 2160p source took 113.6 s to fit to 1920 × 1080 and 86.6 s for a vertical crop (2026-10-11).
 
 The first run used 53% of the earlier 120-second limit, so `VIDEO_CONVERSION_TIMEOUT_MS` became 180 seconds, still
-inside the five-minute reservation a variant or review holds while it is prepared (a fit conversion also uses part of
-that review's five minutes). Under heavy load the earlier limit would have refused two variants, and the vertical
+inside the reservation a variant (5 minutes) or review (30 minutes) holds while it is prepared (a fit conversion also uses part of
+that time). Under heavy load the earlier limit would have refused two variants, and the vertical
 crop used 93% of the new one, so two conversions now do less work instead of the limit growing further (MED-04):
 
 - A video already stored at the preset's exact size as upright H.264 (yuv420p, square pixels) with AAC or no audio is

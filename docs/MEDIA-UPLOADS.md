@@ -78,7 +78,7 @@ Call `amcp_write`:
 }
 ```
 
-Preparation downloads on the server, checks format/size, encrypts the exact bytes, reads account configuration and returns a five-minute review with SHA-256 and `next_call`. Review the file details before following that call:
+Preparation downloads on the server, checks format/size, encrypts the exact bytes, reads account configuration and returns a 30-minute review with SHA-256 and `next_call`. Review the file details before following that call:
 
 ```json
 {

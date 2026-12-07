@@ -1,10 +1,13 @@
 import {
   declaredLength,
+  isTransientStatus,
   MEDIA_IDLE_MS,
   mediaDeadlineMs,
   mediaTooLarge,
   readChunk,
   readMediaBody,
+  retryTransient,
+  temporaryDownloadRefusal,
   type MediaDownloadLimits,
   type MediaSink,
 } from './media-buffer.js';
@@ -422,26 +425,30 @@ export async function downloadDriveMedia(
   for (;;) {
     if (!allowedDownload(url))
       throw new MirrorError('UNAPPROVED_MEDIA_SOURCE', 'Drive redirected outside its approved download hosts.');
-    let response: Response;
     // Each request has the idle time to be answered, as the body has between its pieces (lead review S4-1, 2026-11-20): a
     // request that is never answered would otherwise end only at the overall bound, longer than the 45 seconds a media
     // lease lasts. The time ends with the answer (the timer is cleared, not left to run out), because a fetch ties a body
     // to the signal it was given and a file that is still arriving must not be cut by it; the overall bound goes on.
-    const unanswered = new AbortController(),
-      waiting = setTimeout(() => unanswered.abort(), idleMs);
-    waiting.unref();
-    try {
-      response = await fetcher(url, {
-        redirect: 'manual',
-        signal: AbortSignal.any([signal, unanswered.signal]),
-        credentials: 'omit',
-        headers: {Accept: 'application/octet-stream'},
-      });
-    } catch {
-      throw new MirrorError('MEDIA_DOWNLOAD_FAILED', 'The Drive download failed or timed out.', {}, 502);
-    } finally {
-      clearTimeout(waiting);
-    }
+    // A 500, 502, 503 or 504 is asked again twice (r25-media-staging-2, owner 2026-12-07).
+    const target = url,
+      send = async () => {
+        const unanswered = new AbortController(),
+          waiting = setTimeout(() => unanswered.abort(), idleMs);
+        waiting.unref();
+        try {
+          return await fetcher(target, {
+            redirect: 'manual',
+            signal: AbortSignal.any([signal, unanswered.signal]),
+            credentials: 'omit',
+            headers: {Accept: 'application/octet-stream'},
+          });
+        } catch {
+          throw new MirrorError('MEDIA_DOWNLOAD_FAILED', 'The Drive download failed or timed out.', {}, 502);
+        } finally {
+          clearTimeout(waiting);
+        }
+      },
+      response = await retryTransient(send, signal);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       response.body?.cancel().catch(() => {});
       const location = response.headers.get('location');
@@ -475,6 +482,8 @@ export async function downloadDriveMedia(
             : undefined;
       }
       if (reason) throw driveUnavailable(reason, response.status);
+      if (isTransientStatus(response.status))
+        throw temporaryDownloadRefusal('DRIVE_FILE_UNAVAILABLE', 'Google Drive', response.status);
       throw new MirrorError(
         'DRIVE_FILE_UNAVAILABLE',
         'Make this Drive file downloadable by anyone with the link, then prepare again.',

@@ -126,7 +126,7 @@ test('a Reddit ad group budget raise is measured against the reviewed goal, incl
     assert.equal(small.data.spend_policy.requested_increase_decimal, '10000000');
     // Every Reddit write needs the spending acknowledgement; prepare says so before execute is attempted.
     assert.equal(small.data.execute_requirements.spend_change_confirmed, true);
-    assert.equal(small.data.expires_in_seconds, 300);
+    assert.equal(small.data.expires_in_seconds, 1800); // the review window, 30 minutes since 2026-12-07
     assert.equal(f.writes(), 0);
   } finally {
     f.store.close();
