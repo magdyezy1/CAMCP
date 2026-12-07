@@ -5,7 +5,7 @@
   "independent_extensions": [
     {
       "gateway": "microsoft_ads_native_action",
-      "actions": 81,
+      "actions": 102,
       "reviewed_mutation_actions": 20,
       "write_scope": "Search campaigns, ad groups, responsive search ads and keywords, campaign location criteria and ad extension associations",
       "reporting": "Native account-bound submit/poll with optional server CSV/TSV ZIP parsing and cached bounded pages; campaign overview normalizes Spend, Impressions, Clicks, Conversions and Revenue while retaining native metrics",
@@ -27,7 +27,7 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 605,
+      "modules": 608,
       "write_path_codes": 546,
       "documented_codes": 372,
       "family_codes": 131,
