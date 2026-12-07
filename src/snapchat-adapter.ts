@@ -43,6 +43,7 @@ import {
   snapchatScopedResource,
 } from './snapchat-scope.js';
 import {snapchatRoute} from './snapchat-business-api.js';
+import {resolveSnapchatAttached} from './snapchat-attached.js';
 // Writes and campaigns (wave 4c).
 import {
   buildSnapchatLeadRecipe,
@@ -447,6 +448,8 @@ const snapchatCatalog: CatalogHooks = Object.freeze({aliases: snapchatActionAlia
 export const snapchatHooks: ProviderHooks = Object.freeze({
   gateway: 'snapchat_native_action',
   catalog: snapchatCatalog,
+  // A creative create that names no public profile gets the account's one stored profile (r25-snap-profile).
+  automatic: Object.freeze({resolve: resolveSnapchatAttached}),
   // Its ads, their creatives' ownership and their previews for amcp_ad_previews (src/ad-previews.ts).
   previews: snapchatAdPreviews,
   signedLinkFields: (plan: CompiledRequest) =>

@@ -2146,6 +2146,10 @@ review, or a read's answer) says so; several are `TIKTOK_IDENTITY_CHOICE_REQUIRE
 with only those candidates in `details.candidates`, one ready call for each and none that chooses, so ask the user which one; none says what TikTok
 lacks. A value you give is never changed, and a stored row only chooses: TikTok's own read is the proof.
 
+Snapchat: a SNAP_AD or REMINDER creative create that leaves out `profile_properties.profile_id` gets the one public profile the login stored for the ad account
+(Snap's sharing policies read, which Snap allowlists and which needs AMCP_SNAPCHAT_PROFILE_API); several are `SNAPCHAT_PROFILE_CHOICE_REQUIRED` with only those
+candidates, a list read to its end with none is refused with the reason, a list never read or not finished (every login without Snap's allowlist) leaves the request as you wrote it for Snap to decide, and a profile you give is never changed. Snap checks the profile when the creative is written.
+
 - The launch, Search and Smart+ packs fill `identity_id`, with its `identity_type` and `identity_authorized_bc_id` (TT_USER, or BC_AUTH_TT whose Business
   Center the list names), and `pixel_id` for a conversion goal. Give `identity_id` alone and its type and Business Center come from the same row. The
   pack's own preflight reads stay the proof.

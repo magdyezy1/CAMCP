@@ -139,9 +139,10 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-name-uniqueness (2026-12-04) adds two hints to src/errors.ts (NAME_ALREADY_USED, and STATE_CHANGED with details.reason name_taken): 231 + 2 = 233 in all, 230 + 2 = 232 without the inventory hint.
   // Package r25-billing-remedy (2026-12-05) adds three hints to src/errors.ts (the billing refusal, in three sentences): 233 + 3 = 236 in all, 232 + 3 = 235 without the inventory hint.
   // Package r25-tiktok-error-truths (2026-12-06) adds one hint to src/errors.ts (the allowlist-only refusal of code 40002): 236 + 1 = 237 in all, 236 without the inventory hint.
-  assert.equal(hints.size, 237);
+  // Package r25-snap-profile (2026-12-07) adds one remedy to Snapchat's own table (SNAPCHAT_PROFILE_CHOICE_REQUIRED): 237 + 1 = 238 in all, 237 without the inventory hint.
+  assert.equal(hints.size, 238);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 236);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 237);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);
