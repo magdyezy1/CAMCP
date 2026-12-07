@@ -144,6 +144,7 @@ test('each provider declares exactly the review hooks of the parts the review na
       // r25-name-uniqueness (2026-12-04): a campaign create's name, read before it is sent (src/tiktok-name-lookup.ts).
       'nameLookup',
       'operation',
+      'prerequisiteLookups', // r25-undecided-prereq (2026-12-07): the offline event sets an ad names, read before it is stored (src/tiktok-offline-sets.ts).
       'prerequisites',
       // The rejected outcome (r25-m2-refusal, L1-07): TikTok's closed set of return codes in an HTTP 200 answer.
       'rejectionIsNonApplied',
