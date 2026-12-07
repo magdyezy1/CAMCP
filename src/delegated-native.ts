@@ -662,6 +662,7 @@ export class DelegatedNativeCompiler {
       method: route.method,
       origin: route.origin,
       path,
+      pathTemplate: route.path,
       query,
       queryArrayEncoding: 'repeat',
       ...(bodyAllowed ? {body} : {}),

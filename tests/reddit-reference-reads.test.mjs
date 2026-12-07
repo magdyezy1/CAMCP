@@ -68,8 +68,8 @@ const answers = {
   },
   '/api/v3/profiles/t2_profile1/creative_assets': {data: [{result: asset}], pagination: none},
   '/api/v3/creative_assets/t2_profile1-IMAGE-1': {data: asset},
-  '/api/v3/profiles/t2_profile1/creative_assets/uploads': {data: [{id: 'item-0001', status: 'PROCESSING_MEDIA'}]},
-  '/api/v3/creative_assets/uploads/item-0001': {data: {id: 'item-0001', status: 'PROCESSING_MEDIA'}},
+  '/api/v3/profiles/t2_profile1/creative_assets/uploads': {data: [{id: 'upload-0001', status: 'PROCESSING_MEDIA'}]},
+  '/api/v3/creative_assets/uploads/upload-0001': {data: {id: 'upload-0001', status: 'PROCESSING_MEDIA'}},
 };
 function fixture(t) {
   const store = new Store(':memory:', Buffer.alloc(32, 93).toString('base64'));
@@ -328,7 +328,7 @@ test('creative assets and uploads are readable only through a profile of the acc
     'RESOURCE_SCOPE_REQUIRED',
   );
   assertRefused(
-    await f.read('LIST_CREATIVE_ASSET_UPLOADS', {...account, params: {profile_id: 't2_profile1', id: ['item-0001']}}),
+    await f.read('LIST_CREATIVE_ASSET_UPLOADS', {...account, params: {profile_id: 't2_profile1', id: ['upload-0001']}}),
     'RESOURCE_SCOPE_REQUIRED',
   );
   assert.equal(f.requests.length, 0);
@@ -367,15 +367,17 @@ test('creative assets and uploads are readable only through a profile of the acc
   );
   // An upload by ID needs the profile's own upload list to have shown it.
   assertRefused(
-    await f.read('GET_CREATIVE_ASSET_UPLOAD', {...account, params: {id: 'item-0001'}}),
+    await f.read('GET_CREATIVE_ASSET_UPLOAD', {...account, params: {id: 'upload-0001'}}),
     'RESOURCE_SCOPE_REQUIRED',
   );
-  ok(await f.read('LIST_CREATIVE_ASSET_UPLOADS', {...account, params: {profile_id: 't2_profile1', id: ['item-0001']}}));
-  assert.equal(f.requests.at(-1).url.searchParams.get('id'), 'item-0001');
-  ok(await f.read('GET_CREATIVE_ASSET_UPLOAD', {...account, params: {id: 'item-0001'}}));
-  assert.equal(f.requests.at(-1).url.pathname, '/api/v3/creative_assets/uploads/item-0001');
+  ok(
+    await f.read('LIST_CREATIVE_ASSET_UPLOADS', {...account, params: {profile_id: 't2_profile1', id: ['upload-0001']}}),
+  );
+  assert.equal(f.requests.at(-1).url.searchParams.get('id'), 'upload-0001');
+  ok(await f.read('GET_CREATIVE_ASSET_UPLOAD', {...account, params: {id: 'upload-0001'}}));
+  assert.equal(f.requests.at(-1).url.pathname, '/api/v3/creative_assets/uploads/upload-0001');
   assertRefused(
-    await f.read('GET_CREATIVE_ASSET_UPLOAD', {...account, params: {id: 'item-0002'}}),
+    await f.read('GET_CREATIVE_ASSET_UPLOAD', {...account, params: {id: 'upload-0002'}}),
     'RESOURCE_SCOPE_REQUIRED',
   );
 });

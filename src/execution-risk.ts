@@ -7,6 +7,45 @@ import {familyOf} from './reviewed-families.js';
 import {personalDataRead} from './personal-data.js';
 import {statusFields} from './spend-effects.js';
 
+const words = (text: string) =>
+  text
+    .replace(/([a-z])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[\/_:.-]+/);
+/**
+ * The words the write-word check below reads in a path (lead decision, 2026-12-07, r25-m8-reddit-reads: a caller's ID that
+ * contains "upload" made GET /creative_assets/uploads/{id} a write). What the check protects: a route the catalog calls a read
+ * must not be a mutation by its path, and a path value must not smuggle a verb into one (Google's `customers/1:mutate`, a
+ * multi-segment `{+name}` path). So the words come from the route's own template (`plan.pathTemplate`, set by the compilers from
+ * the catalogue, never from arguments), from the values of its multi-segment placeholders, and from the verb after a colon in a
+ * single-segment value. A plain ID such as `upload-0001` is data, not a verb. A path that is not an instance of its template,
+ * or a plan with no template, is read as before: every word of the filled path.
+ */
+function pathWords(plan: CompiledRequest, pathname: string): string[] {
+  const template = plan.pathTemplate;
+  if (!template) return words(pathname);
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const literals: string[] = [],
+    multi: boolean[] = [];
+  let pattern = '^',
+    last = 0;
+  for (const m of template.matchAll(/\{(\+?)[^{}]+\}/g)) {
+    const literal = template.slice(last, m.index);
+    literals.push(literal);
+    multi.push(m[1] === '+' || m[0].includes('='));
+    pattern += escape(literal) + (multi.at(-1) ? '(.+)' : '([^/]+)');
+    last = m.index + m[0].length;
+  }
+  const tail = template.slice(last);
+  const match = new RegExp(pattern + escape(tail) + '$').exec(pathname);
+  if (!match) return words(pathname);
+  const found = [...literals, tail].flatMap(words);
+  match.slice(1).forEach((value, i) => {
+    if (multi[i]) found.push(...words(value!));
+    else if (value!.includes(':')) found.push(...words(value!.slice(value!.lastIndexOf(':') + 1)));
+  });
+  return found;
+}
 /**
  * Whether a compiled request is a read by its own shape, not by the catalog's read-only flag (ARC-01 phase B: each
  * provider's documented exceptions are its adapter's read classification, src/<provider>-adapter.ts). Read-only
@@ -29,10 +68,7 @@ export function independentlyReadOnly(plan: CompiledRequest): boolean {
   }
   pathname = reads?.classifiedPath?.(plan) ?? pathname;
   if (/[?#\r\n\\]/.test(pathname)) return false;
-  const tokens = pathname
-    .replace(/([a-z])([A-Z])/g, '$1_$2')
-    .toLowerCase()
-    .split(/[\/_:.-]+/);
+  const tokens = reads?.classifiedPath ? words(pathname) : pathWords(plan, pathname);
   if (
     !qualifiedProviderRead(plan) &&
     !reads?.wordExempt?.(plan) &&
