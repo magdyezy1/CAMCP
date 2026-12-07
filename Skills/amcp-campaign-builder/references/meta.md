@@ -33,6 +33,14 @@ Meta's v26.0 changelog (read 2026-09-29) adds behavior the SDK comparison cannot
   or detailed targeting (`flexible_spec`, interests, behaviors and the other detailed fields) without that choice are
   refused with `META_ADVANTAGE_AUDIENCE_REQUIRED` (`details.relaxable_targeting` names them). Ask the user whether
   Meta may widen the audience (1) or not (0); never pick for them.
+- Ad set `promoted_object` (owner's live build, 2026-12-07): a LANDING_PAGE_VIEWS ad set whose `promoted_object` holds only
+  a `pixel_id` is refused before any request with `META_PROMOTED_OBJECT_INVALID` (Meta answers error subcode 1885014).
+  Leave `promoted_object` out; to track the pixel, put it on the ad as `tracking_specs: [{"action.type":
+["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]`. If Meta refuses `product_set_id` in an ad set's
+  `promoted_object` (subcode 3858846), leave it out there and set `product_set_id` on the ad's creative.
+- Targeting read-back: Meta adds names to cities, regions, zips and interests, and the check ignores them (places by `key`
+  with the sent `radius` and `distance_unit`, interests and audiences by `id`, as sets; `location_types` ["home","recent"] is
+  Meta's default). A key, radius or interest Meta did not keep stays a difference.
 - Delivery estimates no longer return `daily_outcomes_curve`, `budget_guardrail` or `estimate_dau` (every version, since
   2026-10-27): a delivery_estimate read that names one in `fields` is refused with `META_FIELD_UNAVAILABLE`;
   `date_format` and root `?ids=` requests are refused.

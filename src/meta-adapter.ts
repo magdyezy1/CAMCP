@@ -16,7 +16,12 @@ import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
 import {fail} from './write-common.js';
-import {metaActionOverride, validateMetaCampaign, validateMetaV26} from './meta-contracts.js';
+import {
+  metaActionOverride,
+  validateMetaAdSetPromotedObject,
+  validateMetaCampaign,
+  validateMetaV26,
+} from './meta-contracts.js';
 import {extendMetaPostWorkflow} from './meta-post-extensions.js';
 import {metaRuleActions} from './meta-rule-routes.js';
 import {metaActivityActions} from './meta-activities.js';
@@ -68,6 +73,7 @@ import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './met
 import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
+import {metaTargetingAsSent} from './meta-targeting-readback.js';
 import {canonicalAssetFeedSpec, metaCreativeStoredLinks, metaCreativeStoredName} from './meta-creative-assets.js';
 import {metaActivationGates, metaActivationRecord, metaActivationSteps} from './meta-recipe-activation.js';
 import {metaPreflight} from './meta-preflight.js';
@@ -244,6 +250,8 @@ function observeMeta(plan: CompiledRequest, connection: Connection, id: string, 
 const sentCreativeNames = new WeakMap<CompiledRequest, string>();
 /** The object_story_spec a creative write sent, by its verification read: a bare-origin link Meta reads back with "/" is the sent link. */
 const sentCreativeStories = new WeakMap<CompiledRequest, JsonObject>();
+/** The targeting an ad set write sent, by its verification read: Meta's read adds names to places and interests (src/meta-targeting-readback.ts). */
+const sentTargetings = new WeakMap<CompiledRequest, JsonObject>();
 /** The read that shows a Meta write took effect: its node, read back with the fields the write sent. */
 function metaVerification(
   plan: CompiledRequest,
@@ -256,6 +264,14 @@ function metaVerification(
   if (!/^\d+$/.test(id)) return [];
   const expected = {...b};
   delete expected.execution_options;
+  // A form post may carry targeting as a JSON string: it is compared as the object it holds.
+  if (typeof expected.targeting === 'string')
+    try {
+      const parsed = JSON.parse(expected.targeting);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) expected.targeting = parsed;
+    } catch {
+      // Left as sent: a string that is no object is compared whole.
+    }
   if (expected.creative?.creative_id) expected.creative = {id: expected.creative.creative_id};
   // Meta's reference does not say whether a creative read returns destination_spec (the owner's condition of
   // 2026-09-29: verify it on read-back, else against the write response, never silently). The Advantage+ creative
@@ -276,6 +292,7 @@ function metaVerification(
         ].filter(field => Object.hasOwn(expected, field))
       : [];
   const verifyRead = read(metaPrefix + id, {fields: ['id', ...Object.keys(expected)].join(',')});
+  if (expected.targeting && typeof expected.targeting === 'object') sentTargetings.set(verifyRead, expected.targeting);
   // Meta appends its own suffix to a stored creative name (r25-fr-meta-fix F); the rename gets the same rule as a precaution.
   if ((creative || /^meta_creative(_id)?_update$/.test(plan.action)) && typeof expected.name === 'string')
     sentCreativeNames.set(verifyRead, expected.name);
@@ -395,6 +412,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
     request(plan: CompiledRequest) {
       validateMetaCampaign(plan);
       validateMetaV26(plan);
+      validateMetaAdSetPromotedObject(plan);
     },
     shape: Object.freeze({
       // Writes and campaigns (wave 4c): a creative's own contract, no budget schedules and no inline creatives, before
@@ -424,6 +442,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
       const sent = sentCreativeNames.get(read);
       if (sent !== undefined && Object.hasOwn(data, 'name'))
         data = {...data, name: metaCreativeStoredName(sent, data.name)};
+      const targeting = sentTargetings.get(read);
+      if (targeting !== undefined && Object.hasOwn(data, 'targeting'))
+        data = {...data, targeting: metaTargetingAsSent(targeting, data.targeting)};
       const story = sentCreativeStories.get(read);
       if (story !== undefined && Object.hasOwn(data, 'object_story_spec'))
         data = {...data, object_story_spec: metaCreativeStoredLinks(story, data.object_story_spec)};

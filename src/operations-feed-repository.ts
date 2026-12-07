@@ -7,6 +7,9 @@ import {writeFeedSQL} from './write-record-repository.js';
  * The Operations feed query (OPS-06, src/operations-feed.ts) in the store layer (ARC-02), moved here verbatim. It
  * projects only metadata in SQLite: never report rows, plan arguments, upload URLs, job inputs or results, encrypted
  * actor bindings, provider receipts or error messages. Every branch is bound to the one workspace.
+ * One exception (r25-meta-build-frictions, lead 2026-12-07): a write review projects `object_name`, the object's own name from the plan body
+ * (`name`, a Google create's `name`, a `data.name`), cut to 200 characters. The review summary already shows that name, the feed searches it
+ * (case-insensitively), and it is untrusted user or provider text like every other string here. No other plan argument is projected.
  */
 /** The document kinds the feed's first branch reads, in their order (each the record kind of an operation kind). */
 export const feedDocumentKinds = [

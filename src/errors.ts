@@ -464,6 +464,11 @@ function explainedRefusal(details: Record<string, unknown>): string | undefined 
   // Only Meta's wire profile sets `provider_subcode`.
   if (details.provider_subcode === 1798130)
     return 'Meta refuses an empty product set (error subcode 1798130). Add or correct a filter that matches at least one product the catalog holds today, then prepare a new review.';
+  // The owner's live build of 2026-12-07: both refused at the ad set (src/meta-contracts.ts checks the second before sending).
+  if (details.provider_subcode === 1885014)
+    return 'Meta refuses a pixel_id alone in the promoted_object of a LANDING_PAGE_VIEWS ad set (error subcode 1885014). Leave promoted_object out of the ad set; to track the pixel, put it on the ad as tracking_specs [{"action.type": ["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]. Then prepare a new review.';
+  if (details.provider_subcode === 3858846)
+    return 'Meta refused product_set_id in the ad set’s promoted_object (error subcode 3858846). Leave product_set_id out of the ad set’s promoted_object and put it on the ad’s creative (product_set_id in the adcreatives create), then prepare a new review.';
   const upstream = details.upstream,
     error = upstream && typeof upstream === 'object' ? (upstream as {error?: unknown}).error : undefined,
     meta = error && typeof error === 'object' ? (error as Record<string, unknown>) : undefined,

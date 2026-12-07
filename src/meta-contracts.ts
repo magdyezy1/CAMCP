@@ -41,6 +41,50 @@ export function validateMetaCampaign(plan: CompiledRequest) {
   if (creating) assertMetaBudgetSharing(plan, b);
 }
 
+/** The sentences for Meta's two promoted_object refusals (owner's live build, 2026-12-07); the remedy for the same subcodes says the same. */
+export const metaPixelOnlyLandingPageViewsFix =
+  'Leave promoted_object out of the ad set (Meta refuses a pixel_id alone on a LANDING_PAGE_VIEWS ad set, error subcode 1885014). To track the pixel, put it on the ad: tracking_specs [{"action.type": ["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]. Then prepare a new review.';
+export const metaProductSetOnAdFix =
+  'Meta refused product_set_id in the ad set’s promoted_object (error subcode 3858846). Leave product_set_id out of the ad set’s promoted_object and put it on the ad’s creative (product_set_id in the adcreatives create), then prepare a new review.';
+const adSetBodyPromoted = (body: JsonObject): JsonObject | undefined => {
+  let promoted = body.promoted_object;
+  if (typeof promoted === 'string')
+    try {
+      promoted = JSON.parse(promoted);
+    } catch {
+      return undefined;
+    }
+  return isObject(promoted) ? promoted : undefined;
+};
+/**
+ * A traffic ad set that optimizes for LANDING_PAGE_VIEWS and holds a promoted_object of a pixel_id alone: Meta refused it (error
+ * subcode 1885014, the owner's live build of 2026-12-07) and the ad set had to leave promoted_object out. The page of AdPromotedObject
+ * (https://developers.facebook.com/docs/marketing-api/reference/ad-promoted-object/, read 2026-12-07) says a pixel_id needs a
+ * custom_event_type; it names no goal for this, so the check is only the refused combination. product_set_id in the ad set's
+ * promoted_object is not refused here: the dynamic ads guide (https://developers.facebook.com/docs/marketing-api/dynamic-ads/get-started,
+ * read 2026-12-07) puts it there, so only Meta's own answer (subcode 3858846) is mapped, to a remedy.
+ */
+export function validateMetaAdSetPromotedObject(plan: CompiledRequest) {
+  if (plan.gateway !== 'meta_native_action' || plan.method !== 'POST') return;
+  if (!(adSetCreate(plan) || adSetUpdate(plan))) return;
+  const body = isObject(plan.body) ? plan.body : {},
+    promoted = adSetBodyPromoted(body);
+  if (body.optimization_goal !== 'LANDING_PAGE_VIEWS' || !promoted) return;
+  const held = Object.keys(promoted).filter(k => present(promoted[k]));
+  if (held.length !== 1 || held[0] !== 'pixel_id') return;
+  throw new MirrorError(
+    'META_PROMOTED_OBJECT_INVALID',
+    'Meta refuses a LANDING_PAGE_VIEWS ad set whose promoted_object holds only a pixel_id. Nothing was sent.',
+    {
+      field: 'promoted_object',
+      optimization_goal: 'LANDING_PAGE_VIEWS',
+      provider_error_subcode: 1885014,
+      source: 'https://developers.facebook.com/docs/marketing-api/reference/ad-promoted-object/',
+      next_action: metaPixelOnlyLandingPageViewsFix,
+    },
+  );
+}
+
 /** Meta's ad set budget sharing guide (read 2026-10-08): from v24.0 the choice is required for ad-set budgets. */
 export const metaBudgetSharingGuide =
   'https://developers.facebook.com/documentation/ads-commerce/marketing-api/bidding/guides/adset-budget-sharing';

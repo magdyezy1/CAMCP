@@ -33,6 +33,38 @@ function fixture() {
   const call = (args = {}, as = actor) => service.call('amcp_workspace', {action: 'operations', ...args}, as);
   return {store, service, connection, source, put, call};
 }
+// r25-meta-build-frictions (owner's live build, 2026-12-07): account_id "act_<n>" returned an empty page where "<n>" returned rows, and a search for the new
+// ad set's name found nothing. Synthetic IDs and names.
+test('operations takes an account filter in the provider’s documented forms and searches a review by the name of its object', async () => {
+  const f = fixture();
+  try {
+    f.put('write_review', 'review-1', {
+      user_id: actor.userId,
+      origin: 'standalone',
+      created_at: Date.now(),
+      expires_at: Date.now() + 300000,
+      connection_id: 'meta',
+      plan: {
+        gateway: 'meta_native_action',
+        accountId: '100',
+        action: 'meta_adset_create',
+        body: {name: 'Zebra Crossing Set'},
+      },
+    });
+    const ids = async args => {
+      const r = await f.call(args);
+      assert.equal(r.success, true, JSON.stringify(r));
+      return r.data.operations.map(o => o.id);
+    };
+    assert.deepEqual(await ids({account_id: '100', kind: 'write'}), ['review-1']);
+    assert.deepEqual(await ids({account_id: 'act_100', kind: 'write'}), ['review-1']);
+    assert.deepEqual(await ids({account_id: 'act_999', kind: 'write'}), []);
+    assert.deepEqual(await ids({search: 'zebra crossing', kind: 'write'}), ['review-1']);
+    assert.deepEqual(await ids({search: 'no such ad set', kind: 'write'}), []);
+  } finally {
+    f.store.close();
+  }
+});
 test('operations continues through every engine, keeps exact handoffs and never exposes source payloads', async () => {
   const f = fixture();
   try {
