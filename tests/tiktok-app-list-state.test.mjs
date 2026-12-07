@@ -105,15 +105,16 @@ test('a Smart+ app ad group prepares with TikTok’s app list (data.apps) as its
     const p = await f.prepare();
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
     assert.ok(f.state.appReads >= 1, 'the review read the app list');
-    // The review's own read of the list (its one state read, after the discovery's reads) answers without apps: refused as a failed read, nothing sent.
-    const first = f.state.appReads,
-      discovery = first - 1;
-    f.state.appsAnswer = k => (k > first + discovery ? {list: []} : undefined);
+    // r25-prepare-memo: the discovery's read of the list and the review's own state read are one request in a prepare, so an answer without apps
+    // reaches both: the app cannot be found, the prepare is refused and nothing is written.
+    const first = f.state.appReads;
+    f.state.appsAnswer = () => ({list: []});
     const refused = await f.prepare();
-    assertRefused(refused, 'STATE_READ_FAILED', {
+    assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {
       writes: () => f.writes.length,
-      message: /app list must confirm success/,
+      message: /app list for this advertiser could not be read/,
     });
+    assert.equal(f.state.appReads, first + 1, 'one read of the list in the whole prepare');
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();

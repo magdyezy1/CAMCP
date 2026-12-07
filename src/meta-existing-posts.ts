@@ -330,7 +330,7 @@ function project(row: unknown, ig: boolean, owner: string): JsonObject {
  * Graph scope exception or persistent object/write grant is created. */
 export async function fetchMetaExistingPosts(
   store: Store,
-  transport: NativeTransport,
+  transport: Pick<NativeTransport, 'request'>,
   credentials: CredentialProvider,
   args: JsonObject,
   actor: Actor,

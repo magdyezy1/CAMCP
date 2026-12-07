@@ -158,6 +158,8 @@ export interface CompiledRequest {
   readOnly: boolean;
   /** A read made once, never retried: the read of a claimed name, whose failure leaves the check unknown and the provider decides (r25-name-uniqueness, review S4-4). */
   singleAttempt?: boolean;
+  /** A read that is asked again on purpose inside one prepare (an authority or currency re-check): always sent, never kept (src/prepare-read-memo.ts, r25-prepare-memo). */
+  fresh?: true;
   destructive: boolean;
   requiresConfirmation: boolean;
   accountId?: string;
