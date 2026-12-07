@@ -327,6 +327,7 @@ test('the notes, listings, jobs, owner settings and legacy names the shared modu
     'meta_native_action',
     'tiktok_native_action',
     'snapchat_native_action',
+    'ga4_native_action', // r25-g58-live-fixes: its operation notes (the Measurement Protocol role) live in listing.operationNotes
   ]);
   assert.deepEqual({...providerHooks('snapchat_native_action').listing}, {defaultLimit: 25, cursorPages: true});
   // Provider jobs (src/effect-class.ts): Microsoft's report submission, as the effect taxonomy answered before.

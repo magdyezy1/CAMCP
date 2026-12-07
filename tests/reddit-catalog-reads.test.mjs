@@ -115,6 +115,10 @@ const answers = {
       future_field: secrets.future,
     },
   },
+  // r25-g58-live-fixes: the ad account's own record names its business (pinned v3 Ad Account, business_id); the business reads prove it from here.
+  '/api/v3/ad_accounts/t2_allowed': {
+    data: {id: 't2_allowed', name: 'Account t2_allowed', business_id: business, currency: 'USD', type: 'SELF_SERVE'},
+  },
   '/api/v3/ad_accounts/t2_allowed/profiles': {
     data: [{id: 't2_profile1', name: 'Profile', business_id: business}],
     pagination: none,
@@ -286,17 +290,13 @@ test('Get Me with no recognised answer is refused, not passed on', async t => {
   assert.equal(lines.join('\n').includes(secrets.email), false);
 });
 
-test('Query Ad Accounts needs a business a profile of the account names, and returns only this actor’s ad accounts', async t => {
+test('Query Ad Accounts needs a business the account’s own record names (read at once, r25-g58-live-fixes), and returns only this actor’s ad accounts', async t => {
   const f = fixture(t),
     body = {data: {roles: ['ADMIN']}},
     args = {...account, params: {business_id: business, 'page.size': 50}, payload: body};
-  const before = await f.read('QUERY_AD_ACCOUNTS_BY_BUSINESS', args);
-  assertRefused(before, 'RESOURCE_SCOPE_REQUIRED');
-  assert.equal(before.error.details.ownership_reads[0].arguments.arguments.action, 'LIST_PROFILES_BY_AD_ACCOUNT');
-  assert.equal(f.requests.length, 0);
-  ok(await f.read('LIST_PROFILES_BY_AD_ACCOUNT', {params: {ad_account_id: 't2_allowed'}}));
   const {result, lines} = await logged(() => f.read('QUERY_AD_ACCOUNTS_BY_BUSINESS', args));
   ok(result);
+  assert.equal(f.requests[0].url.pathname, '/api/v3/ad_accounts/t2_allowed', 'the account record proves the business');
   const sent = f.requests.at(-1);
   assert.equal(sent.method, 'POST');
   assert.equal(sent.url.pathname, '/api/v3/businesses/' + business + '/ad_accounts/query');
@@ -312,16 +312,18 @@ test('Query Ad Accounts needs a business a profile of the account names, and ret
   assert.equal(result.data.data.withheld.ad_accounts, 2);
   assert.ok(result.meta.untrusted_provider_content);
   assertNever(f, result, lines, [secrets.member, secrets.future, 't2_other', 'a2_third']);
-  // Another business is refused, as is the schema-breaking body (nothing sent).
+  // Another business is refused (the record names a different one), as is the schema-breaking body (the query itself is never sent): each
+  // costs only the read of the account's own record.
   assertRefused(
     await f.read('QUERY_AD_ACCOUNTS_BY_BUSINESS', {...args, params: {business_id: 'another-business'}}),
-    'RESOURCE_SCOPE_REQUIRED',
+    'ACCOUNT_SCOPE_MISMATCH',
   );
   assertRefused(
     await f.read('QUERY_AD_ACCOUNTS_BY_BUSINESS', {...args, payload: {data: {roles: ['NOT_A_ROLE']}}}),
     'INVALID_VENDOR_BODY',
   );
-  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests.length, 4);
+  assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
 });
 
 test('Query Ad Accounts shows every ad account the login holds, however many, and withholds the rest', async t => {
@@ -377,19 +379,26 @@ test('Query Funding Instruments returns only instruments an ad account’s own l
   assertNever(f, result, lines, [secrets.card]);
   assertRefused(
     await f.read('QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS', {...args, params: {business_id: 'another-business'}}),
-    'RESOURCE_SCOPE_REQUIRED',
+    'ACCOUNT_SCOPE_MISMATCH',
   );
 });
 
-test('the business gate did not move: its other reads stay refused, and a business reads nothing until a profile names it', async t => {
+test('the business gate did not move: its other reads stay refused, and a business no account record or profile names is read by nothing', async t => {
   const f = fixture(t);
   for (const action of ['GET_BUSINESS', 'LIST_AD_ACCOUNTS_BY_BUSINESS', 'LIST_PROFILES_BY_BUSINESS'])
     assertRefused(await f.read(action, {...account, params: {business_id: business}}), 'RESOURCE_SCOPE_REQUIRED');
+  assert.equal(f.requests.length, 0);
+  // r25-g58-live-fixes: when the account's record names no business, a typed one is left to the ownership rule as before.
+  f.respond(url =>
+    url.pathname === '/api/v3/ad_accounts/t2_allowed'
+      ? {data: {id: 't2_allowed', name: 'Account', currency: 'USD', type: 'SELF_SERVE'}}
+      : answers[url.pathname],
+  );
   assertRefused(
     await f.catalogRead('LIST_PRODUCT_CATALOGS', {...account, params: {business_id: business}}),
     'RESOURCE_SCOPE_REQUIRED',
   );
-  assert.equal(f.requests.length, 0);
+  assert.equal(f.requests.length, 1);
 });
 
 test('catalogs open through the business a profile names, and each ID is readable only once the list above it showed it', async t => {
@@ -412,7 +421,8 @@ test('catalogs open through the business a profile names, and each ID is readabl
   assertRefused(await f.catalogRead('GET_PRODUCT_CATALOG', catalogArgs('cat-0002')), 'RESOURCE_SCOPE_REQUIRED');
   assertRefused(await f.catalogRead('GET_PRODUCT_CATALOG', catalogArgs('cat-7777')), 'RESOURCE_SCOPE_REQUIRED');
   assertRefused(await f.catalogRead('LIST_PRODUCT_FEEDS', catalogArgs('cat-7777')), 'RESOURCE_SCOPE_REQUIRED');
-  assert.equal(f.requests.length, 3);
+  // The profile list, the account record (r25-g58-live-fixes), the catalog list and the one catalog.
+  assert.equal(f.requests.length, 4);
 });
 
 test('a refused catalog, feed or set read names the whole chain of lists and its own ID field; a business read keeps the one-step hint', async t => {
@@ -433,11 +443,17 @@ test('a refused catalog, feed or set read names the whole chain of lists and its
     );
     assert.equal(r.error.message.includes('LIST_PRODUCT_FEEDS'), !!rest, action);
   }
+  // A business the account's record does not name (r25-g58-live-fixes: the record is read first, so this is a record with none) keeps the one-step hint.
+  f.respond(url =>
+    url.pathname === '/api/v3/ad_accounts/t2_allowed'
+      ? {data: {id: 't2_allowed', name: 'Account'}}
+      : answers[url.pathname],
+  );
   const pixels = await f.read('LIST_PIXELS_BY_BUSINESS', {...account, params: {business_id: business}});
   assertRefused(pixels, 'RESOURCE_SCOPE_REQUIRED');
   assert.equal(pixels.error.details.field, undefined);
   assert.ok(pixels.error.message.includes('its account collection'));
-  assert.equal(f.requests.length, 0);
+  assert.equal(f.requests.length, 1);
 });
 
 async function opened(t) {

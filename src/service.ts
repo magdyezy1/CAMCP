@@ -1749,6 +1749,52 @@ export class MirrorService {
     });
   }
   /**
+   * What a native read of a delegated call leaves out that its provider's own record settles (`AutomaticHooks.completeRead`; Reddit's business_id,
+   * r25-g58-live-fixes). Runs before the call is compiled, never for a dry run (it sends nothing). The hook reads through `read`: a read-only GET,
+   * authorized by ScopeGuard before the login's token is fetched, with the actor, grants and login checked as for every page of a native read, and what
+   * its page names is learned by the guard as from a native read (so the read that finds the value is also the ownership observation).
+   */
+  private completedRead(
+    gateway: string,
+    call: JsonObject,
+    actor: Actor,
+  ): Promise<{arguments: JsonObject; found?: JsonObject} | undefined> {
+    const complete = providerHooks(gateway)?.automatic?.completeRead,
+      native = call.arguments as JsonObject;
+    if (!complete || native.dry_run === true) return Promise.resolve(undefined);
+    const connectionId = (native.connection_id ?? native.connectionId) as string | undefined,
+      scope = new ScopeGuard(this.registry, this.store);
+    let credentials: Credentials | undefined;
+    return complete(call, {
+      compile: input => this.delegatedCompiler.compile(gateway, input),
+      visible: () => {
+        try {
+          return this.store.resolveConnection(actor, gateway, undefined, connectionId).accounts;
+        } catch (e) {
+          if (e instanceof MirrorError) return [];
+          throw e;
+        }
+      },
+      read: async request => {
+        if (!request.readOnly || request.method !== 'GET')
+          throw new MirrorError(
+            'STATE_READ_UNSAFE',
+            'The read of an automatic resource must be a read-only GET.',
+            {},
+            500,
+          );
+        const current = this.store.resolveConnection(actor, request.gateway, request.accountId, connectionId);
+        scope.authorize(request, current);
+        credentials ??= await this.credentials.get(current);
+        const access = nativeAuthority(this.store, this.registry, actor, request, current, credentials),
+          result = await this.transport.request(request, access(), credentials, undefined, {beforeAttempt: access});
+        access();
+        scope.observe(request, current, result.data);
+        return result;
+      },
+    });
+  }
+  /**
    * The response controls of a native read. Under the v2 contract profile (V2-MCP-06) a read of a gateway that compiles its own
    * controls is compact when it is a list, unless the call says compact:false, and its rows are found by shape, so result_fields
    * and max_items work on every paging gateway, Google Ads included. Only the client's own call is shaped: the reads a workflow
@@ -1773,6 +1819,8 @@ export class MirrorService {
     actor: Actor,
     requestId: string = randomUUID(),
     review?: JsonObject,
+    // What the provider's completeRead found before the call was compiled (Reddit's business; r25-g58-live-fixes).
+    foundEarlier?: JsonObject,
   ): Promise<unknown> {
     assertProviderActionAvailable(plan);
     assertNotPersonalDataRead(plan);
@@ -1840,7 +1888,7 @@ export class MirrorService {
     // What the read leaves out and its provider names from the login itself (TikTok's Business Center of a catalog read) is found before
     // anything checks the read, and the answer says so (r25-tiktok-bc-auto, owner 2026-12-01). A dry run above sent nothing.
     const finding = this.found(plan, input, actor, connection),
-      found = finding ? await finding : undefined,
+      found = (finding ? await finding : undefined) ?? foundEarlier,
       scope = new ScopeGuard(this.registry, this.store),
       scopedId = scope.authorize(plan, connection);
     plan = nativeReadSteps.scoped(plan, scopedId);
@@ -2106,14 +2154,19 @@ export class MirrorService {
     }
     const afterMedia = workflow('after_media');
     if (afterMedia) return afterMedia();
-    if (this.delegatedCompiler.isNativeOperation(gateway, operation))
+    if (this.delegatedCompiler.isNativeOperation(gateway, operation)) {
+      // What the call leaves out that the provider's own record settles (Reddit's business_id) is found before the call is compiled.
+      const completed = await this.completedRead(gateway, {operation, arguments: args}, actor),
+        call = completed?.arguments ?? {operation, arguments: args};
       return this.runPlan(
-        this.delegatedCompiler.compile(gateway, {operation, arguments: args}),
-        args,
+        this.delegatedCompiler.compile(gateway, call),
+        call.arguments as JsonObject,
         actor,
         requestId,
-        {operation, arguments: args},
+        call,
+        completed?.found,
       );
+    }
     if (gateway === 'amcp_native_action' && reportingOperations.has(operation))
       return new ReportingService(this.store).handle(operation, args, actor);
     if (['get_workspace_context', 'list_accounts', 'list_workspace_assets'].includes(operation)) {

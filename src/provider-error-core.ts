@@ -266,6 +266,31 @@ export function withholdTriggers(view: Record<string, unknown>): Record<string, 
  */
 export const providerMessageText = (raw: unknown): string | undefined => echoedText(raw, 200);
 /**
+ * The provider's own sentence from the documented error shapes the providers share, for a provider whose wire profile names none (r25-g58-live-fixes;
+ * live finding 2026-12-07: Google's INVALID_ARGUMENT answer carried no `provider_message`). In this order, the first non-empty string: Google's and
+ * Reddit's `error.message` (google.rpc.Status; a Rest.li or OAuth-style `message` and `error_description`), Snapchat's `display_message` and
+ * `debug_message`, X's, Criteo's and Pinterest's first of `errors[]` (`message`, `detail`, `title`), Microsoft's first of `Errors`, `OperationErrors`
+ * and `BatchErrors` (`Message`). Only a string is taken, never copied into a message: `details.provider_message` marks it untrusted.
+ */
+export function genericRefusalText(body: unknown): string | undefined {
+  const root = errorObject(body),
+    first = (v: unknown) => (Array.isArray(v) ? errorObject(v[0]) : {}),
+    candidates = [
+      errorObject(root.error).message,
+      root.error_description,
+      root.message,
+      root.display_message,
+      root.debug_message,
+      first(root.errors).message,
+      first(root.errors).detail,
+      first(root.errors).title,
+      first(root.Errors).Message,
+      first(root.OperationErrors).Message,
+      first(root.BatchErrors).Message,
+    ];
+  return candidates.find((v): v is string => typeof v === 'string' && v.trim() !== '');
+}
+/**
  * Text a message or a field repeats from outside AMCP's own words, cleaned (the review's S3-4): control characters, the
  * Unicode line and paragraph separators and the invisible format characters (category Cf: Unicode tag characters, which spell
  * ASCII a model reads and a person does not see, bidi controls and zero-width characters) become spaces, runs of white

@@ -1296,6 +1296,23 @@ export interface AutomaticHooks {
    * call it does not claim. `arguments` is the tool's input (`{operation, arguments: {action, params, payload}}`), never changed in place.
    */
   completeArguments?(args: JsonObject, stage: ArgumentsStage): {arguments: JsonObject; found: JsonObject} | undefined;
+  /**
+   * What a NATIVE READ of a delegated call leaves out that the provider's own record settles (Reddit's business_id; r25-g58-live-fixes, owner 2026-12-01:
+   * nobody types what the API proves). Asked before the call is compiled, with the call as `{operation, arguments}`; it may read through `stage.read`
+   * (read-only GET, authorized and observed as a native read) and returns the completed call with what it found (`found_automatically`), refuses, or
+   * returns undefined for a call it does not claim.
+   */
+  completeRead?(
+    call: JsonObject,
+    stage: ReadArgumentsStage,
+  ): Promise<{arguments: JsonObject; found?: JsonObject} | undefined>;
+}
+/** What a stage gives `AutomaticHooks.completeRead`: the compiler of the call's gateway, its own reader, and the accounts this actor sees on the login. */
+export interface ReadArgumentsStage {
+  compile(call: JsonObject): CompiledRequest;
+  /** One read-only GET through the actor's authority; the scope guard learns what the page names, as from a native read. */
+  read(request: CompiledRequest): Promise<TransportResult>;
+  visible(): readonly string[];
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
@@ -2408,6 +2425,10 @@ export interface ToolNotes {
 export interface CatalogListing {
   /** DESCRIBE_ACTION's answer for an action the provider describes itself (Meta's ad label read), or undefined. */
   describe?(action: Action): JsonObject | undefined;
+  /** Lines DESCRIBE_ACTION adds to any answer for an action (`amcp_notes`); the captured description itself stays as captured. */
+  notes?(action: Action): readonly string[] | undefined;
+  /** Lines amcp_tool_help adds to the help of one operation of the gateway (`amcp_notes`); never in tools/list. */
+  operationNotes?(operation: string): readonly string[] | undefined;
   /** LIST_ACTIONS' page size when neither the call nor the schema names one (50 without). */
   readonly defaultLimit?: number;
   /**

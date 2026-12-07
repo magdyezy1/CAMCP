@@ -3,7 +3,7 @@ import type {CallOptions, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {violationSet} from './violation-set.js';
 import {guardInput, sha256, stable} from './security.js';
-import {registeredProviderHooks} from './provider-hooks.js';
+import {providerHooks, registeredProviderHooks} from './provider-hooks.js';
 import {mediaDiscovery} from './media-routing.js';
 import {conditionalProgramDescription} from './conditional-programs.js';
 import {contractAnswer, contractOperation, providerContractSummary} from './contract-evidence.js';
@@ -325,6 +325,7 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
     program = conditionalProgramDescription(ctx.registry, input.gateway, input.operation);
   const contract = providerContractSummary(input.gateway);
   if (input.operation !== undefined) {
+    const operationNotes = providerHooks(input.gateway)?.listing?.operationNotes?.(input.operation);
     // Whether AMCP runs it, from the contracts ledger; a direct gateway's action reads as DESCRIBE_ACTION answers it,
     // and the two context operations AMCP implements itself are described as implemented (MCP-10).
     const delegated = ctx.registry.tools.get(input.gateway)?.mode === 'delegated',
@@ -338,6 +339,7 @@ export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
     return {
       ...described,
       ...(program ? {amcp_conditional_program: program} : {}),
+      ...(operationNotes?.length ? {amcp_notes: [...operationNotes]} : {}),
       ...(media && mediaOperation.test(input.operation) ? {amcp_media_import: media} : {}),
       ...extras,
       see: {
