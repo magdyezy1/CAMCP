@@ -79,7 +79,8 @@ const redditDelegated: DelegatedHooks = Object.freeze({
     },
   }),
   scope: Object.freeze({
-    account: Object.freeze({aliases: Object.freeze(['ad_account_id']), path: /\/ad_accounts\/([^/:]+)/}),
+    // Anchored: a business's `/businesses/{id}/ad_accounts/query` names no ad account (r25-m8-reddit-reads-b).
+    account: Object.freeze({aliases: Object.freeze(['ad_account_id']), path: /^\/api\/v3\/ad_accounts\/([^/:]+)/}),
   }),
 });
 
@@ -100,18 +101,24 @@ const globalReads = [
   '/api/v3/targeting/third_party_audiences',
   '/api/v3/third_party_trackers',
   '/api/v3/channel_planning/reach',
+  // r25-m8-reddit-reads-b: Get Me names no account; only its id and username are returned (redditReadPage).
+  '/api/v3/me',
 ];
 /**
  * The entities Reddit addresses by a global ID, owned once an account-scoped list or creation showed them. r25-m8-reddit-reads
  * adds the apps, pixels, custom audiences and creative assets that an account's own lists (or a profile's) show. A business
- * is owned only once a profile of the account's own list names it, and only its pixels list is opened by that (businessPixels):
- * the rest of a business (its accounts, its profiles) stays refused as before.
+ * is owned only once a profile of the account's own list names it, and only its pixels, product catalogs and the two Query reads
+ * are opened by that (businessReads): the rest of a business (its accounts list, its profiles) stays refused as before.
+ * r25-m8-reddit-reads-b adds the product catalogs (shown by the business list), and their feeds, sets and imports (shown by the
+ * catalog's own lists).
  */
 const ownedEntity =
-  /^\/api\/v3\/(campaigns|ad_groups|ads|profiles|saved_audiences|lead_gen_forms|posts|structured_posts|funding_instruments|apps|pixels|custom_audiences|creative_assets)\/([^/]+)/;
+  /^\/api\/v3\/(campaigns|ad_groups|ads|profiles|saved_audiences|lead_gen_forms|posts|structured_posts|funding_instruments|apps|pixels|custom_audiences|creative_assets|product_catalogs|product_feeds|product_sets|catalog_imports)\/([^/]+)/;
 /** An upload ID has its own namespace: `/creative_assets/uploads/{id}` must not read as the asset named "uploads". */
 const uploadEntity = /^\/api\/v3\/creative_assets\/uploads\/([^/]+)$/;
-const businessPixels = /^\/api\/v3\/businesses\/([^/]+)\/pixels$/;
+/** The reads of a business a profile of the account proves: GET pixels and product catalogs, POST the two Query reads. */
+const businessReads =
+  /^\/api\/v3\/businesses\/([^/]+)\/(pixels|product_catalogs|ad_accounts\/query|funding_instruments\/query)$/;
 /**
  * Reddit's resource scope, after the account path: its reference reads, the businesses of the selected account, and
  * an entity of a global ID the account owns.
@@ -126,8 +133,13 @@ function redditResourceScope(
   if (decoded === '/api/v3/me/businesses' && plan.query.ad_account_id === id) return true;
   const upload = uploadEntity.exec(decoded);
   if (upload) return store.ownsResource(connection, id, 'creative_asset_uploads/' + upload[1]);
-  const business = businessPixels.exec(decoded);
-  if (business) return store.ownsResource(connection, id, 'businesses/' + business[1]);
+  const business = businessReads.exec(decoded);
+  if (business)
+    return (
+      plan.readOnly &&
+      plan.method === (business[2]!.endsWith('query') ? 'POST' : 'GET') &&
+      store.ownsResource(connection, id, 'businesses/' + business[1])
+    );
   const entity = ownedEntity.exec(decoded);
   if (!entity || !store.ownsResource(connection, id, entity[1] + '/' + entity[2])) return false;
   // SKAdNetwork availability narrows to a campaign or an ad group: each must be the account's own too.
@@ -169,6 +181,23 @@ function observeReddit(plan: CompiledRequest, connection: Connection, id: string
           id,
           (library[1] ? 'creative_asset_uploads/' : 'creative_assets/') + asset.id,
         );
+    }
+    return;
+  }
+  // r25-m8-reddit-reads-b: a proven business's catalogs, then a catalog's feeds, sets and imports. A row that names another business
+  // or catalog (its `business_id`, `catalog_id`) is no evidence.
+  const catalogList = /^\/api\/v3\/businesses\/([^/]+)\/(product_catalogs)$/.exec(plan.path),
+    childList = /^\/api\/v3\/product_catalogs\/([^/]+)\/(product_feeds|product_sets|catalog_imports)$/.exec(plan.path),
+    listed = catalogList ?? childList;
+  if (listed && Array.isArray(d?.data)) {
+    for (const row of d.data) {
+      const parent = row?.[catalogList ? 'business_id' : 'catalog_id'];
+      if (
+        typeof row?.id === 'string' &&
+        /^[A-Za-z0-9_.-]{1,200}$/.test(row.id) &&
+        (parent === undefined || parent === listed[1])
+      )
+        store.rememberResource(connection, id, listed[2] + '/' + row.id);
     }
     return;
   }
@@ -287,7 +316,9 @@ export const redditHooks: ProviderHooks = Object.freeze({
                 custom_audiences: 'LIST_CUSTOM_AUDIENCES',
               } as Record<string, string>
             )[account_ops]
-          : businessPixels.test(path)
+          : // The business of a catalog, feed, set or import is proven the same way: through a profile of the account (its business_id).
+            businessReads.test(path) ||
+              /^\/api\/v3\/(product_catalogs|product_feeds|product_sets|catalog_imports)\//.test(path)
             ? 'LIST_PROFILES_BY_AD_ACCOUNT'
             : undefined;
       if (accountAction)
@@ -339,7 +370,9 @@ export const redditHooks: ProviderHooks = Object.freeze({
         // r25-m8-reddit-reads: the two validations are POST reads.
         '/api/v3/targeting/keyword_validations',
         '/api/v3/targeting/geolocations_validations',
-      ].includes(pathname),
+      ].includes(pathname) ||
+      // r25-m8-reddit-reads-b: the two Query reads of a business are POST reads (the filter is in the body).
+      /^\/api\/v3\/businesses\/[^/]+\/(?:ad_accounts|funding_instruments)\/query$/.test(pathname),
   }),
   paging: Object.freeze({
     nextPage: redditNextPage,
