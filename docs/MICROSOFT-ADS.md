@@ -28,7 +28,7 @@ Authorization and token endpoints are Microsoft's `https://login.microsoftonline
 
 ## Discover and read
 
-Use `microsoft_ads_native_action` with `action: LIST_ACTIONS` or `action: DESCRIBE_ACTION` and `target_action`. AMCP exposes <!-- fact:microsoft_actions -->36<!-- /fact --> actions (generated from `microsoftActions`, `src/microsoft-native.ts`), <!-- fact:microsoft_mutations -->20<!-- /fact --> of them mutations:
+Use `microsoft_ads_native_action` with `action: LIST_ACTIONS` or `action: DESCRIBE_ACTION` and `target_action`. AMCP exposes <!-- fact:microsoft_actions -->81<!-- /fact --> actions (generated from `microsoftActions`, `src/microsoft-native.ts`), <!-- fact:microsoft_mutations -->20<!-- /fact --> of them mutations:
 
 | Area | Actions |
 | --- | --- |

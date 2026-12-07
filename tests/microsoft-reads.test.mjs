@@ -160,16 +160,11 @@ const cases = [
   ],
   [
     'GetNegativeSitesByAdGroupIds',
-    'AdGroupNegativeSites/QueryByAdGroupIds',
+    'NegativeSites/QueryByAdGroupIds',
     {CampaignId: '11', AdGroupIds: ['15']},
     'AdGroupNegativeSites',
   ],
-  [
-    'GetNegativeSitesByCampaignIds',
-    'CampaignNegativeSites/QueryByCampaignIds',
-    {CampaignIds: ['11']},
-    'CampaignNegativeSites',
-  ],
+  ['GetNegativeSitesByCampaignIds', 'NegativeSites/QueryByCampaignIds', {CampaignIds: ['11']}, 'CampaignNegativeSites'],
   [
     'GetMediaMetaDataByAccountId',
     'MediaMetaData/QueryByAccountId',
@@ -251,7 +246,7 @@ test('every new read is sent to its documented route for the selected account an
     // AccountId is filled from account_id where the operation takes it; every other field is the caller's.
     for (const [k, v] of Object.entries(payload)) assert.deepEqual(sent.body[k], v, action + ' ' + k);
     if (Object.hasOwn(sent.body, 'AccountId')) assert.equal(sent.body.AccountId, account, action);
-    assert.deepEqual(r.data[result], [{Id: '999000111', Name: 'Synthetic'}], action);
+    assert.deepEqual(r.data.data[result], [{Id: '999000111', Name: 'Synthetic'}], action);
   }
 });
 
@@ -288,12 +283,12 @@ test('a read that can answer at customer level is held to the selected account',
     ],
   ]) {
     assert.equal(compileMicrosoft({action, account_id: account, payload}).body[field], 'Account', action);
-    assert.equal(compileMicrosoft({action, account_id: account, payload: {...payload, [field]: 'Account'}}).body[field], 'Account');
-    const before = f.requests.length;
-    assertRefused(
-      await f.read(action, {...payload, [field]: 'Customer'}),
-      'INVALID_MICROSOFT_REQUEST',
+    assert.equal(
+      compileMicrosoft({action, account_id: account, payload: {...payload, [field]: 'Account'}}).body[field],
+      'Account',
     );
+    const before = f.requests.length;
+    assertRefused(await f.read(action, {...payload, [field]: 'Customer'}), 'INVALID_MICROSOFT_REQUEST');
     assert.equal(f.requests.length, before, action + ' sent nothing');
   }
 });
@@ -365,23 +360,23 @@ test('an e-mail address or phone number in a new read never reaches the caller, 
   const text = JSON.stringify(r);
   for (const secret of [person, 'second@example.test', phone, 'ContactEmail', 'PhoneNumber'])
     assert.equal(text.includes(secret), false, secret);
-  assert.equal(r.data.BrandKits[0].BusinessName, 'Synthetic shop');
-  assert.equal(r.data.BrandKits[0].Note, 'write to e-mail removed please');
-  assert.deepEqual(r.data.personal_data, {email_and_phone: 'removed'});
+  assert.equal(r.data.data.BrandKits[0].BusinessName, 'Synthetic shop');
+  assert.equal(r.data.data.BrandKits[0].Note, 'write to e-mail removed please');
+  assert.deepEqual(r.data.data.personal_data, {email_and_phone: 'removed'});
   const audit = JSON.stringify(f.store.db.prepare('SELECT * FROM audit').all());
   for (const secret of [person, 'second@example.test', phone]) assert.equal(audit.includes(secret), false, secret);
   assert.ok(audit.includes('request_completed'), 'the read was audited');
   // An answer with nothing personal is returned as it came, with no marker.
   const plain = await fixture(t).read('GetBrandKitsByAccountId');
-  assert.equal(Object.hasOwn(plain.data, 'personal_data'), false);
+  assert.equal(Object.hasOwn(plain.data.data, 'personal_data'), false);
 });
 
 test('an existing Microsoft read is not rewritten by the personal-data rule', async t => {
   const f = fixture(t, answer, () => ({Budgets: [{Id: '71', Name: 'Synthetic', ContactEmail: 'person@example.test'}]}));
   const r = await f.read('GetBudgetsByIds', {BudgetIds: ['71']});
   assert.equal(r.success, true, JSON.stringify(r));
-  assert.equal(r.data.Budgets[0].ContactEmail, 'person@example.test');
-  assert.equal(Object.hasOwn(r.data, 'personal_data'), false);
+  assert.equal(r.data.data.Budgets[0].ContactEmail, 'person@example.test');
+  assert.equal(Object.hasOwn(r.data.data, 'personal_data'), false);
 });
 
 test('operations left for part 2 stay unmapped: customer-wide reads, signed links and keys', () => {

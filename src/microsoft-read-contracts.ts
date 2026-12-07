@@ -50,7 +50,13 @@ const read = (
 const more = 'ReturnAdditionalFields';
 export const microsoftReadContracts: MicrosoftReadContract[] = [
   // Performance Max asset groups, their listing groups and audience groups.
-  read('GetAssetGroupsByCampaignId', 'AssetGroups/QueryByCampaignId', ['CampaignId', more], ['CampaignId'], 'AssetGroups'),
+  read(
+    'GetAssetGroupsByCampaignId',
+    'AssetGroups/QueryByCampaignId',
+    ['CampaignId', more],
+    ['CampaignId'],
+    'AssetGroups',
+  ),
   read(
     'GetAssetGroupsByIds',
     'AssetGroups/QueryByIds',
@@ -95,14 +101,9 @@ export const microsoftReadContracts: MicrosoftReadContract[] = [
   ),
   // Audiences, bid strategies and budgets.
   read('GetAudiencesByIds', 'Audiences/QueryByIds', ['AudienceIds', 'Type', more], ['Type'], 'Audiences'),
-  read(
-    'GetBidStrategiesByIds',
-    'BidStrategies/QueryByIds',
-    ['BidStrategyIds', more, 'Scope'],
-    [],
-    'BidStrategies',
-    ['Scope'],
-  ),
+  read('GetBidStrategiesByIds', 'BidStrategies/QueryByIds', ['BidStrategyIds', more, 'Scope'], [], 'BidStrategies', [
+    'Scope',
+  ]),
   read(
     'GetCampaignIdsByBidStrategyIds',
     'CampaignIds/QueryByBidStrategyIds',
@@ -111,7 +112,13 @@ export const microsoftReadContracts: MicrosoftReadContract[] = [
     'CampaignIdCollection',
     ['Scope'],
   ),
-  read('GetCampaignIdsByBudgetIds', 'CampaignIds/QueryByBudgetIds', ['BudgetIds'], ['BudgetIds'], 'CampaignIdCollection'),
+  read(
+    'GetCampaignIdsByBudgetIds',
+    'CampaignIds/QueryByBudgetIds',
+    ['BudgetIds'],
+    ['BudgetIds'],
+    'CampaignIdCollection',
+  ),
   // Conversion goals, value rules, data exclusions and seasonality adjustments.
   read(
     'GetConversionGoalsByIds',
@@ -286,14 +293,14 @@ export const microsoftReadContracts: MicrosoftReadContract[] = [
   ),
   read(
     'GetNegativeSitesByAdGroupIds',
-    'AdGroupNegativeSites/QueryByAdGroupIds',
+    'NegativeSites/QueryByAdGroupIds',
     ['CampaignId', 'AdGroupIds'],
     ['CampaignId', 'AdGroupIds'],
     'AdGroupNegativeSites',
   ),
   read(
     'GetNegativeSitesByCampaignIds',
-    'CampaignNegativeSites/QueryByCampaignIds',
+    'NegativeSites/QueryByCampaignIds',
     ['AccountId', 'CampaignIds'],
     ['AccountId', 'CampaignIds'],
     'CampaignNegativeSites',
@@ -315,7 +322,13 @@ export const microsoftReadContracts: MicrosoftReadContract[] = [
     'MediaAssociations',
   ),
   read('GetBrandKitsByAccountId', 'BrandKits/QueryByAccountId', ['AccountId'], ['AccountId'], 'BrandKits'),
-  read('GetBrandKitsByIds', 'BrandKits/QueryByIds', ['AccountId', 'BrandKitIds'], ['AccountId', 'BrandKitIds'], 'BrandKits'),
+  read(
+    'GetBrandKitsByIds',
+    'BrandKits/QueryByIds',
+    ['AccountId', 'BrandKitIds'],
+    ['AccountId', 'BrandKitIds'],
+    'BrandKits',
+  ),
   read(
     'GetAdExtensionIdsByAccountId',
     'AdExtensionIds/QueryByAccountId',

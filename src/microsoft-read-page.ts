@@ -35,6 +35,11 @@ export function microsoftReadPage(plan: CompiledRequest, data: unknown): {readon
   const found = {removed: false},
     out = clean(data, found);
   return found.removed
-    ? {data: out && typeof out === 'object' && !Array.isArray(out) ? {...out, personal_data: {email_and_phone: 'removed'}} : out}
+    ? {
+        data:
+          out && typeof out === 'object' && !Array.isArray(out)
+            ? {...out, personal_data: {email_and_phone: 'removed'}}
+            : out,
+      }
     : undefined;
 }
