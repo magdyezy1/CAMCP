@@ -118,6 +118,12 @@ export function mismatchedAnswerDetails(data: unknown): Record<string, unknown> 
  * report pagination and row limits, LinkedIn's 15,000-element cap, a truncated campaign discovery) is AMCP's own size
  * limit, whose fix is a narrower request, so it is a `request` error (src/report-errors.ts), never retried as is.
  */
+/**
+ * TikTok's 40002 "<Feature> is an allowlist-only feature" (r25-tiktok-error-truths F3), anchored on the whole sentence: it starts the message, no quote or colon
+ * (straight or curly) precedes the phrase, and it ends the sentence, so caller text quoted in a refused parameter never matches (r25-error-leftovers S3-D).
+ * One copy for src/tiktok-write-rejection.ts and the remedy below; no `g` flag, so `test` keeps no state.
+ */
+export const allowlistOnlySentence = /^\s*[^.:"'‘’“”]{1,100}\bis an? allowlist-only feature(?:\.|\s*$)/i;
 export const providerDataCodes: ReadonlySet<string> = new Set([
   'REPORT_INCOMPLETE',
   'REPORT_SHAPE_CHANGED',
@@ -922,7 +928,8 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
     e.details.layer === 'role_or_asset_access' &&
     (e.details.provider_code === 40001 || e.details.provider_code === '40001') &&
     typeof e.details.provider_message === 'string' &&
-    /\bdoes not grant you \S+ permission\b/i.test(e.details.provider_message)
+    // Anchored (r25-error-leftovers S3-E, applied globally): in a sentence of its own, no quote or colon before the phrase.
+    /(?:^|[.!?]\s+)[^.:"'“”‘’]{0,100}\bdoes not grant you \S+ permission\b/i.test(e.details.provider_message)
   )
     return {
       category: 'provider',
@@ -940,9 +947,8 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
     e.code === 'PROVIDER_ACCESS_DENIED' &&
     e.details.layer === 'app_eligibility' &&
     e.details.provider_code === 40002 &&
-    // The same anchored sentence as tiktokAllowlistOnlyRefusal (src/tiktok-write-rejection.ts), kept here so this core module imports no provider module.
     typeof e.details.provider_message === 'string' &&
-    /^\s*[^.]{1,100}\bis an? allowlist-only feature(?:\.|\s*$)/i.test(e.details.provider_message)
+    allowlistOnlySentence.test(e.details.provider_message)
   )
     return {
       category: 'provider',

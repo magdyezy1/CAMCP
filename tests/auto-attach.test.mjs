@@ -406,6 +406,35 @@ test('B1: a member limited to 111 sees no 222 and no act_222 in any group, error
   }
 });
 
+test('S3-B (r25-error-leftovers): a member limited to an access set gets `skipped: []` for a group that skipped containers, naming none; the administrator still sees them', async () => {
+  const s = await site({catalogsFail: false});
+  try {
+    const id = await s.connect();
+    await s.view(id, s.session, 'custom_conversions');
+    const cookie = await s.member(id, '111');
+    // A group the way a TikTok sync stores it after a Business Center refused the asset type (the container ID is synthetic).
+    const doc = s.store.document('local', 'website_assets', id);
+    s.store.putDocument('local', 'website_assets', id, {
+      ...doc,
+      groups: doc.groups.map(g =>
+        g.kind === 'catalogs'
+          ? {...g, skipped: [{container: '9001999', code: '40002', message: 'synthetic provider words'}]}
+          : g,
+      ),
+    });
+    const mine = await (await s.request('/api/connections/' + id, 'GET', undefined, cookie)).json(),
+      all = await (await s.request('/api/connections/' + id, 'GET', undefined, s.session)).json();
+    assert.deepEqual(mine.groups.find(g => g.kind === 'catalogs').skipped, []);
+    assert.ok(!JSON.stringify(mine).includes('9001999'), 'a skipped container reached the member');
+    assert.ok(!JSON.stringify(mine).includes('synthetic provider words'), 'the provider’s words reached the member');
+    // A group that skipped nothing gains no `skipped` key.
+    assert.equal('skipped' in mine.groups.find(g => g.kind === 'pages'), false);
+    assert.equal(all.groups.find(g => g.kind === 'catalogs').skipped[0].container, '9001999');
+  } finally {
+    await s.close();
+  }
+});
+
 test('Meta catalogs: the business of each account lists its owned and shared-in catalogs; no business, no catalogs, no error', async () => {
   const s = await site({catalogsFail: false});
   try {

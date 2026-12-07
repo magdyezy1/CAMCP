@@ -139,6 +139,7 @@ const stageOf = ({
   failures,
   where,
   skipped,
+  retryable,
 }) => ({
   open: () => async read => {
     const path = read.path.replace(/^\/open_api/, '');
@@ -175,6 +176,7 @@ const stageOf = ({
     ...(reasons ? {reasons} : {}),
     ...(failures ? {failures} : {}),
     ...(where ? {where} : {}),
+    ...(retryable ? {retryable} : {}),
     ...(skipped ? {skipped} : {}),
   }),
   learn: () => {},
@@ -1232,6 +1234,49 @@ test('r25-tiktok-error-truths F2: a Business Center that cannot hold catalogs is
       e.details.failed_business_centers?.[0]?.code === '50000' &&
       e.details.failed_business_centers[0].message === 'synthetic failure' &&
       e.details.skipped_business_centers?.length === 1,
+  );
+});
+test('S3-G (r25-error-leftovers): a retryable failure in row 6, past the five rows `failures` keeps, still says a Sync can help', async () => {
+  const row = (n, extra = {}) => ({
+    code: 'PLATFORM_ERROR',
+    parent_id: String(7300 + n),
+    provider: {code: '40002', message: 'synthetic'},
+    ...extra,
+  });
+  const only = [1, 2, 3, 4, 5]
+    .map(n => row(n))
+    .concat(row(6, {retryable: true, provider: {code: '50000', message: 's'}}));
+  const q = {kind: 'catalogs', account_id: tt};
+  const look = diagnostics =>
+    attachedFrom({groups: [{kind: 'catalogs', complete: false, assets: [], diagnostics}]}, 'tiktok_native_action', q);
+  const late = look(only);
+  assert.equal(late.failures.length, 5);
+  assert.ok(!late.failures.some(f => f.retryable), 'the cap hides the retryable row');
+  assert.equal(late.retryable, true);
+  assert.equal(look(only.slice(0, 5)).retryable, undefined);
+  const group = webGroup(noCatalogIds);
+  await assert.rejects(
+    discover(group, {
+      catalogs: [],
+      state: 'incomplete',
+      reasons: late.reasons,
+      failures: late.failures,
+      where: late.where,
+      retryable: late.retryable,
+    }),
+    e => /Sync the login in Connections and try again/.test(e.message) && !/would read the same answer/.test(e.message),
+  );
+  // the same five rows without the sixth: a Sync reads the same answer again
+  const none = look(only.slice(0, 5));
+  await assert.rejects(
+    discover(group, {
+      catalogs: [],
+      state: 'incomplete',
+      reasons: none.reasons,
+      failures: none.failures,
+      where: none.where,
+    }),
+    e => /would read the same answer/.test(e.message) && !/Sync the login/.test(e.message),
   );
 });
 test('catalog_creative_info edit: only the read’s set sub-keys are restated and only what the caller sent is judged', () => {

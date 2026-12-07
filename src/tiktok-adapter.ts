@@ -179,7 +179,9 @@ const tiktokServerCodes: ReadonlySet<number> = new Set([50000, 50002, 51305]);
  * either apostrophe. Narrow on purpose: any other 40002 is a refused parameter, which stays what it was.
  */
 const searchTypeAccessRefusal = (message: unknown): boolean =>
-  typeof message === 'string' && /doesn['’]t have access to this Search campaign type/i.test(message);
+  // Anchored (r25-error-leftovers S3-E, applied globally): the phrase sits in a sentence of its own with no quote or colon before it, so caller text quoted in a refusal cannot match.
+  typeof message === 'string' &&
+  /(?:^|[.!?]\s+)[^.:"'“”‘’]{0,100}\bdoesn['’]t have access to this Search campaign type\b/i.test(message);
 /**
  * A TikTok refusal, classified from its return code (PRV-01). The classes use the codes the other providers' profiles use
  * for their layers (a credential failure is AUTH_EXPIRED, a missing permission PROVIDER_PERMISSION_MISSING, an access
