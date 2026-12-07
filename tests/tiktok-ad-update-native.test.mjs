@@ -590,6 +590,35 @@ test('an ad update that is not incremental lists at prepare the fields each ad h
   }
 });
 
+// r25-identity-fill: an edit never needs the identity found for it. An ad under a custom identity whose update leaves identity_id out sends the one the ad
+// holds, and no identity list or identity read is made for it (the create-side fill of src/tiktok-attached.ts is for creates only).
+test('a classic ad update of an ad under a custom identity that leaves identity_id out restates the held custom identity and reads no identity', async () => {
+  const f = fixture();
+  try {
+    f.ads[410] = row('410', '200', {identity_type: 'CUSTOMIZED_USER', identity_id: 'custom-9'});
+    for (const creative of [
+      {ad_id: '410', landing_page_url: 'https://example.test/new'},
+      {ad_id: '410', identity_type: 'CUSTOMIZED_USER', landing_page_url: 'https://example.test/new'},
+    ]) {
+      const p = await f.prepare({advertiser_id: account, adgroup_id: '200', ad_ids: ['410'], creatives: [creative]});
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      const sent = p.data.request.body.creatives[0];
+      assert.equal(sent.identity_id, 'custom-9', JSON.stringify(creative));
+      assert.equal(sent.identity_type, 'CUSTOMIZED_USER');
+      assert.equal(p.data.found_automatically, undefined, 'nothing was found for an edit: the ad holds its identity');
+      const x = await f.execute(p.data.review_id);
+      assert.equal(x.success, true, JSON.stringify(x).slice(0, 400));
+      assert.equal(f.writes.at(-1).creatives[0].identity_id, 'custom-9');
+    }
+    assert.ok(
+      f.requests.every(r => !/\/identity\//.test(r)),
+      f.requests.join(', '),
+    );
+  } finally {
+    f.store.close();
+  }
+});
+
 test('the list is per creative, paired with its ad by its ad_id or by the top-level list; empty fields, identifiers, parents and status are never in it', async () => {
   const f = fixture();
   try {

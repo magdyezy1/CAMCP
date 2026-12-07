@@ -13,6 +13,9 @@ import type {Store} from './store.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {xCampaignCreate, xEntityBatchKind} from './x-entity-batches.js';
 import {xCatalogKind} from './x-product-catalogs.js';
+import {xCreativeKind} from './x-creative-writes.js';
+import {xDraftKind} from './x-draft-writes.js';
+import {xScheduledKind} from './x-scheduled-tweets.js';
 
 /**
  * What X's own lists let AMCP find for an ad account instead of asking for it (r25-auto-xrg; owner 2026-12-01: "everything should be automated and
@@ -62,6 +65,8 @@ export async function resolveXAttached(plan: CompiledRequest, stage: ResolveStag
   if (batch === 'line_items') return websiteTag(plan, stage);
   if (xCatalogKind(plan) === 'create') return promotableUser(plan, stage);
   if (xCampaignCreate(plan)) return singleFundingInstrument(plan, stage);
+  const author = authorRefusal(plan);
+  if (author) return promotableUser(plan, stage, 'as_user_id', author, authorLacks);
   return undefined;
 }
 
@@ -176,31 +181,46 @@ async function websiteTag(plan: CompiledRequest, stage: ResolveStage): Promise<J
  * write validates as a numeric ID and what src/x-catalogs.ts reads from the same list). The review's own read of the account's FULL promotable users proves it.
  */
 const userOf = (c: AttachedCandidate) => c.facts?.user_id;
-function promotableUser(plan: CompiledRequest, stage: ResolveStage): JsonObject | undefined {
+function promotableUser(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  field = 'user_id',
+  code = 'INVALID_X_CATALOG',
+  lacks = userLacks,
+): JsonObject | undefined {
   const body = plan.body;
-  if (!obj(body) || body.user_id !== undefined) return undefined;
+  if (!obj(body) || body[field] !== undefined) return undefined;
   const got = chooseCandidate(
     stage.attached('profiles'),
     c => userOf(c) !== undefined && c.facts?.promotable_user_type === 'FULL',
-    {code: 'X_PROMOTABLE_USER_CHOICE_REQUIRED', label: 'X promotable user', field: 'user_id'},
+    {code: 'X_PROMOTABLE_USER_CHOICE_REQUIRED', label: 'X promotable user', field},
     c => ({id: userOf(c)!}),
-    id => stage.callWith('payload.user_id', id),
+    id => stage.callWith('payload.' + field, id),
   );
   if (!('candidate' in got))
-    throw new MirrorError(
-      'INVALID_X_CATALOG',
-      attachedMissing(got.state, 'X promotable user', userLacks, got.reasons),
-      {
-        field: 'user_id',
-      },
-    );
+    throw new MirrorError(code, attachedMissing(got.state, 'X promotable user', lacks, got.reasons), {field});
   const user = userOf(got.candidate)!;
-  plan.body = {...body, user_id: user};
+  plan.body = {...body, [field]: user};
   return {
     promotable_user: {id: user},
     message: foundAutomatically('X promotable user', {id: user, proof: got.candidate.proof}),
   };
 }
+/**
+ * The author of a Tweet, a draft or a scheduled Tweet that names none (r25-identity-fill; owner 2026-12-01: nobody types what the API proves). `as_user_id` is a
+ * FULL promotable user of the ad account, the same list as a catalog's `user_id` above; each of these three creates reads that list at prepare and again at
+ * execute and refuses an author that is not one (src/x-creative-writes.ts, src/x-draft-writes.ts, src/x-scheduled-tweets.ts), which is the proof.
+ */
+const authorLacks =
+  'X lists no FULL promotable user for this ad account (its promotable user list), and a Tweet is posted as one. Ask the account’s administrator to give the account a FULL promotable user in X Ads Manager, then Sync the login in Connections; or send as_user_id yourself.';
+const authorRefusal = (plan: CompiledRequest) =>
+  xCreativeKind(plan) === 'tweet_create'
+    ? 'INVALID_X_CREATIVE'
+    : xDraftKind(plan) === 'create'
+      ? 'INVALID_X_DRAFT'
+      : xScheduledKind(plan) === 'create'
+        ? 'INVALID_X_SCHEDULED_TWEET'
+        : undefined;
 
 // ---- The generic create_campaign workflow's funding instrument ------------------------------------------------------------------------
 

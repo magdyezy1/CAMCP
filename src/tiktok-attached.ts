@@ -1070,6 +1070,15 @@ function fillRequestId(
 export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledRequest; message: string} | undefined {
   const b = plan.body,
     route = routeOf(plan);
+  // A custom identity that names no identity_id: a prepare finds the one the advertiser has (fillCustomIdentity), so an inspect judges it present.
+  const identified =
+    plan.gateway === gateway && (!plan.origin || plan.origin === origin) ? withCustomIdentity(plan, '1') : undefined;
+  if (identified)
+    return {
+      plan: {...plan, body: identified},
+      message:
+        'identity_id is left out of an ad under a custom identity (CUSTOMIZED_USER): AMCP reads the advertiser’s custom identities when this is prepared and, if it has exactly one, fills it and says so in the review (none, or several, are refused with what TikTok lists). Send your own identity_id to use one.',
+    };
   if (
     plan.gateway !== gateway ||
     (plan.origin && plan.origin !== origin) ||
@@ -1395,6 +1404,147 @@ async function fillApp(
   return {...found, advertiser_id: advertiser, message: said.join(' ')};
 }
 
+// ---- A custom identity: the advertiser's identity list ---------------------------------------------------------------------------
+
+const adCreateRoute = '/v1.3/ad/create/',
+  identityListRoute = '/v1.3/identity/get/',
+  customIdentityType = 'CUSTOMIZED_USER';
+const left = (v: unknown) => v === undefined || v === null || v === '';
+/**
+ * The request with `id` as the identity of every place that names a custom identity (CUSTOMIZED_USER) and leaves identity_id out: a Smart+ ad create's
+ * `ad_configuration`, and each creative of a classic ad create. Undefined when the request has no such place. A typed identity_id is never replaced.
+ */
+function withCustomIdentity(plan: CompiledRequest, id: string): JsonObject | undefined {
+  const b = plan.body,
+    route = routeOf(plan);
+  if (!obj(b) || plan.method !== 'POST') return undefined;
+  if (route === smartAdCreateRoute) {
+    const ac = b.ad_configuration;
+    return obj(ac) && ac.identity_type === customIdentityType && left(ac.identity_id)
+      ? {...b, ad_configuration: {...ac, identity_id: id}}
+      : undefined;
+  }
+  if (route !== adCreateRoute || !Array.isArray(b.creatives)) return undefined;
+  const wants = (c: unknown) => obj(c) && c.identity_type === customIdentityType && left(c.identity_id);
+  return b.creatives.some(wants)
+    ? {...b, creatives: b.creatives.map(c => (wants(c) ? {...(c as JsonObject), identity_id: id} : c))}
+    : undefined;
+}
+/**
+ * The custom identities TikTok lists for the advertiser, read just now ("Get the identity list", content_slug get-the-identity-list, v1.3: `identity_type`
+ * CUSTOMIZED_USER filters; `data.identity_list[]` with `identity_id`, `identity_type`, `display_name`; `data.page_info.total_page`). One page of 100: a longer
+ * list is not judged here. A read that fails, an answer in another shape, or a row AMCP cannot use (so that "exactly one" is not proved) refuses with its reason.
+ */
+async function customIdentities(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<{found: {id: string; name?: string}[]; more: boolean}> {
+  const env = await answer(
+      stage,
+      listRead(plan, advertiser, 'tiktok_identity_get', identityListRoute, {
+        identity_type: customIdentityType,
+        page: 1,
+        page_size: 100,
+      }),
+    ),
+    data = env && obj(env.data) ? env.data : undefined,
+    rows = data && Array.isArray(data.identity_list) ? data.identity_list : undefined;
+  if (!data || !rows)
+    throw refusal(
+      'TikTok’s identity list for this advertiser could not be read just now (read ' +
+        identityListRoute +
+        '), so AMCP cannot find the custom identity. Try again, or send identity_id yourself.',
+      {account_id: advertiser},
+    );
+  const pages = obj(data.page_info) ? data.page_info.total_page : undefined,
+    more = typeof pages === 'number' && pages > 1;
+  const found: {id: string; name?: string}[] = [];
+  let unusable = 0;
+  for (const r of rows) {
+    const id = obj(r) ? asId(r.identity_id, plainId) : undefined;
+    // A row of another type is no custom identity (the read filters, and a row that says otherwise is not counted); one with no type or ID is not understood.
+    if (obj(r) && typeof r.identity_type === 'string' && r.identity_type !== customIdentityType) continue;
+    if (!obj(r) || !id) {
+      unusable++;
+      continue;
+    }
+    const name = typeof r.display_name === 'string' && r.display_name.trim() ? r.display_name.trim().slice(0, 100) : '';
+    found.push({id, ...(name ? {name} : {})});
+  }
+  if (unusable && found.length < 2 && !more)
+    throw refusal(
+      'TikTok’s identity list for this advertiser holds ' +
+        unusable +
+        ' row(s) AMCP cannot use (read ' +
+        identityListRoute +
+        '), so it cannot say that the advertiser has exactly one custom identity. Send identity_id yourself.',
+      {account_id: advertiser},
+    );
+  return {found, more};
+}
+/**
+ * The identity of an ad under a custom identity (CUSTOMIZED_USER) that names none (owner 2026-12-01: nobody types what the API proves; the finding of the
+ * TikTok Smart+ creative review, 2026-12-06). A Smart+ ad create (`ad_configuration`) and a classic ad create (each creative) are completed with the one custom
+ * identity TikTok lists for the advertiser, read just now, which is the proof. Several: a choice of only those (TIKTOK_IDENTITY_CHOICE_REQUIRED, each with the
+ * call that sends it); none: what TikTok lacks. An identity_id the caller gave is never touched, and a Smart+ body that its shape rules refuse sends no
+ * request here (they refuse it afterwards). Edits need none: an edit restates the identity the ad holds from its live read.
+ */
+async function fillCustomIdentity(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<JsonObject | undefined> {
+  const probe = withCustomIdentity(plan, '1'),
+    smart = routeOf(plan) === smartAdCreateRoute;
+  if (!probe) return undefined;
+  if (smart && !shapeHolds(plan, plan.body as JsonObject, {ad_configuration: probe.ad_configuration})) return undefined;
+  const {found: listed, more} = await customIdentities(plan, stage, advertiser),
+    field = smart ? 'ad_configuration' : 'creatives';
+  // More than one page of identities is a choice too (owner-side review, 2026-12-07): the first page is the candidates, and the longer list is said.
+  if (listed.length > 1 || (more && listed.length)) {
+    const choice = choiceRefusal(
+      {
+        code: 'TIKTOK_IDENTITY_CHOICE_REQUIRED',
+        label: 'TikTok custom identity',
+        plural: 'TikTok custom identities',
+        field: smart ? 'ad_configuration.identity_id' : 'creatives.identity_id',
+      },
+      listed,
+      id => stage.callWith('payload.' + field, withCustomIdentity(plan, id)![field]),
+    );
+    throw more
+      ? new MirrorError(
+          choice.code,
+          'This advertiser holds more than one page of custom identities (read ' +
+            identityListRoute +
+            '), so AMCP cannot choose one. Send identity_id; details.candidates lists the first page only. ' +
+            choice.message,
+          choice.details,
+          choice.status,
+        )
+      : choice;
+  }
+  const only = listed[0];
+  if (more || !only)
+    throw refusal(
+      more
+        ? 'This advertiser holds more than one page of custom identities (read ' +
+            identityListRoute +
+            ') and AMCP can use none on the first page, so it cannot choose one. Send identity_id yourself.'
+        : 'TikTok lists no custom identity (CUSTOMIZED_USER) for this advertiser (read ' +
+            identityListRoute +
+            '). Create one with a reviewed tiktok_identity_create write, or send identity_id yourself (a Spark Ads identity, TT_USER or BC_AUTH_TT, is another identity_type).',
+      {account_id: advertiser},
+    );
+  complete(plan, advertiser, {body: withCustomIdentity(plan, only.id)!});
+  return {
+    advertiser_id: advertiser,
+    identity: {...only, identity_type: customIdentityType},
+    message: foundAutomatically('TikTok custom identity', {id: only.id, proof: identityListRoute}),
+  };
+}
+
 // ---- The hook, the scope check and the words -----------------------------------------------------------------------------------
 
 /**
@@ -1433,7 +1583,14 @@ export async function resolveTiktokAttached(
     const key = fillRequestId(plan, advertiser, stage.reviewId);
     return key ? {advertiser_id: advertiser, request_id: {value: key.value}, message: key.message} : undefined;
   }
-  if (plan.method === 'POST' && route === smartAdCreateRoute) return fillProductSet(plan, stage, advertiser);
+  if (plan.method === 'POST' && route === adCreateRoute) return fillCustomIdentity(plan, stage, advertiser);
+  if (plan.method === 'POST' && route === smartAdCreateRoute) {
+    // The identity goes in first: the product set's shape check judges the body with it.
+    const identity = await fillCustomIdentity(plan, stage, advertiser),
+      set = await fillProductSet(plan, stage, advertiser);
+    if (identity && set) return {...identity, ...set, message: identity.message + ' ' + set.message};
+    return set ?? identity;
+  }
   return undefined;
 }
 /** Whether this qualified read carries the mark of a store or identity that was just proved for exactly the ones it names. */
