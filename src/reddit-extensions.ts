@@ -360,6 +360,8 @@ const businessAccountFields = [
   'created_at',
   'modified_at',
 ];
+/** The fields of a business (pinned v3 `components_schema_business`) without creator_id, phone and primary_contact_id: those are people. */
+const businessFields = ['id', 'name', 'industry', 'country', 'agency_affiliated', 'created_at', 'modified_at'];
 /** The fields of a funding instrument of Query Funding Instruments by Business: metadata only, no payment instrument detail. */
 const fundingFields = [
   'id',
@@ -414,6 +416,25 @@ export function redditReadPage(
       data: {
         data: pick(envelope(data, false).data, ['id', 'reddit_username']),
         personal_data: {account_holder_details: 'removed'},
+      },
+    };
+  }
+  // r25-g58-live-fixes: List My Businesses. Only a business that an ad account this actor sees proves (its own record or its profile list, as
+  // observeReddit learns it) is shown, without the creator, phone or primary contact (members are people); the rest is a count.
+  if (plan.method === 'GET' && path === '/api/v3/me/businesses') {
+    const {body, data: rows} = envelope(data, true),
+      mine = rows.filter(
+        (r: JsonObject) => typeof r.id === 'string' && viewer.accounts.some(a => viewer.owns(a, 'businesses/' + r.id)),
+      );
+    return {
+      data: {
+        data: mine.map((r: JsonObject) => pick(r, businessFields)),
+        ...paging(body),
+        withheld: {
+          businesses: rows.length - mine.length,
+          reason: 'not_the_business_of_an_ad_account_you_can_see_in_amcp',
+        },
+        personal_data: {member_identity: 'removed'},
       },
     };
   }

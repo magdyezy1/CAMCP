@@ -7,6 +7,7 @@ import {
   errorInteger,
   errorObject,
   errorToken,
+  genericRefusalText,
   providerErrorRows,
   providerMessageText,
   providerReference,
@@ -144,7 +145,8 @@ export function providerRefusal(
         return undefined;
       }
     },
-    sentence = attempt(() => own?.text?.(body)),
+    // A profile that names no sentence gets the shared shapes' (genericRefusalText); one that names its own keeps it.
+    sentence = attempt(() => own?.text?.(body)) ?? attempt(() => genericRefusalText(body)),
     text =
       typeof sentence === 'string'
         ? attempt(() => providerMessageText(hideOpaqueCredentials(redact(sentence))))

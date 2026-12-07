@@ -27,7 +27,7 @@ import {redditAdPreviews} from './reddit-ad-previews.js';
 import {fieldsObject} from './plain-update.js';
 import type {VendorRoute} from './delegated-native.js';
 import {redditAccountState, redditFundingInstrumentState} from './reddit-account-state.js';
-import {completeRedditArguments, resolveRedditAttached} from './reddit-attached.js';
+import {completeRedditArguments, completeRedditRead, resolveRedditAttached} from './reddit-attached.js';
 import {redditBulk} from './reddit-bulk-edits.js';
 
 /** The other names Reddit's tool arguments give its native parameters. */
@@ -130,7 +130,9 @@ function redditResourceScope(
   {decoded, store}: ScopeContext,
 ) {
   if (globalReads.includes(decoded) && plan.readOnly) return true;
-  if (decoded === '/api/v3/me/businesses' && plan.query.ad_account_id === id) return true;
+  // r25-g58-live-fixes (live finding 2026-12-07): the list of the user's businesses is refused for no ad_account_id filter; any bound account may read
+  // it now, and the page (redditReadPage) keeps only the businesses that an account this actor sees proves, with the count of the rest.
+  if (decoded === '/api/v3/me/businesses' && plan.readOnly && plan.method === 'GET') return true;
   const upload = uploadEntity.exec(decoded);
   if (upload) return store.ownsResource(connection, id, 'creative_asset_uploads/' + upload[1]);
   const business = businessReads.exec(decoded);
@@ -164,8 +166,21 @@ function observeReddit(plan: CompiledRequest, connection: Connection, id: string
   const d = data as JsonObject;
   // r25-m8-reddit-reads (lead decision 1, 2026-12-07): a profile of the account's own list names its business. Source: the pinned v3
   // OpenAPI (.mirror/VENDOR/reddit-v3.json, captured 2026-09-05), GET /ad_accounts/{ad_account_id}/profiles, "List Profiles By Ad
-  // Account": each row of `data` has `business_id` (format uuid). That opens the business's pixels list (businessPixels). The pinned
-  // ad account record names no business.
+  // Account": each row of `data` has `business_id` (format uuid). That opens the business's pixels list (businessPixels).
+  // r25-g58-live-fixes: the pinned Ad Account record (`components_schema_ad_account`) has `business_id` too (read 2026-12-07; the older note that it
+  // named none was wrong), so the account's own record proves its business in the same way.
+  const own = /^\/api\/v3\/ad_accounts\/([^/]+)$/.exec(plan.path),
+    record = d?.data as JsonObject | undefined;
+  if (
+    own &&
+    record &&
+    typeof record === 'object' &&
+    !Array.isArray(record) &&
+    record.id === id &&
+    typeof record.business_id === 'string' &&
+    /^[A-Za-z0-9_-]{1,100}$/.test(record.business_id)
+  )
+    store.rememberResource(connection, id, 'businesses/' + record.business_id);
   if (/^\/api\/v3\/ad_accounts\/[^/]+\/profiles$/.test(plan.path) && Array.isArray(d?.data))
     for (const profile of d.data)
       if (typeof profile?.business_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(profile.business_id))
@@ -431,7 +446,12 @@ export const redditHooks: ProviderHooks = Object.freeze({
   }),
   // What a write leaves out that the ad account's own lists settle: a post's author, a conversion pixel, a campaign's funding instrument
   // (src/reddit-attached.ts; r25-auto-xrg, owner 2026-12-01). The review's own reads below stay the proof.
-  automatic: Object.freeze({resolve: resolveRedditAttached, completeArguments: completeRedditArguments}),
+  automatic: Object.freeze({
+    resolve: resolveRedditAttached,
+    completeArguments: completeRedditArguments,
+    // The business of a business read (r25-g58-live-fixes).
+    completeRead: completeRedditRead,
+  }),
   // Writes and campaigns (wave 4c): its write contract decides alone, and its state check is the exact-target check.
   // Its family reads pages with src/reddit-paging.ts, not src/pagination.ts, so this adapter imports them in no cycle.
   checks: Object.freeze({

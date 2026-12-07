@@ -1,4 +1,4 @@
-import {errorObject} from './provider-error-core.js';
+import {errorObject, type ProviderErrorCandidate} from './provider-error-core.js';
 import type {ProviderErrorInput} from './provider-error-taxonomy.js';
 
 /**
@@ -9,6 +9,21 @@ import type {ProviderErrorInput} from './provider-error-taxonomy.js';
  */
 export const googleInvalidArgument = (input: ProviderErrorInput): boolean =>
   !input.inBody && input.status === 400 && errorObject(errorObject(input.body).error).status === 'INVALID_ARGUMENT';
+
+/**
+ * The fields a google.rpc.BadRequest detail names (r25-g58-live-fixes, live finding 2026-12-07; https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto,
+ * read 2026-12-07): `error.details[]` of `@type` type.googleapis.com/google.rpc.BadRequest holds `fieldViolations[]`, each with the `field` path and a
+ * `description` (free text, never read here). Each field becomes a row's `field_path`; the transport keeps only paths that pass its pattern. Shared by the
+ * Google APIs' wire profiles whose errors are google.rpc.Status (GA4, Search Console, Tag Manager, Business Profile, DV360).
+ */
+export function googleRpcTokens(body: unknown): ProviderErrorCandidate[] {
+  const details = errorObject(errorObject(body).error).details;
+  return (Array.isArray(details) ? details.slice(0, 10) : []).flatMap(detail => {
+    const d = errorObject(detail),
+      violations = d['@type'] === 'type.googleapis.com/google.rpc.BadRequest' ? d.fieldViolations : undefined;
+    return (Array.isArray(violations) ? violations.slice(0, 20) : []).map(v => ({field_path: errorObject(v).field}));
+  });
+}
 
 /**
  * Google Ads' GoogleAdsFailure families that its ErrorCode reference (https://developers.google.com/google-ads/api/reference/rpc/v21/ErrorCode,

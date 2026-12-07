@@ -66,7 +66,7 @@ export function extendGa4Tool(original: ToolDefinition): ToolDefinition {
     };
     op.description =
       op.description +
-      ' admin_* actions read the Admin API: one property (properties, data retention, key and conversion events, custom dimensions and metrics, data streams, Measurement Protocol secrets, Firebase and Google Ads links, access report) or an account the login lists (admin_get_account, admin_get_data_sharing_settings, admin_list_properties with request:{filter:"parent:accounts/{account}"}, change history, access report); property is always required. Lists take request:{pageSize,pageToken}. Measurement Protocol secret values, Google Ads link creator e-mail addresses, and every e-mail address or IP address in change history and access reports are never returned.';
+      ' admin_* actions read the Admin API: one property (properties, data retention, key and conversion events, custom dimensions and metrics, data streams, Measurement Protocol secrets, Firebase and Google Ads links, access report) or an account the login lists (admin_get_account, admin_get_data_sharing_settings, admin_list_properties with request:{filter:"parent:accounts/{account}"}, change history, access report); property is always required. Lists take request:{pageSize,pageToken}. Measurement Protocol secret values, Google Ads link creator e-mail addresses, and every e-mail address or IP address in change history and access reports are never returned. The Measurement Protocol secret reads need a higher property role than read access (Google answers 403 otherwise).';
   }
   return tool;
 }

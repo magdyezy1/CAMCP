@@ -273,6 +273,11 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
     // Service Errors and Exceptions" (learn.microsoft.com/advertising/guides/handle-service-errors-exceptions, read 2026-12-07): resubmit under
     // the limit after waiting 60 seconds. A read is retryable, a write never is, as for every provider.
     errors: Object.freeze({
+      // The operation errors' numeric codes (Microsoft's "Handling Service Errors and Exceptions", read 2026-12-07), as rows (r25-g58-live-fixes).
+      tokens: (body: unknown) =>
+        operationCodes(body)
+          .filter(code => /^\d{1,9}$/.test(code))
+          .map(code => ({code: Number(code)})),
       request: (input: ProviderErrorInput) => {
         const codes = operationCodes(input.body);
         return codes.length > 0 && codes.every(code => microsoftInvalidValueCodes.has(code));

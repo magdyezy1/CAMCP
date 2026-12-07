@@ -2,7 +2,7 @@ import {MirrorError} from './errors.js';
 import {attachedMissing, chooseCandidate, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
 import {stateReadOf} from './family-kit.js';
 import {nativeParameterKey} from './parameter-key.js';
-import type {ArgumentsStage, ResolveStage} from './provider-adapter.js';
+import type {ArgumentsStage, ReadArgumentsStage, ResolveStage} from './provider-adapter.js';
 import {readRedditProfiles} from './reddit-creative-writes.js';
 import {redditPostCreation} from './reddit-post-creation.js';
 import {redditWriteKind} from './reddit-writes.js';
@@ -189,6 +189,87 @@ function given(native: JsonObject, names: readonly string[]): unknown[] {
       .filter(([k, v]) => keys.has(nativeParameterKey(k)) && v !== undefined && v !== null && v !== '')
       .map(([, v]) => v),
   );
+}
+
+/** The reads of a business that the scope opens (src/reddit-adapter.ts businessReads), by operation and action, and the list of the user's own businesses. */
+const businessActions = new Set([
+  'LIST_PIXELS_BY_BUSINESS',
+  'LIST_PRODUCT_CATALOGS',
+  'QUERY_AD_ACCOUNTS_BY_BUSINESS',
+  'QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS',
+]);
+const businessPattern = /^[A-Za-z0-9_-]{1,100}$/;
+const businessProof = 'GET /api/v3/ad_accounts/{id}';
+
+/**
+ * The business of a business read that the call leaves out (r25-g58-live-fixes, live finding 2026-12-07; owner: nobody types what the API proves). Reddit's
+ * v3 reference documents `business_id` on the Ad Account (`components_schema_ad_account`, https://ads-api.reddit.com/api/v3/openapi.json, read 2026-12-07),
+ * so the ad account's own record, read just now through the call's reader (its path names the account, so the scope guard admits it), names the
+ * business, and the guard learns that business from the same read (observeReddit): the next read needs no manual one. A business the caller typed is kept
+ * and proven by the same read: another one is refused, and a record that names none leaves the existing ownership rule to decide, as before. A record
+ * that names no business refuses a call that left it out and says what Reddit lacks. LIST_MY_BUSINESSES takes no business_id: it only gets the read, so
+ * the page filter (redditReadPage) has the account's business to show. Several businesses cannot come from one ad account's record, so none is chosen.
+ */
+export async function completeRedditRead(
+  call: JsonObject,
+  stage: ReadArgumentsStage,
+): Promise<{arguments: JsonObject; found?: JsonObject} | undefined> {
+  const native = call.arguments;
+  if (!obj(native) || (call.operation !== 'reddit_account_ops' && call.operation !== 'reddit_catalog_ops'))
+    return undefined;
+  const listing = native.action === 'LIST_MY_BUSINESSES';
+  if (!listing && !businessActions.has(String(native.action))) return undefined;
+  const accounts = [...new Set(given(native, ['account_id', 'ad_account_id']).map(String))],
+    login = stage.visible(),
+    account = accounts.length === 1 ? accounts[0] : accounts.length === 0 && login.length === 1 ? login[0] : undefined,
+    typed = [...new Set(given(native, ['business_id']).map(String))];
+  // No account to read, or values the compiler refuses itself: left to it.
+  if (!account || typed.length > 1) return undefined;
+  const answer = await stage.read(
+      stage.compile({
+        operation: 'reddit_account_ops',
+        arguments: {
+          action: 'GET_AD_ACCOUNT',
+          account_id: account,
+          ...(native.connection_id !== undefined ? {connection_id: native.connection_id} : {}),
+          ...(native.connectionId !== undefined ? {connectionId: native.connectionId} : {}),
+        },
+      }),
+    ),
+    row = obj(answer.data) && obj(answer.data.data) ? answer.data.data : undefined,
+    business =
+      typeof row?.business_id === 'string' &&
+      businessPattern.test(row.business_id) &&
+      (row.id === undefined || row.id === account)
+        ? row.business_id
+        : undefined;
+  if (listing) return undefined;
+  if (typed.length) {
+    if (business === undefined || business === typed[0]) return undefined;
+    throw new MirrorError(
+      'ACCOUNT_SCOPE_MISMATCH',
+      'Reddit’s record of ad account ' +
+        account +
+        ' names another business than the business_id of this call. Leave business_id out and AMCP uses the ad account’s own business. Nothing was sent.',
+      {field: 'business_id'},
+      403,
+    );
+  }
+  if (!business)
+    throw new MirrorError(
+      'MISSING_PARAMETER',
+      'Reddit’s record of ad account ' +
+        account +
+        ' names no business, so AMCP cannot find the business_id. Send business_id yourself.',
+      {parameter: 'business_id'},
+    );
+  return {
+    arguments: {...call, arguments: {...native, business_id: business}},
+    found: {
+      business: {id: business},
+      message: foundAutomatically('Reddit business', {id: business, proof: businessProof}),
+    },
+  };
 }
 
 /**

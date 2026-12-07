@@ -18,6 +18,7 @@ import type {ReviewVolatile} from './review-state-core.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
 import {tiktokAttributionWindowActions} from './tiktok-attribution-window.js';
+import {tiktokRfInventoryNotes} from './tiktok-rf-help.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
 import {fail} from './write-common.js';
 import {pausedParentChildStatuses} from './paused-parents.js';
@@ -988,7 +989,11 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
       tiktokManualAdIdentityPrerequisites(plan, values);
     },
   }),
-  listing: Object.freeze({extra: tiktokAttributionWindowActions}),
+  listing: Object.freeze({
+    extra: tiktokAttributionWindowActions,
+    // The R&F inventory estimate's help from TikTok's live answers (r25-g58-live-fixes).
+    notes: (action: Action) => (action.name === 'tiktok_rf_inventory_estimate' ? tiktokRfInventoryNotes : undefined),
+  }),
   // Wave 4c round 6 (w4c-arc6-versions): what tools/list and amcp_tool_help say of its gateway (src/tool-notes.ts).
   notes: Object.freeze({
     description: 'Run one TikTok Business API action by name; LIST_ACTIONS and DESCRIBE_ACTION find it.',

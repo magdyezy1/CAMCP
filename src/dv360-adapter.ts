@@ -31,7 +31,7 @@ import {deepFrozen} from './frozen-facts.js';
 import {dv360ConditionalPrograms} from './dv360-conditional-programs.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
 import {usageNotExposed} from './provider-usage.js';
-import {googleInvalidArgument} from './google-rpc-errors.js';
+import {googleInvalidArgument, googleRpcTokens} from './google-rpc-errors.js';
 import {fieldsObject, maskPaths} from './plain-update.js';
 import {dv360Bulk} from './dv360-bulk-edits.js';
 
@@ -240,7 +240,7 @@ export const dv360Hooks: ProviderHooks = Object.freeze({
   wire: Object.freeze({
     // Its APIs send no usage header: the rate governor’s view says "not exposed" (R2.5 M2, MT3; src/provider-usage.ts).
     usage: usageNotExposed,
-    errors: Object.freeze({request: googleInvalidArgument}),
+    errors: Object.freeze({request: googleInvalidArgument, tokens: googleRpcTokens}),
     validateRoute: validateDV360TargetingSearch,
     relatedUpload: (plan: CompiledRequest) =>
       plan.method === 'POST' &&

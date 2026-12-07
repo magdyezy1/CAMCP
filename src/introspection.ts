@@ -13,6 +13,16 @@ import {providerHooks} from './provider-hooks.js';
 export class Introspection {
   constructor(private registry: Registry) {}
   describe(gateway: string, input: JsonObject): JsonObject {
+    const answer = this.describeCaptured(gateway, input),
+      given = input.target_action,
+      action =
+        typeof given === 'string'
+          ? this.registry.action(gateway, this.registry.resolveAction(gateway, given).alias?.canonical ?? given)
+          : undefined,
+      notes = action && providerHooks(gateway)?.listing?.notes?.(action);
+    return notes?.length ? {...answer, amcp_notes: [...notes]} : answer;
+  }
+  private describeCaptured(gateway: string, input: JsonObject): JsonObject {
     // A near-miss name (T7) is described as the action it stands for: the captured description is kept under that name.
     const given = input.target_action,
       name =
