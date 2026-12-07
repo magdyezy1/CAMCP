@@ -343,6 +343,23 @@ export const redditHooks: ProviderHooks = Object.freeze({
           ]
         : [];
     },
+    // A catalog, feed, set or import is proven by a chain of lists, not by the profiles alone (r25-m8-reddit-reads-b, lead review S3).
+    ownershipRefusal(template: string | undefined) {
+      const [, field] =
+        /^\/api\/v3\/(?:product_catalogs|product_feeds|product_sets|catalog_imports)\/\{(catalog_id|feed_id|product_set_id|import_id)\}/.exec(
+          template ?? '',
+        ) ?? [];
+      if (!field) return undefined;
+      return {
+        field,
+        message:
+          'A catalog is readable through the business of the ad account: list the account’s profiles first (LIST_PROFILES_BY_AD_ACCOUNT proves the business), then that business’s catalogs (LIST_PRODUCT_CATALOGS with its business_id)' +
+          (field === 'catalog_id'
+            ? ''
+            : ', then the catalog’s own list (LIST_PRODUCT_FEEDS, LIST_PRODUCT_SETS or LIST_CATALOG_IMPORTS with catalog_id)') +
+          '. Page through a list if the ID is not on the first page; each ID it returns is usable for five minutes.',
+      };
+    },
     observe: observeReddit,
     // Only an accepted, account/profile-bound original creation may authorize a job read.
     observeCreated(plan: CompiledRequest, connection: Connection, id: string, d: JsonObject, store: Store) {

@@ -176,7 +176,10 @@ export class ScopeGuard {
     }
     const template = this.registry.action(plan.gateway, plan.action)?.path ?? undefined;
     const reads = ownershipReads(plan.gateway, decoded, id, connection.id, template);
-    const refusal = reads.length ? this.hooks(plan.gateway)?.scope?.ownershipRefusal?.(template) : undefined;
+    // A delegated route has no registry action: the route's own template (set by its compiler) names the ID (r25-m8-reddit-reads-b).
+    const refusal = reads.length
+      ? this.hooks(plan.gateway)?.scope?.ownershipRefusal?.(template ?? plan.pathTemplate)
+      : undefined;
     // With no list to read, a provider that has a binding panel on the website names it (r25-bind-live-fixes, owner 2026-12-02: never send
     // people to bind by hand where the website can); the deployment operator's command stays as the last resort, for an operator (r25-auto-finish, row 44).
     const panel = reads.length || refusal ? undefined : this.hooks(plan.gateway)?.resourceBindings?.website;

@@ -415,6 +415,31 @@ test('catalogs open through the business a profile names, and each ID is readabl
   assert.equal(f.requests.length, 3);
 });
 
+test('a refused catalog, feed or set read names the whole chain of lists and its own ID field; a business read keeps the one-step hint', async t => {
+  const f = fixture(t);
+  for (const [action, params, field, rest] of [
+    ['GET_PRODUCT_CATALOG', {catalog_id: 'cat-0001'}, 'catalog_id'],
+    ['GET_PRODUCT_FEED', {feed_id: 'feed-0001'}, 'feed_id', true],
+    ['LIST_PRODUCTS_IN_PRODUCT_SET', {product_set_id: 'group-0001'}, 'product_set_id', true],
+    ['GET_CATALOG_IMPORT_REPORT', {import_id: 'run-0001'}, 'import_id', true],
+  ]) {
+    const r = await f.catalogRead(action, {...account, params});
+    assertRefused(r, 'RESOURCE_SCOPE_REQUIRED');
+    assert.equal(r.error.details.field, field, action);
+    assert.equal(r.error.details.ownership_reads[0].arguments.arguments.action, 'LIST_PROFILES_BY_AD_ACCOUNT');
+    assert.ok(
+      r.error.message.includes('LIST_PROFILES_BY_AD_ACCOUNT') && r.error.message.includes('LIST_PRODUCT_CATALOGS'),
+      action,
+    );
+    assert.equal(r.error.message.includes('LIST_PRODUCT_FEEDS'), !!rest, action);
+  }
+  const pixels = await f.read('LIST_PIXELS_BY_BUSINESS', {...account, params: {business_id: business}});
+  assertRefused(pixels, 'RESOURCE_SCOPE_REQUIRED');
+  assert.equal(pixels.error.details.field, undefined);
+  assert.ok(pixels.error.message.includes('its account collection'));
+  assert.equal(f.requests.length, 0);
+});
+
 async function opened(t) {
   const f = fixture(t);
   ok(await f.read('LIST_PROFILES_BY_AD_ACCOUNT', {params: {ad_account_id: 't2_allowed'}}));
