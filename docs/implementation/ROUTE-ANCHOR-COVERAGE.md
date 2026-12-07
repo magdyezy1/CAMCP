@@ -12,7 +12,7 @@ anchor_status says what the method and path of each action rest on: vendor_spec,
 
 The captured catalog stays the naming-compatibility surface and its frozen denominator (owner decision D17); routing truth is what each route is anchored to. The full list, with each anchor and capture file, is `generated/route-anchors.json`, and every ledger row carries `anchor_status` and `anchor` ([ACTION-CONTRACT-COVERAGE.csv](ACTION-CONTRACT-COVERAGE.csv), `amcp_workspace contracts`).
 
-Executable routes (native reads and reviewed write families): 2556, of which 1299 are anchored and 977 native reads carry the advisory `read_unanchored`. The target for every gateway is all executable routes anchored.
+Executable routes (native reads and reviewed write families): 2577, of which 1320 are anchored and 977 native reads carry the advisory `read_unanchored`. The target for every gateway is all executable routes anchored.
 
 | Gateway | Routes | Executable | Anchored executable | Target met | vendor_spec | sdk_method | documented_url | captured_only | unanchored |
 |---|---:|---:|---:|---|---:|---:|---:|---:|---:|
@@ -27,7 +27,7 @@ Executable routes (native reads and reviewed write families): 2556, of which 129
 | linkedin_native_action | 287 | 214 | 1 | no | 0 | 0 | 1 | 213 | 0 |
 | meta_native_action | 594 | 495 | 337 | no | 0 | 335 | 2 | 158 | 0 |
 | microsoft_ads_native_action | 36 | 36 | 36 | yes | 36 | 0 | 0 | 0 | 0 |
-| reddit_native_action | 55 | 55 | 55 | yes | 55 | 0 | 0 | 0 | 0 |
+| reddit_native_action | 76 | 76 | 76 | yes | 76 | 0 | 0 | 0 | 0 |
 | snapchat_native_action | 412 | 343 | 0 | no | 0 | 0 | 0 | 343 | 0 |
 | tiktok_native_action | 562 | 412 | 29 | no | 0 | 0 | 29 | 383 | 0 |
 | x_ads_native_action | 186 | 161 | 1 | no | 0 | 0 | 1 | 160 | 0 |
