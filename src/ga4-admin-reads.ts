@@ -167,7 +167,7 @@ function secretRow(v: unknown): JsonObject {
 const email = /[^\s@"',;<>()]+@[^\s@"',;<>()]+\.[A-Za-z0-9-]+/g;
 /** A copy of a value without any key that names an e-mail address and with every e-mail address in a text replaced. */
 function withoutEmails(v: unknown): unknown {
-  if (typeof v === 'string') return v.replace(email, '[e-mail removed]');
+  if (typeof v === 'string') return v.replace(email, 'e-mail removed');
   if (Array.isArray(v)) return v.map(withoutEmails);
   if (v && typeof v === 'object')
     return Object.fromEntries(
@@ -200,7 +200,7 @@ function accessReportWithoutPeople(data: unknown): JsonObject {
     ),
     clean = (v: unknown) => {
       const text = withoutEmails(v);
-      return typeof text === 'string' && addresses.test(text) ? '[address removed]' : text;
+      return typeof text === 'string' && addresses.test(text) ? 'address removed' : text;
     };
   return {
     ...(withoutEmails({...d, dimensionHeaders: undefined, rows: undefined}) as JsonObject),
