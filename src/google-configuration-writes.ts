@@ -232,7 +232,8 @@ export const googleConfigurationContracts: Record<string, Contract> = {
     'keyword_plan_campaign_keyword',
     'keywordPlanCampaignKeywords',
     ['keywordPlanCampaign', 'text', 'matchType', 'negative'],
-    ['keywordPlanCampaign', 'text', 'matchType', 'negative'],
+    // r25-gate50-findings: negative is not required of the caller; a create without it is sent with true (fillGoogleCreateDefaults).
+    ['keywordPlanCampaign', 'text', 'matchType'],
     ['keywordPlanCampaign', 'text', 'matchType'],
     keywordPlanResources.keywordPlanCampaignKeywords!.fields,
     {references: [planningReference('keywordPlanCampaignKeywords')]},
@@ -394,7 +395,10 @@ export const googleConfigurationContracts: Record<string, Contract> = {
     'userLists',
     ['name', 'description', 'membershipStatus', 'membershipLifeSpan', 'ruleBasedUserList', 'crmBasedUserList'],
     // Exactly one of ruleBasedUserList and crmBasedUserList: assertGoogleUserListRecord (r25-google-crm-lists).
-    ['name', 'membershipStatus'],
+    // r25-gate50-findings: only name is required. Google's Customer Match guide creates a list with name, description, membership_life_span and
+    // crm_based_user_list only, and the UserList reference (v23, read 2026-12-07) lists no required field and no default for membership_status, so a
+    // create without it is accepted and AMCP fills OPEN in the sent request (fillGoogleCreateDefaults); a create may only be OPEN anyway.
+    ['name'],
     ['name', 'description', 'membershipStatus'],
     [
       'name',
@@ -681,6 +685,40 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
     }
   }
   set.done();
+}
+/**
+ * A user list create that leaves membershipStatus out is sent with OPEN, and the review says AMCP filled it (r25-gate50-findings; owner rule: never
+ * refuse what the platform accepts). Google's UserList reference (v23) documents no default for membership_status, so AMCP does not rely on one.
+ * Completes `plan` in place with new objects; undefined for any other request. Prepare only (the hook of `AutomaticHooks.resolve`).
+ */
+export function fillGoogleCreateDefaults(p: CompiledRequest): JsonObject | undefined {
+  const body = p.body,
+    kind = googleConfigurationKind(p);
+  if (
+    (kind !== 'userLists' && kind !== 'keywordPlanCampaignKeywords') ||
+    !object(body) ||
+    !Array.isArray(body.operations)
+  )
+    return undefined;
+  // A campaign planning keyword has one allowed value of negative: Google's KeywordPlanCampaignKeyword reference (v23, read 2026-12-07) says
+  // "Must be set to true. Only negative campaign keywords are supported." A sent false is not filled over and stays refused.
+  const [field, value] = kind === 'userLists' ? ['membershipStatus', 'OPEN'] : ['negative', true],
+    snaked = snake(field);
+  const bare = (op: unknown) =>
+    object(op) && object(op.create) && op.create[field] === undefined && op.create[snaked] === undefined;
+  const count = body.operations.filter(bare).length;
+  if (!count) return undefined;
+  p.body = {
+    ...body,
+    operations: body.operations.map(op => (bare(op) ? {...op, create: {...op.create, [field]: value}} : op)),
+  };
+  return {
+    [snaked]: {value, filled_by: 'AMCP', operations: count},
+    message:
+      kind === 'userLists'
+        ? 'membershipStatus OPEN, filled by AMCP: the request left it out, Google’s UserList reference documents no default for it, and a new list can only be OPEN.'
+        : 'negative true, filled by AMCP: the request left it out, and Google requires a campaign planning keyword to be negative (its only allowed value).',
+  };
 }
 export function assertGoogleConfiguration(p: CompiledRequest): void {
   const kind = googleConfigurationKind(p);

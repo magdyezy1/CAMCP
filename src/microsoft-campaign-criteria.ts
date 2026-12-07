@@ -207,6 +207,19 @@ function rowProblem(r: unknown, L: Level, verb: 'add' | 'update'): string | unde
       ...(negative ? [] : ['CriterionBid']),
     ],
     stray = Object.keys(r).find(k => !allowed.includes(k));
+  // r25-gate50-findings: Status is documented, but not settable here. Read 2026-12-07 (learn.microsoft.com/en-us/advertising/campaign-management-service/,
+  // view bingads-13): BiddableCampaignCriterion, Status: "Currently the only supported status for biddable campaign criterions is Active. Add:
+  // Read-only. Update: Read-only." BiddableAdGroupCriterion, Status: "For most biddable ad group criterions the only supported status value is
+  // Active. Add: Read-only. Update: Read-only"; only a Webpage criterion's Status is settable (Active or Paused, "Webpage Usage"), and Webpage is
+  // not a criterion of this contract. So Status stays refused, with its reason.
+  if (r.Status !== undefined)
+    return (
+      'Status is read-only here: Microsoft’s ' +
+      L.biddable +
+      ' page says Status is read-only on add and on update, and Active is the only status of a ' +
+      L.entity +
+      ' of these targeting types (only a Webpage criterion takes Active or Paused). A criterion is Active when added; leave Status out, and delete the criterion to stop it applying.'
+    );
   if (stray) return stray + ' is not part of this reviewed contract. ' + shape;
   if (!numeric(r[L.parent])) return L.parent + ' must be a numeric ID string.';
   if (verb === 'update' && !numeric(r.Id)) return 'Id must be the numeric ID of an existing criterion.';

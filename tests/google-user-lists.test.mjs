@@ -303,6 +303,49 @@ test('a list is created from the reviewed rules and verifies against Google read
   }
 });
 
+test('a create without membershipStatus is accepted: AMCP sends OPEN, says so, and verifies it (r25-gate50-findings)', async () => {
+  const f = fixture();
+  try {
+    const bare = list();
+    delete bare.membershipStatus;
+    const p = await f.prepare([{create: bare}]);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
+    assert.equal(p.data.found_automatically.membership_status.filled_by, 'AMCP');
+    assert.equal(p.data.found_automatically.membership_status.value, 'OPEN');
+    assert.equal(p.data.creative_impact.lists[0].membership_status, 'OPEN');
+    assert.equal((await f.execute(p)).success, true);
+    assert.equal(f.writes[0].operations[0].create.membershipStatus, 'OPEN');
+    assert.equal((await f.verify(p)).data.status, 'verified');
+    // A CLOSED create is still refused, and one that says OPEN is not reported as filled.
+    const closed = await f.prepare([{create: list({membershipStatus: 'CLOSED'})}]);
+    assert.equal(closed.error?.code, 'INVALID_GOOGLE_USER_LIST');
+    const said = await f.prepare([{create: list()}]);
+    assert.equal(said.data.found_automatically, undefined);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a campaign planning keyword create without negative is sent with true; a sent false is left for the contract to refuse', async () => {
+  const {fillGoogleCreateDefaults} = await import('../dist/src/google-configuration-writes.js');
+  const plan = operations => ({
+    gateway,
+    method: 'POST',
+    action: 'x',
+    path: '/v25/customers/123/keywordPlanCampaignKeywords:mutate',
+    body: {operations},
+  });
+  const bare = plan([
+    {create: {keywordPlanCampaign: 'customers/123/keywordPlanCampaigns/1', text: 'free', matchType: 'EXACT'}},
+  ]);
+  const found = fillGoogleCreateDefaults(bare);
+  assert.equal(bare.body.operations[0].create.negative, true);
+  assert.equal(found.negative.filled_by, 'AMCP');
+  const said = plan([{create: {keywordPlanCampaign: 'a', text: 'free', matchType: 'EXACT', negative: false}}]);
+  assert.equal(fillGoogleCreateDefaults(said), undefined);
+  assert.equal(said.body.operations[0].create.negative, false);
+});
+
 test('renaming needs no confirmation; closing a list needs spending confirmation; read-only and non-rule lists are not edited', async () => {
   const f = fixture();
   try {
