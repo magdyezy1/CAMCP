@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 247 shared recovery hints keep exact native tool fields and quantities', () => {
+test('all 248 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -240,12 +240,15 @@ test('all 247 shared recovery hints keep exact native tool fields and quantities
   // 238 + 8 = 246 in all, 179 + 7 = 186 in src/errors.ts, and 237 + 8 = 245 without the inventory hint.
   // Package r25-provider-param-remedy (2026-12-07) adds two hints to src/errors.ts (errorRemedy: the provider's documented invalid-parameter refusal, in two sentences: a
   // rejected review, and one not proven rejected): 246 + 2 = 248 in all, 186 + 2 = 188 in src/errors.ts, and 245 + 2 = 247 without the inventory hint.
-  assert.equal(hints.size, 248);
+  // Package r25-meta-build-frictions (2026-12-07) adds one remedy to Meta's own table (src/meta-remedies.ts), none to src/errors.ts: the one of META_PROMOTED_OBJECT_INVALID (a pixel_id alone in a
+  // LANDING_PAGE_VIEWS ad set's promoted_object). Its two sentences for Meta's subcodes 1885014 and 3858846 are in explainedRefusal (src/errors.ts), which this test's inspector does not count.
+  // 248 + 1 = 249 in all, 188 in src/errors.ts (unchanged), and 247 + 1 = 248 without the inventory hint.
+  assert.equal(hints.size, 249);
   assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 188);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 247);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 248);
 });
 test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();
