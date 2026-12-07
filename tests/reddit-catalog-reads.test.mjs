@@ -72,7 +72,12 @@ const run = {
   created_at: at,
   modified_at: at,
 };
-const product = {id: 'sku-1', price: '10.00 USD', link: 'https://shop.example.test/p', image_link: 'https://shop.example.test/p.jpg'};
+const product = {
+  id: 'sku-1',
+  price: '10.00 USD',
+  link: 'https://shop.example.test/p',
+  image_link: 'https://shop.example.test/p.jpg',
+};
 const adAccount = id => ({
   id,
   name: 'Account ' + id,
@@ -124,7 +129,7 @@ const answers = {
     pagination: none,
   },
   ['/api/v3/businesses/' + business + '/product_catalogs']: {
-    data: [catalog, {...catalog, id: 'cat-0002', business_id: 'another-business'}],
+    data: [catalog, {...catalog, id: 'cat-0002', business_id: '2f300b1c-5fa9-43dd-ee58-4117f5d96cc3'}],
   },
   '/api/v3/product_catalogs/cat-0001': {data: catalog},
   '/api/v3/product_catalogs/cat-0001/product_feeds': {
@@ -259,7 +264,14 @@ test('Get Me returns the user’s id and username and nothing else, not even a f
   assert.equal(f.requests[0].method, 'GET');
   assert.deepEqual(result.data.data.data, {id: 'user-0001', reddit_username: 'synthetic_user'});
   assert.deepEqual(result.data.data.personal_data, {account_holder_details: 'removed'});
-  assertNever(f, result, lines, [secrets.email, secrets.first, secrets.last, secrets.phone, secrets.future, 't2_userone']);
+  assertNever(f, result, lines, [
+    secrets.email,
+    secrets.first,
+    secrets.last,
+    secrets.phone,
+    secrets.future,
+    't2_userone',
+  ]);
   // A foreign account selects no read at all.
   assertRefused(await f.read('GET_ME', {account_id: 't2_other'}), 'CONNECTION_REQUIRED');
   assert.equal(f.requests.length, 1);
@@ -337,7 +349,13 @@ test('Query Funding Instruments returns only instruments an ad account’s own l
   const none1 = ok(await f.read('QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS', args));
   assert.deepEqual(none1.data.data.data, []);
   assert.equal(none1.data.data.withheld.funding_instruments, 2);
-  ok(await f.read('LIST_FUNDING_INSTRUMENTS', {params: {ad_account_id: 't2_allowed'}}, {operation: 'reddit_billing_ops'}));
+  ok(
+    await f.read(
+      'LIST_FUNDING_INSTRUMENTS',
+      {params: {ad_account_id: 't2_allowed'}},
+      {operation: 'reddit_billing_ops'},
+    ),
+  );
   const {result, lines} = await logged(() => f.read('QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS', args));
   ok(result);
   const sent = f.requests.at(-1);
@@ -345,7 +363,15 @@ test('Query Funding Instruments returns only instruments an ad account’s own l
   assert.equal(sent.url.pathname, '/api/v3/businesses/' + business + '/funding_instruments/query');
   assert.deepEqual(sent.body, {data: {mode: 'ALL'}});
   assert.deepEqual(result.data.data.data, [
-    {id: 'fi-0001', name: 'Funding fi-0001', currency: 'USD', credit_limit: 1000, billable_amount: 10, is_servable: true, reasons_not_servable: []},
+    {
+      id: 'fi-0001',
+      name: 'Funding fi-0001',
+      currency: 'USD',
+      credit_limit: 1000,
+      billable_amount: 10,
+      is_servable: true,
+      reasons_not_servable: [],
+    },
   ]);
   assert.equal(result.data.data.withheld.funding_instruments, 1);
   assertNever(f, result, lines, [secrets.card]);
@@ -385,10 +411,7 @@ test('catalogs open through the business a profile names, and each ID is readabl
   // A catalog the list named for another business, and one it never showed, stay refused.
   assertRefused(await f.catalogRead('GET_PRODUCT_CATALOG', catalogArgs('cat-0002')), 'RESOURCE_SCOPE_REQUIRED');
   assertRefused(await f.catalogRead('GET_PRODUCT_CATALOG', catalogArgs('cat-7777')), 'RESOURCE_SCOPE_REQUIRED');
-  assertRefused(
-    await f.catalogRead('LIST_PRODUCT_FEEDS', catalogArgs('cat-7777')),
-    'RESOURCE_SCOPE_REQUIRED',
-  );
+  assertRefused(await f.catalogRead('LIST_PRODUCT_FEEDS', catalogArgs('cat-7777')), 'RESOURCE_SCOPE_REQUIRED');
   assert.equal(f.requests.length, 3);
 });
 
@@ -453,7 +476,10 @@ test('product sets, catalog imports, their issues and report, and products are r
   );
   ok(await f.catalogRead('LIST_PRODUCT_SETS', {...inCatalog, params: {catalog_id: 'cat-0001', 'page.size': 10}}));
   assert.equal(f.requests.at(-1).url.searchParams.get('page.size'), '10');
-  assert.equal(ok(await f.catalogRead('GET_PRODUCT_SET', {...account, params: {product_set_id: 'group-0001'}})).data.data.data.id, 'group-0001');
+  assert.equal(
+    ok(await f.catalogRead('GET_PRODUCT_SET', {...account, params: {product_set_id: 'group-0001'}})).data.data.data.id,
+    'group-0001',
+  );
   ok(
     await f.catalogRead('LIST_PRODUCTS_IN_PRODUCT_SET', {
       ...account,
@@ -464,7 +490,9 @@ test('product sets, catalog imports, their issues and report, and products are r
   assert.equal(f.requests.at(-1).url.searchParams.get('ids'), 'sku-1');
   assert.equal(f.requests.at(-1).url.searchParams.get('approval_decision'), 'APPROVED');
   // Products of the catalog.
-  const products = ok(await f.catalogRead('LIST_PRODUCTS_IN_CATALOG', {...inCatalog, params: {catalog_id: 'cat-0001', search: 'shoes'}}));
+  const products = ok(
+    await f.catalogRead('LIST_PRODUCTS_IN_CATALOG', {...inCatalog, params: {catalog_id: 'cat-0001', search: 'shoes'}}),
+  );
   assert.equal(products.data.data.data[0].id, 'sku-1');
   assert.equal(f.requests.at(-1).url.searchParams.get('search'), 'shoes');
   assert.ok(products.meta.untrusted_provider_content);
@@ -476,9 +504,19 @@ test('product sets, catalog imports, their issues and report, and products are r
   const importArgs = {...account, params: {import_id: 'run-0001'}};
   assertRefused(await f.catalogRead('LIST_CATALOG_IMPORT_ISSUES', importArgs), 'RESOURCE_SCOPE_REQUIRED');
   assertRefused(await f.catalogRead('GET_CATALOG_IMPORT_REPORT', importArgs), 'RESOURCE_SCOPE_REQUIRED');
-  ok(await f.catalogRead('LIST_CATALOG_IMPORTS', {...account, params: {catalog_id: 'cat-0001', statuses: ['COMPLETED'], feed_ids: ['feed-0001']}}));
+  ok(
+    await f.catalogRead('LIST_CATALOG_IMPORTS', {
+      ...account,
+      params: {catalog_id: 'cat-0001', statuses: ['COMPLETED'], feed_ids: ['feed-0001']},
+    }),
+  );
   assert.equal(f.requests.at(-1).url.searchParams.get('statuses'), 'COMPLETED');
-  const issues = ok(await f.catalogRead('LIST_CATALOG_IMPORT_ISSUES', {...account, params: {import_id: 'run-0001', code: 'MISSING_TITLE'}}));
+  const issues = ok(
+    await f.catalogRead('LIST_CATALOG_IMPORT_ISSUES', {
+      ...account,
+      params: {import_id: 'run-0001', code: 'MISSING_TITLE'},
+    }),
+  );
   assert.equal(issues.data.data.data[0].code, 'MISSING_TITLE');
   assert.equal(f.requests.at(-1).url.searchParams.get('code'), 'MISSING_TITLE');
   assertRefused(
@@ -489,7 +527,9 @@ test('product sets, catalog imports, their issues and report, and products are r
 
 test('the page projection fails closed: no viewer shows no row, an unknown envelope is refused, other reads are left alone', () => {
   const plan = (method, path) => ({gateway, method, path});
-  const rows = redditReadPage(plan('POST', '/api/v3/businesses/b1/ad_accounts/query'), {data: [adAccount('t2_allowed')]});
+  const rows = redditReadPage(plan('POST', '/api/v3/businesses/b1/ad_accounts/query'), {
+    data: [adAccount('t2_allowed')],
+  });
   assert.deepEqual(rows.data.data, []);
   assert.equal(rows.data.withheld.ad_accounts, 1);
   assert.throws(
@@ -503,7 +543,9 @@ test('the page projection fails closed: no viewer shows no row, an unknown envel
 test('a catalog import report never returns its signed download link, only when it expires', async t => {
   const f = await opened(t);
   ok(await f.catalogRead('LIST_CATALOG_IMPORTS', {...account, params: {catalog_id: 'cat-0001'}}));
-  const {result, lines} = await logged(() => f.catalogRead('GET_CATALOG_IMPORT_REPORT', {...account, params: {import_id: 'run-0001'}}));
+  const {result, lines} = await logged(() =>
+    f.catalogRead('GET_CATALOG_IMPORT_REPORT', {...account, params: {import_id: 'run-0001'}}),
+  );
   ok(result);
   assert.deepEqual(result.data.data.data, {expires_at: at});
   assert.deepEqual(result.data.data.secrets_removed, {report_download_link: 'removed'});

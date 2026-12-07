@@ -215,9 +215,9 @@
     },
     {
       "gateway": "reddit_native_action",
-      "actions": 76,
+      "actions": 89,
       "counts": {
-        "native_read": 63,
+        "native_read": 76,
         "reviewed_write_family": 13
       },
       "captured_catalog_complete": true,
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3313,
-    "pinned": 3211,
-    "locally_qualified": 2709,
+    "catalog": 3326,
+    "pinned": 3224,
+    "locally_qualified": 2722,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -63091,6 +63091,30 @@
     {
       "gateway": "reddit_native_action",
       "operation": "reddit_account_ops",
+      "action": "GET_ME",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/me",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Get Me"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_account_ops",
       "action": "GET_PIXEL_LAST_FIRED_AT",
       "aliases": [],
       "method": "GET",
@@ -63739,6 +63763,54 @@
     {
       "gateway": "reddit_native_action",
       "operation": "reddit_account_ops",
+      "action": "QUERY_AD_ACCOUNTS_BY_BUSINESS",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/businesses/{business_id}/ad_accounts/query",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Query Ad Accounts"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_account_ops",
+      "action": "QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/businesses/{business_id}/funding_instruments/query",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Query Funding Instruments by Business"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_account_ops",
       "action": "SEARCH_COMMUNITIES",
       "aliases": [],
       "method": "GET",
@@ -64267,6 +64339,150 @@
     {
       "gateway": "reddit_native_action",
       "operation": "reddit_catalog_ops",
+      "action": "GET_CATALOG_IMPORT_REPORT",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/catalog_imports/{import_id}/report",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Get Catalog Import Report"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "GET_PRODUCT_CATALOG",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_catalogs/{catalog_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Get Product Catalog"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "GET_PRODUCT_FEED",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_feeds/{feed_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Get Product Feed"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "GET_PRODUCT_SET",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_sets/{product_set_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Get Product Set"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "LIST_CATALOG_IMPORT_ISSUES",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/catalog_imports/{import_id}/issues",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "List Catalog Import Issues"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "LIST_CATALOG_IMPORTS",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_catalogs/{catalog_id}/catalog_imports",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "List Catalog Imports"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
       "action": "LIST_PRODUCT_CATALOGS",
       "aliases": [],
       "method": "GET",
@@ -64286,6 +64502,102 @@
       "anchor": {
         "source": "reddit-v3",
         "method": "List Product Catalogs"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "LIST_PRODUCT_FEEDS",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_catalogs/{catalog_id}/product_feeds",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "List Product Feeds"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "LIST_PRODUCT_SETS",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_catalogs/{catalog_id}/product_sets",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "List Product Sets"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "LIST_PRODUCTS_IN_CATALOG",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_catalogs/{catalog_id}/products",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "List Products In Product Catalog"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "LIST_PRODUCTS_IN_PRODUCT_SET",
+      "aliases": [],
+      "method": "GET",
+      "path": "/api/v3/product_sets/{product_set_id}/products",
+      "origin": "https://ads-api.reddit.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-writes.test.ts",
+        "tests/reddit-creative-writes.test.ts",
+        "tests/reddit-post-creation.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "List Products In Product Set"
       }
     },
     {
