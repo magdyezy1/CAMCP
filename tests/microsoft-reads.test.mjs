@@ -92,7 +92,8 @@ const cases = [
   [
     'GetAssetGroupsEditorialReasons',
     'AssetGroupsEditorialReasons/Query',
-    {AssetGroupIdToCampaignIdAssociations: [{AssetGroupId: '21', CampaignId: '11'}]},
+    // Items are EntityIdToParentIdAssociation (EntityId, ParentId) in the pinned v13 schema.
+    {AssetGroupIdToCampaignIdAssociations: [{EntityId: '21', ParentId: '11'}]},
     'EditorialReasons',
   ],
   [
@@ -111,7 +112,8 @@ const cases = [
   [
     'GetDiagnostics',
     'Diagnostics/Query',
-    {Entities: [{EntityType: 'Campaign', EntityIds: ['11']}], CallerName: 'AMCP'},
+    // Items are DiagnosticsEntity (Id, SubType, Type) in the pinned v13 schema.
+    {Entities: [{Type: 'Campaign', Id: '11'}], CallerName: 'AMCP'},
     'Entities',
   ],
   ['GetLabelsByIds', 'Labels/QueryByIds', {LabelIds: ['161']}, 'Labels'],
