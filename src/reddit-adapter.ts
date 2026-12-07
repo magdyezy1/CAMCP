@@ -89,10 +89,29 @@ const globalReads = [
   '/api/v3/targeting/interests',
   '/api/v3/targeting/geolocations',
   '/api/v3/targeting/communities/search',
+  // r25-m8-reddit-reads: the reference reads of the targeting catalogue, the planning reach and the tracker domains. None
+  // names an account, a profile or any entity of one.
+  '/api/v3/industries',
+  '/api/v3/targeting/carriers',
+  '/api/v3/targeting/communities',
+  '/api/v3/targeting/communities/suggestions',
+  '/api/v3/targeting/devices',
+  '/api/v3/targeting/languages',
+  '/api/v3/targeting/third_party_audiences',
+  '/api/v3/third_party_trackers',
+  '/api/v3/channel_planning/reach',
 ];
-/** The entities Reddit addresses by a global ID, owned once an account-scoped list or creation showed them. */
+/**
+ * The entities Reddit addresses by a global ID, owned once an account-scoped list or creation showed them. r25-m8-reddit-reads
+ * adds the apps, pixels, custom audiences and creative assets that an account's own lists (or a profile's) show. A business
+ * is owned only once a profile of the account's own list names it, and only its pixels list is opened by that (businessPixels):
+ * the rest of a business (its accounts, its profiles) stays refused as before.
+ */
 const ownedEntity =
-  /^\/api\/v3\/(campaigns|ad_groups|ads|profiles|saved_audiences|lead_gen_forms|posts|structured_posts|funding_instruments)\/([^/]+)/;
+  /^\/api\/v3\/(campaigns|ad_groups|ads|profiles|saved_audiences|lead_gen_forms|posts|structured_posts|funding_instruments|apps|pixels|custom_audiences|creative_assets)\/([^/]+)/;
+/** An upload ID has its own namespace: `/creative_assets/uploads/{id}` must not read as the asset named "uploads". */
+const uploadEntity = /^\/api\/v3\/creative_assets\/uploads\/([^/]+)$/;
+const businessPixels = /^\/api\/v3\/businesses\/([^/]+)\/pixels$/;
 /**
  * Reddit's resource scope, after the account path: its reference reads, the businesses of the selected account, and
  * an entity of a global ID the account owns.
@@ -105,8 +124,21 @@ function redditResourceScope(
 ) {
   if (globalReads.includes(decoded) && plan.readOnly) return true;
   if (decoded === '/api/v3/me/businesses' && plan.query.ad_account_id === id) return true;
+  const upload = uploadEntity.exec(decoded);
+  if (upload) return store.ownsResource(connection, id, 'creative_asset_uploads/' + upload[1]);
+  const business = businessPixels.exec(decoded);
+  if (business) return store.ownsResource(connection, id, 'businesses/' + business[1]);
   const entity = ownedEntity.exec(decoded);
-  return !!entity && store.ownsResource(connection, id, entity[1] + '/' + entity[2]);
+  if (!entity || !store.ownsResource(connection, id, entity[1] + '/' + entity[2])) return false;
+  // SKAdNetwork availability narrows to a campaign or an ad group: each must be the account's own too.
+  if (/^\/api\/v3\/apps\/[^/]+\/skan_availability$/.test(decoded))
+    return (
+      [
+        ['campaigns', plan.query.campaign_id],
+        ['ad_groups', plan.query.ad_group_id],
+      ] as const
+    ).every(([kind, value]) => value === undefined || store.ownsResource(connection, id, kind + '/' + value));
+  return true;
 }
 /**
  * How long a listing or a verified creation vouches for a Reddit ID (r25-snap-ownership, lead decision (a), 2026-12-02, following Meta's Q22). A campaign, an
@@ -118,15 +150,38 @@ export const redditOwnedFor = (kind: string): number | undefined =>
 /** Ownership of entities listed by the selected account's own collections (or a profile's posts). */
 function observeReddit(plan: CompiledRequest, connection: Connection, id: string, data: unknown, store: Store) {
   const d = data as JsonObject;
+  // r25-m8-reddit-reads (lead decision 1, 2026-12-07): a profile of the account's own list names its business. Source: the pinned v3
+  // OpenAPI (.mirror/VENDOR/reddit-v3.json, captured 2026-09-05), GET /ad_accounts/{ad_account_id}/profiles, "List Profiles By Ad
+  // Account": each row of `data` has `business_id` (format uuid). That opens the business's pixels list (businessPixels). The pinned
+  // ad account record names no business.
+  if (/^\/api\/v3\/ad_accounts\/[^/]+\/profiles$/.test(plan.path) && Array.isArray(d?.data))
+    for (const profile of d.data)
+      if (typeof profile?.business_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(profile.business_id))
+        store.rememberResource(connection, id, 'businesses/' + profile.business_id);
+  // A profile's asset library: the asset's ID is under `result`, an upload's own at the top (the upload list is by IDs the caller names).
+  const library = /^\/api\/v3\/profiles\/[^/]+\/creative_assets(\/uploads)?$/.exec(plan.path);
+  if (library && Array.isArray(d?.data)) {
+    for (const row of d.data) {
+      const asset = library[1] ? row : row?.result;
+      if (typeof asset?.id === 'string' && /^[A-Za-z0-9_.-]{1,200}$/.test(asset.id))
+        store.rememberResource(
+          connection,
+          id,
+          (library[1] ? 'creative_asset_uploads/' : 'creative_assets/') + asset.id,
+        );
+    }
+    return;
+  }
   const collection =
-    /^\/api\/v3\/ad_accounts\/[^/]+\/(campaigns|ad_groups|ads|profiles|saved_audiences|lead_gen_forms|funding_instruments)$/.exec(
+    /^\/api\/v3\/ad_accounts\/[^/]+\/(campaigns|ad_groups|ads|profiles|saved_audiences|lead_gen_forms|funding_instruments|pixels|apps|custom_audiences)$/.exec(
       plan.path,
     )?.[1] ?? /^\/api\/v3\/profiles\/[^/]+\/(posts|structured_posts)$/.exec(plan.path)?.[1];
   if (collection && Array.isArray(d?.data))
     for (const entity of d.data)
       if (
         typeof entity?.id === 'string' &&
-        /^[A-Za-z0-9_-]+$/.test(entity.id) &&
+        // Apps (`com.example.app`) and custom audiences (`ca.123`) carry dots in their IDs.
+        /^[A-Za-z0-9_.-]+$/.test(entity.id) &&
         (!entity.ad_account_id || entity.ad_account_id === id)
       )
         store.rememberResource(connection, id, collection + '/' + entity.id, redditOwnedFor(collection));
@@ -222,6 +277,29 @@ export const redditHooks: ProviderHooks = Object.freeze({
         action =
           kind &&
           ({campaigns: 'LIST_CAMPAIGNS', ad_groups: 'LIST_AD_GROUPS', ads: 'LIST_ADS'} as Record<string, string>)[kind];
+      // r25-m8-reddit-reads: the read that shows an app, pixel, custom audience, or the account's business.
+      const account_ops = /^\/api\/v3\/(apps|pixels|custom_audiences)\//.exec(path)?.[1],
+        accountAction = account_ops
+          ? (
+              {
+                apps: 'LIST_APPS_BY_AD_ACCOUNT',
+                pixels: 'LIST_PIXELS',
+                custom_audiences: 'LIST_CUSTOM_AUDIENCES',
+              } as Record<string, string>
+            )[account_ops]
+          : businessPixels.test(path)
+            ? 'LIST_PROFILES_BY_AD_ACCOUNT'
+            : undefined;
+      if (accountAction)
+        return [
+          {
+            tool: 'reddit_native_action',
+            arguments: {
+              operation: 'reddit_account_ops',
+              arguments: {action: accountAction, account_id: account, connection_id: connectionId},
+            },
+          },
+        ];
       return action
         ? [
             {
@@ -254,7 +332,14 @@ export const redditHooks: ProviderHooks = Object.freeze({
     postRead: (_plan: CompiledRequest, pathname: string) =>
       /^\/api\/v3\/ad_accounts\/[^/]+\/(?:reports|history|forecasting\/audience_and_delivery_estimates)$/.test(
         pathname,
-      ) || ['/api/v3/forecasting/bid_suggestions', '/api/v3/targeting/keyword_suggestions'].includes(pathname),
+      ) ||
+      [
+        '/api/v3/forecasting/bid_suggestions',
+        '/api/v3/targeting/keyword_suggestions',
+        // r25-m8-reddit-reads: the two validations are POST reads.
+        '/api/v3/targeting/keyword_validations',
+        '/api/v3/targeting/geolocations_validations',
+      ].includes(pathname),
   }),
   paging: Object.freeze({
     nextPage: redditNextPage,

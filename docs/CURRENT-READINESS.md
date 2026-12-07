@@ -31,7 +31,7 @@ Every part of AMCP is in one of these states:
 - **Externally blocked.** It needs an approval or a resource that only a provider can grant.
 - **Parked.** The owner deliberately put it aside; it is not offered.
 
-Nothing in AMCP is live-qualified yet: every one of the <!-- fact:ledger_actions -->3,292<!-- /fact --> actions in the
+Nothing in AMCP is live-qualified yet: every one of the <!-- fact:ledger_actions -->3,313<!-- /fact --> actions in the
 [action ledger](implementation/ACTION-CONTRACT-COVERAGE.json) still has `live_qualification: unverified`, and no
 authorized live write has been accepted. Read-only observations made on owner-selected accounts in early October 2026
 (account metadata and bounded report reads for Google Ads, Meta, Snapchat, LinkedIn, GA4 and Search Console) are kept
@@ -299,7 +299,7 @@ is offered only where `AMCP_PROVIDERS` names it.
 | X | `x_ads_native_action` | active | 12 | no date recorded | 17 | 186 | 67 |
 | Microsoft Advertising | `microsoft_ads_native_action` | active | v13 | no date recorded | 3 | 36 | 20 |
 | Apple Ads | `apple_ads_native_action` | active | v1 | no date recorded | 2 | 48 | 21 |
-| Reddit | `reddit_native_action` | active | v3 | no date recorded | 2 | 55 | 13 |
+| Reddit | `reddit_native_action` | active | v3 | no date recorded | 2 | 76 | 13 |
 | Display & Video 360 | `dv360_native_action` | active | v4 | no date recorded | 15 | 173 | 62 |
 | Google Analytics 4 | `ga4_native_action` | active | v1beta/v1alpha | no date recorded | 1 | 46 | 2 |
 | Google Tag Manager | `gtm_native_action` | active | v2 | no date recorded | 3 | 108 | 64 |

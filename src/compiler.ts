@@ -311,6 +311,7 @@ export class Compiler {
       action: action.canonical_name || action.name,
       method,
       path,
+      pathTemplate: pathTemplate!,
       query,
       ...(absolute ? {origin: absolute.origin} : {}),
       ...(body === undefined ? {} : {body}),

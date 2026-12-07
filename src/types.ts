@@ -151,6 +151,11 @@ export interface CompiledRequest {
   action: string;
   method: string;
   path: string;
+  /**
+   * The route's own path template (`/api/v3/profiles/{profile_id}/creative_assets`), set by the compilers from the catalogue and
+   * never from arguments: the write-word check reads the template's words, not a caller's ID values (src/execution-risk.ts).
+   */
+  pathTemplate?: string;
   query: JsonObject;
   body?: unknown;
   origin?: string;
