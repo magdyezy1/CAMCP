@@ -330,6 +330,8 @@ test('a choice refusal marks its candidates as provider text, names none in its 
     'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
     'X_PROMOTABLE_USER_CHOICE_REQUIRED',
     'X_WEBSITE_TAG_CHOICE_REQUIRED',
+    // r25-snap-profile: Snapchat's public profile choice follows the same rule.
+    'SNAPCHAT_PROFILE_CHOICE_REQUIRED',
     'GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED',
   ]) {
     const answer = errorResult(

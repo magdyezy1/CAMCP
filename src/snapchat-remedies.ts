@@ -5,6 +5,17 @@ import type {ProviderRemedy} from './provider-remedies.js';
  * provider’s table (src/provider-remedies.ts) before its shared rules. A leaf: nothing is imported at load.
  */
 export const snapchatRemedies: readonly ProviderRemedy[] = [
+  // The one-candidate rule (r25-snap-profile, owner 2026-12-01): a creative that names no public profile runs as the one the ad account lists; with several, the person chooses.
+  {
+    codes: ['SNAPCHAT_PROFILE_CHOICE_REQUIRED'],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was prepared and nothing was sent. The ad account lists public profiles that could fill what the request left out, and AMCP does not choose among them for the user. Ask the user which one, from details.candidates only (each carries the call that repeats the request with it), then make that call. Never choose for them.',
+      mutation_retry_safe: false,
+    },
+  },
   // A timestamp of a stats answer that AMCP refused (r12-fix item 3, V2-RPT-05; error 1 of the live checks of 2026-11-16). The
   // refusal reads only what one answer says, so the same request gets the same answer and a retry cannot help; the shared advice
   // asked for one. Each rule names the timestamp that failed (details.timestamp_field, a closed set in src/snapchat-evidence.ts)
