@@ -281,7 +281,7 @@ test('Get Me with no recognised answer is refused, not passed on', async t => {
   const f = fixture(t);
   f.respond(() => ({data: [{email: secrets.email}]}));
   const {result, lines} = await logged(() => f.read('GET_ME', account));
-  assert.equal(result.success, false);
+  assertRefused(result, 'UPSTREAM_RESPONSE_INVALID');
   assert.equal(JSON.stringify(result).includes(secrets.email), false);
   assert.equal(lines.join('\n').includes(secrets.email), false);
 });
