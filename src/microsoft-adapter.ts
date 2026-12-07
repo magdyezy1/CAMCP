@@ -35,6 +35,7 @@ import {microsoftBulk} from './microsoft-bulk-edits.js';
 import {microsoftNameLookup} from './microsoft-name-lookup.js';
 import {microsoftCriterionWrite} from './microsoft-campaign-criteria.js';
 import {resolveMicrosoftParent} from './microsoft-parent-lookup.js';
+import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 
 /**
  * Wave 4c (transport and catalog): Microsoft's part of the catalog registry (src/catalog.ts). Its tool and catalog are
@@ -168,6 +169,17 @@ function observeMicrosoft(plan: CompiledRequest, connection: Connection, id: str
  */
 const microsoftMoneyFields = {bid: [] as string[], unsupported: [] as string[], inherits: ['cpc_bid', 'bid']};
 
+/** Whether a fault body holds operation error 117 (bounded search; local, as importing microsoft-timezones here makes an import cycle). */
+function hasCallRateExceeded(body: unknown, depth = 0): boolean {
+  if (!body || typeof body !== 'object' || depth > 3) return false;
+  if (Array.isArray(body)) return body.slice(0, 20).some(v => hasCallRateExceeded(v, depth + 1));
+  const value = body as JsonObject;
+  if (String(value.Code ?? value.code ?? '') === '117') return true;
+  return ['Errors', 'OperationErrors', 'BatchErrors', 'PartialErrors', 'error', 'Detail', 'detail'].some(key =>
+    hasCallRateExceeded(value[key], depth + 1),
+  );
+}
+
 export const microsoftHooks: ProviderHooks = Object.freeze({
   gateway: microsoftGateway,
   previews: noPreviewRoute(
@@ -232,6 +244,24 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
     },
     // Report submission creates a provider job: one attempt.
     singleAttempt: (plan: CompiledRequest) => plan.action === 'SubmitGenerateReport',
+    // r25-error-paths item 3: operation error 117 (CallRateExceeded) in an ApiFaultDetail / AdApiFaultDetail is a throttle. Microsoft's "Handling
+    // Service Errors and Exceptions" (learn.microsoft.com/advertising/guides/handle-service-errors-exceptions, read 2026-12-07): resubmit under
+    // the limit after waiting 60 seconds. A read is retryable, a write never is, as for every provider.
+    errors: Object.freeze({
+      classify(input: ProviderErrorInput, {base}: ProviderErrorContext): ProviderErrorClass | undefined {
+        if (!hasCallRateExceeded(input.body)) return undefined;
+        return {
+          ...base,
+          code: 'PLATFORM_RATE_LIMIT',
+          layer: 'rate_limit',
+          retryable: input.readOnly,
+          retryAfterMs: Math.max(60000, input.retryAfterMs ?? 0),
+          // Login-scoped: the page (handle-service-errors-exceptions, read 2026-12-07) does not say what the per-minute limit is per.
+          cooldownScope: 'login',
+          documented: true,
+        };
+      },
+    }),
   }),
   // The campaign of a write's ad group, found from the account's own lists when campaign_id is not sent (r25-gate50-findings; src/microsoft-parent-lookup.ts).
   automatic: Object.freeze({resolve: resolveMicrosoftParent}),
