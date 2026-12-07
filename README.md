@@ -24,7 +24,7 @@ At a glance, generated from the code by `npm run docs:index` (`npm run check` fa
 - <!-- fact:tools_writes -->25<!-- /fact --> MCP tools on a deployment with reviewed writes
   (<!-- fact:tools_read_only -->25<!-- /fact --> on a read-only one) and <!-- fact:mcp_guides -->13<!-- /fact --> guide
   resources for AI clients;
-- <!-- fact:ledger_actions -->3,371<!-- /fact --> catalogued provider actions in the
+- <!-- fact:ledger_actions -->3,392<!-- /fact --> catalogued provider actions in the
   [action ledger](docs/implementation/ACTION-CONTRACT-COVERAGE.json), each with its contract status;
 - <!-- fact:providers_active -->17<!-- /fact --> active provider adapters; <!-- fact:providers_parked -->Criteo, WooCommerce and Amazon Ads<!-- /fact -->
   are parked and not offered.
@@ -83,7 +83,7 @@ The server keeps the captured compact-v1 baseline of <!-- fact:captured_tools --
 <!-- fact:captured_gateways -->19<!-- /fact --> gateways and <!-- fact:captured_schemas -->112<!-- /fact --> nested
 operation schemas as its compatibility denominator (owner decision D17). Baseline metadata and fixtures are normalized
 to AMCP naming; the files are derived development inputs, not unmodified external transcripts. Microsoft Advertising
-is a separately identified extension of <!-- fact:microsoft_actions -->81<!-- /fact --> actions. Parked providers
+is a separately identified extension of <!-- fact:microsoft_actions -->102<!-- /fact --> actions. Parked providers
 (Amazon Ads, Criteo and WooCommerce) are not listed unless `AMCP_PROVIDERS` names them. Provider versions and reviewed
 boundaries are published in [contracts](docs/CONTRACTS.md). AMCP is an independent implementation and is not
 affiliated with any advertising platform.

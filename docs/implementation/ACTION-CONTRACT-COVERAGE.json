@@ -204,9 +204,9 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
-      "actions": 81,
+      "actions": 102,
       "counts": {
-        "native_read": 61,
+        "native_read": 82,
         "reviewed_write_family": 20
       },
       "captured_catalog_complete": false,
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3371,
-    "pinned": 3269,
-    "locally_qualified": 2770,
+    "catalog": 3392,
+    "pinned": 3290,
+    "locally_qualified": 2791,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -62327,6 +62327,52 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetAccountMigrationStatuses",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AccountMigrationStatuses/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetAccountMigrationStatuses"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetAccountProperties",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AccountProperties/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetAccountProperties"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "GetAdExtensionIdsByAccountId",
       "aliases": [],
       "method": "POST",
@@ -62557,6 +62603,29 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetAnnotationOptOut",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AnnotationOptOut/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetAnnotationOptOut"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "GetAssetGroupListingGroupsByIds",
       "aliases": [],
       "method": "POST",
@@ -62764,6 +62833,29 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetBMCStoresByCustomerId",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/BMCStores/QueryByCustomerId",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetBMCStoresByCustomerId"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "GetBrandKitsByAccountId",
       "aliases": [],
       "method": "POST",
@@ -62806,6 +62898,29 @@
       "anchor": {
         "source": "microsoft-campaign-management-v13",
         "method": "GetBrandKitsByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetBSCCountries",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/BSCCountries/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetBSCCountries"
       }
     },
     {
@@ -62944,6 +63059,52 @@
       "anchor": {
         "source": "microsoft-campaign-management-v13",
         "method": "GetCampaignsByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetClipchampTemplates",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/ClipchampTemplates/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetClipchampTemplates"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetCompanyListDetails",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/CompanyListDetails/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetCompanyListDetails"
       }
     },
     {
@@ -63155,6 +63316,121 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetHealthCheck",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/HealthCheck/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetHealthCheck"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetHTML5sByIds",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/HTML5s/QueryByIds",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetHTML5sByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetImportEntityIdsMapping",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/ImportEntityIdsMapping/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetImportEntityIdsMapping"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetImportJobsByIds",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/ImportJobs/QueryByIds",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetImportJobsByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetImportResults",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/ImportResults/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetImportResults"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "GetKeywordsByAdGroupId",
       "aliases": [],
       "method": "POST",
@@ -63312,6 +63588,29 @@
       "anchor": {
         "source": "microsoft-campaign-management-v13",
         "method": "GetLabelsByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetLinkedInSegments",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/LinkedInSegments/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetLinkedInSegments"
       }
     },
     {
@@ -63500,6 +63799,75 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetOfflineConversionReportByGoalIds",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/OfflineConversionReport/QueryByGoalIds",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetOfflineConversionReportByGoalIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetOfflineConversionReports",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/OfflineConversionReports/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetOfflineConversionReports"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetResponsiveAdRecommendationJob",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/ResponsiveAdRecommendationJob/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetResponsiveAdRecommendationJob"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "GetSeasonalityAdjustmentsByAccountId",
       "aliases": [],
       "method": "POST",
@@ -63638,6 +64006,75 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetSupportedClipchampAudio",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/SupportedClipchampAudio/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetSupportedClipchampAudio"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetSupportedFonts",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/SupportedFonts/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetSupportedFonts"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "GetUetTagAuthKey",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/UetTagAuthKey/Query",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetUetTagAuthKey"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "GetUetTagsByIds",
       "aliases": [],
       "method": "POST",
@@ -63661,6 +64098,29 @@
     },
     {
       "gateway": "microsoft_ads_native_action",
+      "action": "GetVideosByIds",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Videos/QueryByIds",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "GetVideosByIds"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
       "action": "PollGenerateReport",
       "aliases": [],
       "method": "POST",
@@ -63680,6 +64140,29 @@
       "anchor": {
         "source": "microsoft-reporting-v13",
         "method": "PollGenerateReport"
+      }
+    },
+    {
+      "gateway": "microsoft_ads_native_action",
+      "action": "SearchCompanies",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Companies/Search",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MICROSOFT_V13_EXTENSION",
+      "tests": [
+        "tests/microsoft.test.ts",
+        "tests/wsdl-model.test.mjs",
+        "tests/microsoft-associations.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://campaign.api.bingads.microsoft.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "microsoft-campaign-management-v13",
+        "method": "SearchCompanies"
       }
     },
     {

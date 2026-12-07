@@ -138,7 +138,7 @@ export function articleSection(html, name) {
 }
 /** The top-level fields of a JSON template (its placeholders, such as IntValueHere, are not JSON values). */
 export function templateFields(template) {
-  return Object.keys(JSON.parse(template.replace(/:\s*[A-Za-z]+ValueHere\b/g, ': null')));
+  return Object.keys(JSON.parse(template.replace(/(?<=[:\[,]\s*)[A-Za-z]+ValueHere\b/g, 'null')));
 }
 const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined);
 function verify(envelope) {
