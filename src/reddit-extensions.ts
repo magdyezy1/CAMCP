@@ -28,10 +28,9 @@ export const redditReadActions = redditReads.map(([action]) => action);
  * [action, vendor operationId, method, path]. All run under adsread. Account-agnostic reference reads (the first nine
  * and the two validations) run under any bound account; the rest name the account, a profile, an app, a pixel, a custom
  * audience, a creative asset or a business that the account's own lists or record show (src/reddit-adapter.ts).
- * Left out on purpose, with their reasons in docs/implementation/VENDOR-METHOD-COVERAGE.json: Get Me (the login's own
- * e-mail, name and phone are personal data), Get Data Deletion Job Status (adsdatadeletion, a scope the connection
- * never holds, and no job of AMCP's to show), the two business-wide Query reads (they name sibling ad accounts and
- * billing the login may not hold) and the catalog family (the next package).
+ * Left out on purpose, with their reason in docs/implementation/VENDOR-METHOD-COVERAGE.json: Get Data Deletion Job Status
+ * (adsdatadeletion, a scope the connection never holds, and no job of AMCP's to show). Wave 2 (r25-m8-reddit-reads-b)
+ * adds Get Me, the two business Query reads and the catalog reads below, each with the removals of redditReadPage.
  */
 const redditReferenceReads = [
   ['LIST_INDUSTRIES', 'List Industries', 'get', '/industries'],
@@ -62,6 +61,81 @@ const redditReferenceReads = [
   ['GET_CREATIVE_ASSET_UPLOAD', 'Get Creative Asset Upload', 'get', '/creative_assets/uploads/{id}'],
 ] as const;
 export const redditReferenceReadActions = redditReferenceReads.map(([action]) => action);
+/**
+ * r25-m8-reddit-reads-b (M8 wave 2, lead decisions 2026-12-07): Get Me (the user's ID and username only), the two Query reads
+ * of a business (the ad accounts, and the funding instruments, this actor may see) and the ten catalog reads. Same shape as
+ * the table above plus the operation that offers each. Every answer passes redditReadPage before anything keeps or returns it.
+ */
+const redditMoreReads = [
+  ['GET_ME', 'Get Me', 'get', '/me', 'reddit_account_ops'],
+  [
+    'QUERY_AD_ACCOUNTS_BY_BUSINESS',
+    'Query Ad Accounts',
+    'post',
+    '/businesses/{business_id}/ad_accounts/query',
+    'reddit_account_ops',
+  ],
+  [
+    'QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS',
+    'Query Funding Instruments by Business',
+    'post',
+    '/businesses/{business_id}/funding_instruments/query',
+    'reddit_account_ops',
+  ],
+  ['GET_PRODUCT_CATALOG', 'Get Product Catalog', 'get', '/product_catalogs/{catalog_id}', 'reddit_catalog_ops'],
+  [
+    'LIST_CATALOG_IMPORTS',
+    'List Catalog Imports',
+    'get',
+    '/product_catalogs/{catalog_id}/catalog_imports',
+    'reddit_catalog_ops',
+  ],
+  [
+    'LIST_CATALOG_IMPORT_ISSUES',
+    'List Catalog Import Issues',
+    'get',
+    '/catalog_imports/{import_id}/issues',
+    'reddit_catalog_ops',
+  ],
+  [
+    'GET_CATALOG_IMPORT_REPORT',
+    'Get Catalog Import Report',
+    'get',
+    '/catalog_imports/{import_id}/report',
+    'reddit_catalog_ops',
+  ],
+  [
+    'LIST_PRODUCT_FEEDS',
+    'List Product Feeds',
+    'get',
+    '/product_catalogs/{catalog_id}/product_feeds',
+    'reddit_catalog_ops',
+  ],
+  ['GET_PRODUCT_FEED', 'Get Product Feed', 'get', '/product_feeds/{feed_id}', 'reddit_catalog_ops'],
+  [
+    'LIST_PRODUCT_SETS',
+    'List Product Sets',
+    'get',
+    '/product_catalogs/{catalog_id}/product_sets',
+    'reddit_catalog_ops',
+  ],
+  ['GET_PRODUCT_SET', 'Get Product Set', 'get', '/product_sets/{product_set_id}', 'reddit_catalog_ops'],
+  [
+    'LIST_PRODUCTS_IN_CATALOG',
+    'List Products In Product Catalog',
+    'get',
+    '/product_catalogs/{catalog_id}/products',
+    'reddit_catalog_ops',
+  ],
+  [
+    'LIST_PRODUCTS_IN_PRODUCT_SET',
+    'List Products In Product Set',
+    'get',
+    '/product_sets/{product_set_id}/products',
+    'reddit_catalog_ops',
+  ],
+] as const;
+export const redditMoreReadActions = redditMoreReads.map(([action]) => action);
 export function extendRedditTool(original: ToolDefinition): ToolDefinition {
   const tool = structuredClone(original),
     op = tool.operations?.find(o => o.operation === 'reddit_account_ops');
@@ -70,10 +144,16 @@ export function extendRedditTool(original: ToolDefinition): ToolDefinition {
       ...redditAudienceActions,
       ...redditReadActions,
       ...redditReferenceReadActions,
+      ...redditMoreReads.filter(r => r[4] === 'reddit_account_ops').map(([action]) => action),
     );
     op.argumentsSchema.properties.action.description =
       'Captured account actions plus independent AMCP saved-audience create/update and planning/history/reference read extensions.';
   }
+  const catalog = tool.operations?.find(o => o.operation === 'reddit_catalog_ops');
+  if (catalog)
+    catalog.argumentsSchema.properties.action.enum.push(
+      ...redditMoreReads.filter(r => r[4] === 'reddit_catalog_ops').map(([action]) => action),
+    );
   return tool;
 }
 let readRoutes: VendorRoute[] | undefined;
@@ -89,11 +169,14 @@ export function redditReadRoutes(): VendorRoute[] {
             .split('/')
             .reduce((o: JsonObject, key: string) => o[key.replaceAll('~1', '/').replaceAll('~0', '~')], document)
         : value;
-  const all: readonly (readonly [string, string, string, string])[] = [
-    ...redditReads.map(([action, vendorMethod, path]) => [action, vendorMethod, 'post', path] as const),
-    ...redditReferenceReads,
+  const all: readonly (readonly [string, string, string, string, string])[] = [
+    ...redditReads.map(
+      ([action, vendorMethod, path]) => [action, vendorMethod, 'post', path, 'reddit_account_ops'] as const,
+    ),
+    ...redditReferenceReads.map(r => [...r, 'reddit_account_ops'] as const),
+    ...redditMoreReads,
   ];
-  readRoutes = all.map(([action, vendorMethod, method, path]) => {
+  readRoutes = all.map(([action, vendorMethod, method, path, operation]) => {
     const item = document.paths[path],
       op = item?.[method];
     if (op?.operationId !== vendorMethod) throw new Error('Pinned Reddit read route changed: ' + action);
@@ -101,7 +184,7 @@ export function redditReadRoutes(): VendorRoute[] {
       body = op.requestBody ? resolve(op.requestBody).content['application/json'].schema : undefined;
     return {
       gateway: 'reddit_native_action',
-      operation: 'reddit_account_ops',
+      operation,
       action,
       vendorMethod,
       source: pinned.source,
@@ -228,6 +311,159 @@ export function projectRedditAccountHistory(data: unknown): JsonObject {
     }),
     personal_data: {member_identity: 'removed'},
   };
+}
+/** What the service knows about the caller that a Reddit page may be narrowed by (src/service.ts passes it with the page). */
+export interface RedditPageViewer {
+  /** The ad accounts of the resolved login this actor may see (a client access set narrows them already). */
+  readonly accounts: readonly string[];
+  /** Whether an account's own list showed a resource (`funding_instruments/{id}`) within its ownership window. */
+  readonly owns: (account: string, resource: string) => boolean;
+}
+const recordOf = (v: unknown): JsonObject | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : undefined;
+const pick = (row: JsonObject, keys: readonly string[]): JsonObject =>
+  Object.fromEntries(keys.filter(k => k in row).map(k => [k, row[k]]));
+/** Fail closed: anything but the pinned envelope could carry what must not leave, so it is refused, not passed on. */
+function envelope(data: unknown, rows: boolean): {body: JsonObject; data: any} {
+  const body = recordOf(data),
+    inner = body?.data;
+  if (!body || (rows ? !Array.isArray(inner) : !recordOf(inner)) || (rows && inner.some((r: unknown) => !recordOf(r))))
+    throw new MirrorError(
+      'UPSTREAM_RESPONSE_INVALID',
+      'Reddit returned an unrecognized answer for this read; it was not shown.',
+      {},
+      502,
+    );
+  return {body, data: inner};
+}
+const paging = (body: JsonObject): JsonObject => (body.pagination !== undefined ? {pagination: body.pagination} : {});
+/** The fields of an ad account of Query Ad Accounts (pinned v3 schema), without primary_contact_member_id: a member is a person. */
+const businessAccountFields = [
+  'id',
+  'name',
+  'business_id',
+  'currency',
+  'type',
+  'time_zone_id',
+  'admin_approval',
+  'suspension_reason',
+  'attribution_type',
+  'click_attribution_window',
+  'view_attribution_window',
+  'app_attribution_type',
+  'app_click_attribution_window',
+  'app_view_attribution_window',
+  'spend_cap_type',
+  'excluded_communities',
+  'excluded_keywords',
+  'pixel_partner_preferences',
+  'created_at',
+  'modified_at',
+];
+/** The fields of a funding instrument of Query Funding Instruments by Business: metadata only, no payment instrument detail. */
+const fundingFields = [
+  'id',
+  'name',
+  'currency',
+  'credit_limit',
+  'billable_amount',
+  'start_time',
+  'end_time',
+  'is_servable',
+  'reasons_not_servable',
+  'invoice_group_status',
+  'authorize_status',
+];
+/** A product feed without its login (username, password) and with its address kept to host and path: a feed URL may carry a token. */
+const feedFields = ['id', 'catalog_id', 'name', 'mode', 'schedule', 'created_at', 'modified_at'];
+function feedRow(row: JsonObject): JsonObject {
+  let url: string | null = null;
+  if (typeof row.url === 'string')
+    try {
+      const u = new URL(row.url);
+      url = u.protocol + '//' + u.host + u.pathname;
+    } catch {
+      url = null;
+    }
+  return {...pick(row, feedFields), url};
+}
+const feedRemoved = {feed_login: 'removed', feed_url_query: 'removed'};
+/**
+ * The page of a r25-m8-reddit-reads-b read that holds something it must not return, in its place; undefined for any other
+ * read. Built from allowlists, so a field Reddit adds later is not passed on. Applied to every page before anything keeps
+ * or returns it (src/service.ts, nativeReadSteps.page):
+ * - Get Me: only the user's id and reddit_username (e-mail, names and phone are personal data);
+ * - the two business Query reads: only rows of an ad account of this actor (funding instruments, which carry no account, only
+ *   those an ad account's own list showed), with the number withheld;
+ * - product feeds: no login, no URL query; a catalog import report: no download link (signed).
+ */
+export function redditReadPage(
+  plan: Pick<CompiledRequest, 'gateway' | 'path' | 'method'>,
+  data: unknown,
+  viewer: RedditPageViewer = {accounts: [], owns: () => false},
+): {readonly data: unknown; readonly observe?: boolean} | undefined {
+  if (plan.gateway !== 'reddit_native_action') return undefined;
+  let path: string;
+  try {
+    path = decodeURIComponent(plan.path);
+  } catch {
+    return undefined;
+  }
+  if (plan.method === 'GET' && path === '/api/v3/me') {
+    return {
+      data: {
+        data: pick(envelope(data, false).data, ['id', 'reddit_username']),
+        personal_data: {account_holder_details: 'removed'},
+      },
+    };
+  }
+  if (plan.method === 'POST' && /^\/api\/v3\/businesses\/[^/]+\/ad_accounts\/query$/.test(path)) {
+    const {body, data: rows} = envelope(data, true),
+      mine = rows.filter((r: JsonObject) => typeof r.id === 'string' && viewer.accounts.includes(r.id));
+    return {
+      data: {
+        data: mine.map((r: JsonObject) => pick(r, businessAccountFields)),
+        ...paging(body),
+        withheld: {ad_accounts: rows.length - mine.length, reason: 'not_an_ad_account_you_can_see_in_amcp'},
+        personal_data: {member_identity: 'removed'},
+      },
+    };
+  }
+  if (plan.method === 'POST' && /^\/api\/v3\/businesses\/[^/]+\/funding_instruments\/query$/.test(path)) {
+    const {body, data: rows} = envelope(data, true),
+      mine = rows.filter(
+        (r: JsonObject) =>
+          typeof r.id === 'string' && viewer.accounts.some(a => viewer.owns(a, 'funding_instruments/' + r.id)),
+      );
+    return {
+      data: {
+        data: mine.map((r: JsonObject) => pick(r, fundingFields)),
+        ...paging(body),
+        withheld: {
+          funding_instruments: rows.length - mine.length,
+          reason: 'not_shown_by_the_funding_instrument_list_of_an_ad_account_you_can_see_in_amcp',
+        },
+      },
+    };
+  }
+  if (plan.method === 'GET' && /^\/api\/v3\/product_catalogs\/[^/]+\/product_feeds$/.test(path)) {
+    const {body, data: rows} = envelope(data, true);
+    // The page's feeds teach ownership of each feed ID (observeReddit).
+    return {
+      data: {data: rows.map(feedRow), ...paging(body), secrets_removed: feedRemoved},
+      observe: true,
+    };
+  }
+  if (plan.method === 'GET' && /^\/api\/v3\/product_feeds\/[^/]+$/.test(path))
+    return {data: {data: feedRow(envelope(data, false).data), secrets_removed: feedRemoved}};
+  if (plan.method === 'GET' && /^\/api\/v3\/catalog_imports\/[^/]+\/report$/.test(path))
+    return {
+      data: {
+        data: pick(envelope(data, false).data, ['expires_at']),
+        secrets_removed: {report_download_link: 'removed'},
+      },
+    };
+  return undefined;
 }
 const ref = (name: string) => ({$ref: '#/components/schemas/' + name});
 export const redditAudienceRoutes: VendorRoute[] = redditAudienceActions.map((action, i) => ({

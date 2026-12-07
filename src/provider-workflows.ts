@@ -44,7 +44,12 @@ import {
 } from './dv360-targeting-search.js';
 import {runXAudienceEstimate, validateXAudienceEstimate, xAudienceEstimateRoute} from './x-audience-estimate.js';
 import {validateAppleResponse} from './apple-native.js';
-import {projectRedditAccountHistory, redditAccountHistoryRead} from './reddit-extensions.js';
+import {
+  projectRedditAccountHistory,
+  redditAccountHistoryRead,
+  redditReadPage,
+  type RedditPageViewer,
+} from './reddit-extensions.js';
 import {microsoftGateway, validateMicrosoftResponse} from './microsoft-native.js';
 import {legacyLimitDisclosure} from './google-legacy.js';
 import {googleReadNote} from './google-read-notes.js';
@@ -433,10 +438,17 @@ export const nativeReadSteps = Object.freeze({
    * read returns instead of the page (Reddit's account history without people, PRV-07; Business Profile's place
    * actions); undefined leaves the page to the read.
    */
-  page(p: CompiledRequest, result: TransportResult): {readonly data: unknown} | undefined {
+  page(
+    p: CompiledRequest,
+    result: TransportResult,
+    viewer?: RedditPageViewer,
+  ): {readonly data: unknown; readonly observe?: boolean} | undefined {
     validateAppleResponse(p, result.data);
     // PRV-07: who changed a Reddit account is personal data; it never leaves this function.
     if (redditAccountHistoryRead(p)) return {data: projectRedditAccountHistory(result.data)};
+    // r25-m8-reddit-reads-b: Get Me, the business Query reads, product feeds and the import report (allowlists, src/reddit-extensions.ts).
+    const reddit = redditReadPage(p, result.data, viewer);
+    if (reddit) return reddit;
     // The same for Meta's account activity: who made a change is personal data (r25-fr-meta-reads A5).
     if (metaActivitiesRead(p)) return {data: projectMetaActivities(result.data)};
     // R2.5 M7: a GA4 Measurement Protocol secret's value and a Google Ads link's creator e-mail address never leave it.

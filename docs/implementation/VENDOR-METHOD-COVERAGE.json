@@ -240,8 +240,8 @@
       "captured_at": "2026-09-05T21:40:44.959Z",
       "sha256": "3f9718b4b9fea49a08f28acb43d6b840f3e6c0cc0211dfc17c1dfcba11421b6c",
       "methods": 105,
-      "mapped": 70,
-      "no_mapped_action": 35,
+      "mapped": 83,
+      "no_mapped_action": 22,
       "meaning": "Complete for this pinned document, not all provider APIs or account access."
     },
     {
@@ -26114,8 +26114,15 @@
       "method": "POST",
       "path": "/api/v3/businesses/{business_id}/ad_accounts/query",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_account_ops",
+          "action": "QUERY_AD_ACCOUNTS_BY_BUSINESS",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26127,8 +26134,15 @@
       "method": "POST",
       "path": "/api/v3/businesses/{business_id}/funding_instruments/query",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_account_ops",
+          "action": "QUERY_FUNDING_INSTRUMENTS_BY_BUSINESS",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26253,8 +26267,15 @@
       "method": "GET",
       "path": "/api/v3/catalog_imports/{import_id}/issues",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "LIST_CATALOG_IMPORT_ISSUES",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26266,8 +26287,15 @@
       "method": "GET",
       "path": "/api/v3/catalog_imports/{import_id}/report",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "GET_CATALOG_IMPORT_REPORT",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26504,8 +26532,15 @@
       "method": "GET",
       "path": "/api/v3/me",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_account_ops",
+          "action": "GET_ME",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26610,8 +26645,15 @@
       "method": "GET",
       "path": "/api/v3/product_catalogs/{catalog_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "GET_PRODUCT_CATALOG",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26649,8 +26691,15 @@
       "method": "GET",
       "path": "/api/v3/product_catalogs/{catalog_id}/catalog_imports",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "LIST_CATALOG_IMPORTS",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26662,8 +26711,15 @@
       "method": "GET",
       "path": "/api/v3/product_catalogs/{catalog_id}/product_feeds",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "LIST_PRODUCT_FEEDS",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26688,8 +26744,15 @@
       "method": "GET",
       "path": "/api/v3/product_catalogs/{catalog_id}/product_sets",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "LIST_PRODUCT_SETS",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26714,8 +26777,15 @@
       "method": "GET",
       "path": "/api/v3/product_catalogs/{catalog_id}/products",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "LIST_PRODUCTS_IN_CATALOG",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26753,8 +26823,15 @@
       "method": "GET",
       "path": "/api/v3/product_feeds/{feed_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "GET_PRODUCT_FEED",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26792,8 +26869,15 @@
       "method": "GET",
       "path": "/api/v3/product_sets/{product_set_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "GET_PRODUCT_SET",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -26831,8 +26915,15 @@
       "method": "GET",
       "path": "/api/v3/product_sets/{product_set_id}/products",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "LIST_PRODUCTS_IN_PRODUCT_SET",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {

@@ -1873,8 +1873,15 @@ export class MirrorService {
         if (drift) drifts.push(drift);
         // The providers' response contracts, and the data a provider's read returns instead of the page (Reddit's
         // account history without people, PRV-07; Business Profile's place actions).
-        const provided = nativeReadSteps.page(p, result);
-        if (provided) return provided.data;
+        const provided = nativeReadSteps.page(p, result, {
+          accounts: active.accounts,
+          owns: (account, resource) => this.store.ownsResource(active, account, resource),
+        });
+        if (provided) {
+          // A page whose answer holds ownership evidence the projection kept (Reddit's product feeds) is observed as projected.
+          if (provided.observe) scope.observe(p, active, provided.data);
+          return provided.data;
+        }
         // ARC-04 stage F: a page of an asynchronous report job's read is the job's (src/report-jobs.ts): its status or
         // result with what it retains, before the scope observes the page, or a downloaded report after it does.
         const pageJob = reportJob(p.gateway),
