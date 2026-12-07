@@ -382,6 +382,11 @@ export interface CompiledRequest {
    */
   callerFeatures?: string[];
   /**
+   * Set by the TikTok Smart+ ad edit's fill, never by a caller (r25-tiktok-offline-edit, lead decision 2026-12-07): the offline event set IDs the ad's own read holds.
+   * Only the sets an edit adds are checked against the advertiser's list; the ones the ad holds are TikTok's own state.
+   */
+  heldOfflineSets?: string[];
+  /**
    * Set by a provider's `plainUpdate` (r25-update-shapes), never by a caller: the caller sent a plain object of fields and the compile turned it into the
    * native update form. A form that needs the live read to be exact (Snapchat's `add` for a field the record does not hold, `replace` for one it does)
    * is settled from the review's read, at prepare and again at execute.

@@ -91,18 +91,54 @@ test('an empty list is refused: no clearing is documented', async () => {
   }
 });
 
-test('the sets an ad already holds, restated, are no change: no "not qualified" refusal, shown as unchanged; an edit that leaves them out restates them and they are checked', async () => {
+// Lead decision 2026-12-07: only the sets an edit ADDS are checked against the advertiser's list; the ones the ad holds are TikTok's own state.
+test('a held set, restated, is no change: no "not qualified" refusal, shown as unchanged, and no list read', async () => {
   const f = editsFixture();
   try {
     f.ads[5300].ad_configuration.tracking_info.tracking_offline_event_set_ids = ['6000'];
     const same = await f.prepared(edit('5300', ['6000']));
     assert.equal(same.data.creative_impact.offline_event_sets.restated_unchanged, true);
-    // Decision: a held set is still checked against the advertiser's list (the lookup reads what the request sends, and the review has restated the ad's own).
     const left = await f.prepared({smart_plus_ad_id: '5300', ad_configuration: config()});
     assert.equal(left.data.creative_impact.offline_event_sets.restated_unchanged, true);
+    assert.equal(offlineReads(f), 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a held set the advertiser no longer lists, restated or left out, is not refused and makes no list read', async () => {
+  const f = editsFixture();
+  try {
     f.ads[5300].ad_configuration.tracking_info.tracking_offline_event_set_ids = ['6999'];
-    const gone = await f.prepare({smart_plus_ad_id: '5300', ad_configuration: config()});
-    assertRefused(gone, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal((await f.prepare(edit('5300', ['6999']))).success, true);
+    assert.equal((await f.prepare({smart_plus_ad_id: '5300', ad_configuration: config()})).success, true);
+    assert.equal(offlineReads(f), 0);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a newly added absent set is refused even when the ad holds another set', async () => {
+  const f = editsFixture();
+  try {
+    f.ads[5300].ad_configuration.tracking_info.tracking_offline_event_set_ids = ['6000'];
+    const r = await f.prepare(edit('5300', ['6000', '6999']));
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.deepEqual(r.error.details.offline_event_set_ids, ['6999']);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a mixed edit (one held stale set plus one new valid set) passes with one list read', async () => {
+  const f = editsFixture();
+  try {
+    f.ads[5300].ad_configuration.tracking_info.tracking_offline_event_set_ids = ['6999'];
+    const p = await f.prepared(edit('5300', ['6999', '6001']));
+    assert.equal(offlineReads(f), 1);
+    assert.deepEqual(reasons(p), []);
+    assert.deepEqual(p.data.creative_impact.offline_event_sets.after, ['6999', '6001']);
   } finally {
     f.store.close();
   }

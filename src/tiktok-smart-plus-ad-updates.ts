@@ -801,8 +801,13 @@ function wholeConfiguration(
 function fillFromRead(plan: CompiledRequest, state: unknown[], preparing: boolean): void {
   if (!preparing || !tiktokSmartPlusAdUpdateKind(plan)) return;
   delete plan.callerFeatures;
+  delete plan.heldOfflineSets;
   const filled = wholeConfiguration(plan, state);
   if (filled) {
+    // The sets the ad holds are not checked against the advertiser's list (src/tiktok-offline-sets.ts), only the ones this edit adds (r25-tiktok-offline-edit).
+    const held = adOf(plan, state)?.ad_configuration as JsonObject | undefined,
+      heldSets = obj(held?.tracking_info) ? held.tracking_info.tracking_offline_event_set_ids : undefined;
+    plan.heldOfflineSets = Array.isArray(heldSets) ? heldSets.map(String) : [];
     // The allowlist-only features the caller named, before the fill adds the ad's own (a partner restated from the read is not the caller's).
     plan.callerFeatures = allowlistExtras(plan);
     plan.body = {...(plan.body as JsonObject), ad_configuration: filled.config};
