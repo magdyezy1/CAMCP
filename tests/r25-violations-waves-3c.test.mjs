@@ -182,9 +182,10 @@ test('DV360 list writes: the query and the name together, every member of a bulk
       ),
     ),
     'INVALID_VENDOR_BODY',
-    ['createdSites[0]', 'createdSites[1]'],
+    // r25-error-paths: a nested lone refusal keeps its deepest field (it was the shallow createdSites[0]).
+    ['createdSites[0].urlOrAppId', 'createdSites[1].urlOrAppId'],
     2,
-    'createdSites[0]',
+    'createdSites[0].urlOrAppId',
   );
   assertRefused(
     caught(() => assertDV360ListWrite(channel({partnerId: '1', displayName: ' '}, {query: {z: '1'}}))),
@@ -559,7 +560,8 @@ test('Criteo preferred line item: the wrapper, every field and the page together
       ),
     ),
     'INVALID_CRITEO_PREFERRED_LINE_ITEM',
-    ['data.type', 'name', 'startDate', 'budget', 'pacing', 'page'],
+    // r25-error-paths: the page's own refusal names its deepest field (it was `page`).
+    ['data.type', 'name', 'startDate', 'budget', 'pacing', 'page.categories'],
     6,
     'data.type',
   );
@@ -619,7 +621,12 @@ test('Criteo audience segments: every entry and every field of an entry together
       ),
     ),
     'INVALID_CRITEO_AUDIENCE_SEGMENT',
-    ['data[0].attributes.name', 'data[0].attributes.retailerId', 'data[0].attributes.events', 'data[1]'],
+    [
+      'data[0].attributes.name',
+      'data[0].attributes.retailerId',
+      'data[0].attributes.events.shopperActivity',
+      'data[1]',
+    ],
     4,
     'data[0].attributes.name',
   );
@@ -712,7 +719,7 @@ test('Tag Manager workspace: every change is read, then every change is judged',
       ),
     ),
     'INVALID_GTM_REQUEST',
-    ['changes[1]', 'changes[0]'],
+    ['changes[1]', 'changes[0].changeStatus'],
     undefined,
     'changes[1]',
   );
@@ -810,7 +817,7 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       assertDV360AdGroup(dv('POST', '/v4/advertisers/123/adGroups', {...group, displayName: ' '}, {query: {z: '1'}})),
     ),
     'INVALID_DV360_AD_GROUP',
-    ['query', 'body'],
+    ['query', 'displayName'],
     2,
     'query',
   );
@@ -895,7 +902,7 @@ test('review fixes: a refused input is never read by a dependent rule, and no el
       ),
     ),
     'INVALID_CRITEO_LINE_ITEM',
-    ['data.type', 'data.attributes'],
+    ['data.type', 'data.attributes.name'],
     2,
     'data.type',
   );
@@ -966,9 +973,9 @@ test('Apple report, query and search: every rule of each together; a dependent r
       ),
     ),
     'INVALID_APPLE_REQUEST',
-    ['body', 'timeRange.start', 'timeRange.end', 'timeRange.timeZone', 'timeRange.granularity', 'fields'],
+    ['pagination', 'timeRange.start', 'timeRange.end', 'timeRange.timeZone', 'timeRange.granularity', 'fields'],
     6,
-    'body',
+    'pagination',
   );
   together(
     caught(() =>

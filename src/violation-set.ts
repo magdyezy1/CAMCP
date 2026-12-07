@@ -39,6 +39,15 @@ export interface Violation {
   synthetic?: true;
 }
 
+/**
+ * The rule name of a lone refusal whose field was not its own (r25-error-paths): a lone refusal answered `loneAsOld` carries no field, so a set
+ * that folds it in would name its own, shallower rule. The error object remembers the deep name beside its details, so no answer changes.
+ */
+const ruleFieldOf = new WeakMap<MirrorError, string>();
+
+/** Rule names that stand for a whole part of the request, not a path a nested rule is relative to. */
+const rootLabels = new Set(['body', 'query', 'request', 'payload']);
+
 /** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
 const maxViolations = 20;
 /** What a multi-violation message says first when any rule is impossible. */
@@ -123,10 +132,15 @@ export function collectViolations(
       violations_omitted: _o,
       ...rest
     } = e.details;
+    let deep = ruleFieldOf.get(e);
+    // A rule named relative to its outer rule (GTM's `changeStatus` under `changes[0]`, Criteo's `name` under `data.attributes`) keeps the outer
+    // path in front; the root labels that name a whole request part ("body", "query"...) are no path.
+    if (deep !== undefined && field && !rootLabels.has(field) && !deep.startsWith(field)) deep = field + '.' + deep;
     found.push({
-      // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field).
-      field: String(own ?? field ?? 'request'),
-      ...(own === undefined ? {synthetic: true as const} : {}),
+      // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field); a nested
+      // set's lone refusal brings the deepest rule name it knew.
+      field: String(deep ?? own ?? field ?? 'request'),
+      ...(own === undefined || deep !== undefined ? {synthetic: true as const} : {}),
       message: e.message,
       ...(code !== e.code ? {code: e.code} : {}),
       ...(kind === 'impossible' || kind === 'fixable' ? {kind} : {}),
@@ -163,11 +177,14 @@ export function refuseViolations(code: string, found: Violation[], loneAsOld = f
     ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
   });
   // `loneAsOld`: a lone refusal whose rule carried no field of its own answers exactly as the old throw did, with none.
-  if (!rest.length)
-    throw new MirrorError(first.code ?? code, first.message, {
+  if (!rest.length) {
+    const lone = new MirrorError(first.code ?? code, first.message, {
       ...(loneAsOld && first.synthetic ? {} : {field: first.field}),
       ...carried(first),
     });
+    if (first.synthetic) ruleFieldOf.set(lone, first.field);
+    throw lone;
+  }
   // The top level is the first violation: with no impossible rule that is the first in original rule order (what the old throw-first code
   // threw); with one, the impossible-first sort puts it first, as before. Its code, field, sentence and details (a lone refusal's
   // `missing_fields`, ids, allowed values) stay at the top level; `violations` is added beside them.
