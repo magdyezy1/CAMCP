@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {pageOf} from './helpers/tiktok-page-caps.mjs';
 import {classifyProviderError} from '../dist/src/provider-error-taxonomy.js';
 import {tiktokRejectionIsNonApplied} from '../dist/src/tiktok-write-rejection.js';
+import {tiktokBilling} from '../dist/src/provider-billing.js';
 import {assetTypeNotHeld, tiktokCatalogBindingHooks} from '../dist/src/tiktok-catalog-scope.js';
 import {attachedCandidates, attachedFrom, attachedMissing} from '../dist/src/attached-candidates.js';
 import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
@@ -89,6 +90,37 @@ test('F2: the asset_type refusal is read from its own words: the asked type must
   assert.equal(assetTypeNotHeld(40002, 'bc_id: value is CATALOG ,correct is TT_ACCOUNT', 'CATALOG'), false);
   assert.equal(assetTypeNotHeld(40002, undefined, 'CATALOG'), false);
   assert.equal(assetTypeNotHeld(40002, refusal, undefined), false);
+});
+
+test('S3-E (r25-error-leftovers): the sentence is anchored; caller text quoted in another 40002 message never reads as a type the Business Center does not hold', () => {
+  assert.equal(assetTypeNotHeld(40002, refusal + '.', 'CATALOG'), true);
+  for (const message of [
+    'ad_name: "' + refusal + '" is not allowed',
+    'Your note says: ' + refusal,
+    refusal + ' and more text',
+    'bc_id invalid. ' + refusal,
+  ])
+    assert.equal(assetTypeNotHeld(40002, message, 'CATALOG'), false, message);
+});
+
+test('S3-E (r25-error-leftovers): the other TikTok message matchers are anchored the same way: caller text quoted in a 40002 or 40001 message does not select a class', () => {
+  const searchType = "Your account doesn't have access to this Search campaign type. Request access.";
+  const search = message => classify({code: 40002, message}, true).code;
+  assert.equal(search(searchType), 'PROVIDER_ACCESS_DENIED');
+  assert.equal(search('ad_name: "' + searchType + '" is not allowed'), 'PLATFORM_ERROR');
+  const billing = message => tiktokBilling({code: 40002, message});
+  assert.equal(billing('Your account has an outstanding payment or no valid payment method.'), true);
+  assert.equal(billing('ad_name: "no valid payment method" is not allowed'), false);
+  const advice = message =>
+    errorRemedy(
+      new MirrorError('PROVIDER_ACCESS_DENIED', 'x', {
+        layer: 'role_or_asset_access',
+        provider_code: 40001,
+        provider_message: message,
+      }),
+    ).action;
+  assert.match(advice('advertiser does not grant you /x/ permission'), /Reconnect the TikTok login/);
+  assert.doesNotMatch(advice('note: "advertiser does not grant you /x/ permission"'), /Reconnect the TikTok login/);
 });
 
 // ---- the sync: two Business Centers, one that cannot hold catalogs ------------------------------------------------------
@@ -487,6 +519,20 @@ test('F3: 40002 "<Feature> is an allowlist-only feature" is an access refusal, n
     ).action,
     /No parameter of the request is at fault/,
   );
+});
+
+test('S3-D (r25-error-leftovers): a prefix that quotes caller text holding the phrase is no allowlist refusal; the real sentence still is', () => {
+  const claims = message => classify({code: 40002, message}, true).code === 'PROVIDER_ACCESS_DENIED';
+  assert.equal(claims(allowlistOnly), true);
+  for (const message of [
+    'ad_name: Spring is an allowlist-only feature',
+    'ad_name "Spring is an allowlist-only feature"',
+    "ad_name 'Spring is an allowlist-only feature'",
+    'ad_name “Spring is an allowlist-only feature” is not allowed',
+    'ad_name ‘Spring is an allowlist-only feature’ is not allowed',
+    'ad_name “Spring is an allowlist-only feature.',
+  ])
+    assert.equal(claims(message), false, message);
 });
 
 test('S2-2: the answers of failed and skipped Business Centers are marked as provider text', () => {

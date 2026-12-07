@@ -50,6 +50,8 @@ export interface AttachedLookup {
    * `ASSET_RESPONSE_INVALID`...), never their text. Absent for a list that was read.
    */
   readonly reasons?: readonly string[];
+  /** Whether any failure of this account (not only the five rows of `failures`) was marked retryable: a later read may answer differently (r25-error-leftovers S3-G). */
+  readonly retryable?: true;
   /** The containers (Business Center IDs) whose read failed, when the diagnostics name them. */
   readonly where?: readonly string[];
   /** What TikTok answered for each failed container: its numeric code and message as the diagnostic holds them (no token or request), so a live check shows it. */
@@ -182,6 +184,7 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
     ...(reasons.length ? {reasons} : {}),
     ...(where.length ? {where} : {}),
     ...(failures.length ? {failures} : {}),
+    ...(mine.some(d => d.retryable === true) ? {retryable: true as const} : {}),
     ...skippedPart,
   };
 }

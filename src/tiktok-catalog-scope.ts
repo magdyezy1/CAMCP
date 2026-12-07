@@ -244,14 +244,12 @@ export const bcAssetPath = '/v1.3/bc/asset/get/';
  * "value is <X>" and "correct is <list>" and requires X to be the type asked and absent from the list; any other 40002 is a failure as before.
  */
 export function assetTypeNotHeld(code: unknown, message: unknown, asked: unknown): boolean {
-  if (
-    Number(code) !== 40002 ||
-    typeof message !== 'string' ||
-    typeof asked !== 'string' ||
-    !/asset_type/i.test(message)
-  )
-    return false;
-  const m = /value is ([A-Za-z_]+)\s*,\s*correct is ([A-Za-z_]+(?:\s*,\s*[A-Za-z_]+)*)/i.exec(message);
+  if (Number(code) !== 40002 || typeof message !== 'string' || typeof asked !== 'string') return false;
+  // Anchored on the whole sentence (r25-error-leftovers S3-E): it starts with the field and ends after the list, so caller text quoted inside TikTok's message cannot match.
+  const m =
+    /^\s*asset_type\s*:\s*value is not one of the allowed values\s*,\s*value is ([A-Za-z_]+)\s*,\s*correct is ([A-Za-z_]+(?:\s*,\s*[A-Za-z_]+)*)\s*\.?\s*$/i.exec(
+      message,
+    );
   if (!m) return false;
   const type = asked.toUpperCase();
   return m[1]!.toUpperCase() === type && !m[2]!.split(',').some(t => t.trim().toUpperCase() === type);

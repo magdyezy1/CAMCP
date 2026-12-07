@@ -850,10 +850,6 @@ async function fillCatalog(
   );
 }
 /**
- * What an ad group of a catalog campaign that names no catalog is told first (live finding F2, 2026-12-05): the campaign and what it needs. The review's own check
- * says the same words, so a refusal of discovery and one of the review read alike.
- */
-/**
  * Why a catalog list that could not be read to its end could not (live finding F2 and review S1-1, 2026-12-05): the codes of the failures the sync stored
  * (`AttachedLookup.reasons`). A cap (`ASSET_SYNC_LIMIT`: a Business Center that lists more catalogs, or advertisers, than one run reads, mostly other advertisers') is
  * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. A failure a Sync or a retry can fix (a credential
@@ -878,6 +874,7 @@ const incompleteWhy = (
     reasons?: readonly string[];
     where?: readonly string[];
     failures?: readonly {code?: string; retryable?: boolean}[];
+    retryable?: boolean;
   },
   typed: string | undefined,
 ): string | undefined => {
@@ -899,7 +896,10 @@ const incompleteWhy = (
     ? 'TikTok’s catalog lists for this login are longer than one read covers' +
         bc +
         ': a Business Center lists more catalogs, mostly other advertisers’, than AMCP can match to advertisers in one run, so it cannot say which catalog belongs to this advertiser, and a Sync reads the same cap again. Send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them), or ask an administrator to bind the catalog to this advertiser.'
-    : lookup.reasons.some(r => syncFixable.has(r)) || lookup.failures?.some(f => f.retryable === true)
+    : // `lookup.retryable` is read from every failure, not from the five rows `failures` keeps (r25-error-leftovers S3-G).
+      lookup.reasons.some(r => syncFixable.has(r)) ||
+        lookup.retryable === true ||
+        lookup.failures?.some(f => f.retryable === true)
       ? 'A Business Center of this login could not be read to the end' +
         bc +
         ' (' +
@@ -913,6 +913,10 @@ const incompleteWhy = (
         answered +
         ', so AMCP cannot say which catalog belongs to this advertiser. A Sync would read the same answer again: send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them).';
 };
+/**
+ * What an ad group of a catalog campaign that names no catalog is told first (live finding F2, 2026-12-05): the campaign and what it needs. The review's own check
+ * says the same words, so a refusal of discovery and one of the review read alike.
+ */
 const catalogLead = (b: JsonObject, campaign: JsonObject): string =>
   'Smart+ campaign ' +
   String(b.campaign_id).replace(/[^0-9]/g, '') +

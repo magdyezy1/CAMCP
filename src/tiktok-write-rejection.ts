@@ -1,4 +1,5 @@
 import type {CompiledRequest, JsonObject} from './types.js';
+import {allowlistOnlySentence} from './errors.js';
 
 // Writes and campaigns (R2.5 M2, package r25-m2-refusal): TikTok's proof that a refusal applied nothing, which the adapter
 // declares as its `writes.rejectionIsNonApplied` (src/tiktok-adapter.ts) and src/write-rejection.ts asks where no family
@@ -57,7 +58,7 @@ export const tiktokOverQps = (code: unknown, message: unknown): boolean =>
  * return-code table). Anchored on that sentence: a 40002 that only mentions an allowlist elsewhere is a refused parameter, as before.
  */
 export const tiktokAllowlistOnlyRefusal = (message: unknown): boolean =>
-  typeof message === 'string' && /^\s*[^.]{1,100}\bis an? allowlist-only feature(?:\.|\s*$)/i.test(message);
+  typeof message === 'string' && allowlistOnlySentence.test(message);
 
 /** No data: absent, null, or an empty object or list. An answer that carries any may describe part of what was applied. */
 const noData = (data: unknown): boolean =>

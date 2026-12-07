@@ -22,7 +22,8 @@ export function tiktokBilling(body: unknown): boolean {
   return (
     errorInteger(errorObject(body).code) === 40002 &&
     typeof message === 'string' &&
-    /outstanding payment|valid payment method/i.test(message)
+    // Anchored (r25-error-leftovers S3-E, applied globally): the phrase is in a sentence of its own with no quote or colon before it, so caller text quoted in a refused parameter is no billing refusal.
+    /(?:^|[.!?]\s+)[^.:"'“”‘’]{0,100}\b(?:outstanding payment|valid payment method)\b/i.test(message)
   );
 }
 /**
