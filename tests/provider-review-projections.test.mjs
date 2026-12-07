@@ -66,7 +66,8 @@ test('each provider declares its own projections, frozen', () => {
       // LinkedIn's and DV360's. A parent is a target (S2-1): TikTok declares no `identity`, X's answers for the account only.
       tiktok_native_action: ['snapshot', 'verification', 'observed', 'accountState', 'volatile'],
       snapchat_native_action: ['snapshot', 'verification', 'observed', 'volatile'],
-      linkedin_native_action: ['volatile', 'identity', 'verificationHeaders', 'verification'],
+      // r25-meta-build-frictions: LinkedIn gains `observed`, which reads a campaign's targetingCriteria in its unordered form.
+      linkedin_native_action: ['volatile', 'identity', 'verificationHeaders', 'verification', 'observed'],
       x_ads_native_action: ['snapshot', 'identity', 'volatile', 'verification', 'observed'],
       // r25-m1-hash (S3-3): Microsoft's and Reddit's `identity` keep the account they read to its identity as well.
       microsoft_ads_native_action: ['volatile', 'snapshot', 'identity', 'observed'],

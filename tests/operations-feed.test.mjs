@@ -40,10 +40,16 @@ test('operations takes an account filter in the provider’s documented forms an
   try {
     f.put('write_review', 'review-1', {
       user_id: actor.userId,
+      origin: 'standalone',
       created_at: Date.now(),
       expires_at: Date.now() + 300000,
       connection_id: 'meta',
-      plan: {gateway: 'meta_native_action', accountId: '100', action: 'meta_adset_create', body: {name: 'Zebra Crossing Set'}},
+      plan: {
+        gateway: 'meta_native_action',
+        accountId: '100',
+        action: 'meta_adset_create',
+        body: {name: 'Zebra Crossing Set'},
+      },
     });
     const ids = async args => {
       const r = await f.call(args);

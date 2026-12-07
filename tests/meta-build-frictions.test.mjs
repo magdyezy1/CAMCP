@@ -23,7 +23,12 @@ const adSetPlan = body => ({
 function verifyAgainst(sentTargeting, readTargeting) {
   const hooks = providerHooks('meta_native_action').review;
   const plan = adSetPlan({name: 'Set', targeting: sentTargeting});
-  const [item] = hooks.verification(plan, {data: {id: '555'}}, (path, query) => ({...plan, path, query, method: 'GET'}), () => []);
+  const [item] = hooks.verification(
+    plan,
+    {data: {id: '555'}},
+    (path, query) => ({...plan, path, query, method: 'GET'}),
+    () => [],
+  );
   const actual = hooks.observed(item.read, {id: '555', name: 'Set', targeting: readTargeting});
   return differing(normalize(item.expected, hooks.volatile), normalize(actual, hooks.volatile));
 }
@@ -43,8 +48,24 @@ const sent = {
 const enriched = {
   geo_locations: {
     cities: [
-      {key: '2430537', name: 'Beta', region: 'Region B', region_id: 9, country: 'EG', radius: 20, distance_unit: 'kilometer'},
-      {key: '2430536', name: 'Alpha', region: 'Region A', region_id: 8, country: 'EG', radius: 17, distance_unit: 'kilometer'},
+      {
+        key: '2430537',
+        name: 'Beta',
+        region: 'Region B',
+        region_id: 9,
+        country: 'EG',
+        radius: 20,
+        distance_unit: 'kilometer',
+      },
+      {
+        key: '2430536',
+        name: 'Alpha',
+        region: 'Region A',
+        region_id: 8,
+        country: 'EG',
+        radius: 17,
+        distance_unit: 'kilometer',
+      },
     ],
     location_types: ['recent', 'home'],
   },
@@ -87,7 +108,17 @@ test('interests moved into flexible_spec stay a difference: the pages do not doc
 
 test('flexible_spec compares by id, groups and items as sets', () => {
   const flex = {flexible_spec: [{interests: [{id: '1'}, {id: '2'}]}, {behaviors: [{id: '3'}]}]};
-  const read = {flexible_spec: [{behaviors: [{id: '3', name: 'B'}]}, {interests: [{id: '2', name: 'Two'}, {id: '1', name: 'One'}]}]};
+  const read = {
+    flexible_spec: [
+      {behaviors: [{id: '3', name: 'B'}]},
+      {
+        interests: [
+          {id: '2', name: 'Two'},
+          {id: '1', name: 'One'},
+        ],
+      },
+    ],
+  };
   assert.deepEqual(verifyAgainst(flex, read), []);
   const wrong = structuredClone(read);
   wrong.flexible_spec[0].behaviors[0].id = '4';
@@ -123,10 +154,20 @@ test('the live-observed read-back verifies: sorted enriched cities, frequently_i
   };
   const liveRead = {
     geo_locations: {
-      cities: ['201', '202', '203', '204'].map(key => ({key, radius: 40, distance_unit: 'kilometer', country: 'XX', name: 'N' + key, region: 'R', region_id: 7})),
+      cities: ['201', '202', '203', '204'].map(key => ({
+        key,
+        radius: 40,
+        distance_unit: 'kilometer',
+        country: 'XX',
+        name: 'N' + key,
+        region: 'R',
+        region_id: 7,
+      })),
       location_types: ['frequently_in', 'home', 'recent'],
     },
-    flexible_spec: [{interests: ids.map(id => ({id, name: 'Interest ' + id})), behaviors: [{id: '9000', name: 'Behavior'}]}],
+    flexible_spec: [
+      {interests: ids.map(id => ({id, name: 'Interest ' + id})), behaviors: [{id: '9000', name: 'Behavior'}]},
+    ],
   };
   assert.deepEqual(verifyAgainst(liveSent, liveRead), []);
   // The same targeting sent as a JSON string is compared as the object it holds.
@@ -142,8 +183,14 @@ test('the live-observed read-back verifies: sorted enriched cities, frequently_i
   // Only that pair: ["home"] sent with three read, or a different extra value, stays a difference.
   for (const [types, read] of [
     [['home'], ['frequently_in', 'home', 'recent']],
-    [['home', 'recent'], ['home', 'recent', 'travel_in']],
-    [['home', 'recent'], ['frequently_in', 'home']],
+    [
+      ['home', 'recent'],
+      ['home', 'recent', 'travel_in'],
+    ],
+    [
+      ['home', 'recent'],
+      ['frequently_in', 'home'],
+    ],
   ])
     assert.deepEqual(
       verifyAgainst({geo_locations: {location_types: types}}, {geo_locations: {location_types: read}}),
@@ -155,11 +202,21 @@ test('the live-observed read-back verifies: sorted enriched cities, frequently_i
 test('a promoted_object read with a key that was never sent still verifies; a changed sent key does not', () => {
   const hooks = providerHooks('meta_native_action').review;
   const plan = adSetPlan({name: 'Set', promoted_object: {pixel_id: '1', custom_event_type: 'PURCHASE'}});
-  const [item] = hooks.verification(plan, {data: {id: '555'}}, (path, query) => ({...plan, path, query, method: 'GET'}), () => []);
+  const [item] = hooks.verification(
+    plan,
+    {data: {id: '555'}},
+    (path, query) => ({...plan, path, query, method: 'GET'}),
+    () => [],
+  );
   const check = promoted =>
-    differing(normalize(item.expected, hooks.volatile), normalize(hooks.observed(item.read, {id: '555', name: 'Set', promoted_object: promoted}), hooks.volatile));
+    differing(
+      normalize(item.expected, hooks.volatile),
+      normalize(hooks.observed(item.read, {id: '555', name: 'Set', promoted_object: promoted}), hooks.volatile),
+    );
   assert.deepEqual(check({pixel_id: '1', custom_event_type: 'PURCHASE', smart_pse_enabled: false}), []);
-  assert.deepEqual(check({pixel_id: '1', custom_event_type: 'LEAD', smart_pse_enabled: false}), ['/promoted_object/custom_event_type']);
+  assert.deepEqual(check({pixel_id: '1', custom_event_type: 'LEAD', smart_pse_enabled: false}), [
+    '/promoted_object/custom_event_type',
+  ]);
 });
 
 test('metaTargetingAsSent leaves a read that is not an object alone', () => {
@@ -172,7 +229,8 @@ const planWith = fields => adSetPlan({name: 'Set', ...fields});
 test('a LANDING_PAGE_VIEWS ad set with a pixel_id alone is refused locally, with the fix', () => {
   for (const promoted of [{pixel_id: '123'}, JSON.stringify({pixel_id: '123'}), {pixel_id: '123', page_id: ''}]) {
     assert.throws(
-      () => validateMetaAdSetPromotedObject(planWith({optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: promoted})),
+      () =>
+        validateMetaAdSetPromotedObject(planWith({optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: promoted})),
       e => {
         assertRefused(e, 'META_PROMOTED_OBJECT_INVALID');
         assert.match(e.details.next_action, /Leave promoted_object out/);
@@ -181,8 +239,15 @@ test('a LANDING_PAGE_VIEWS ad set with a pixel_id alone is refused locally, with
       },
     );
   }
-  const update = {...planWith({optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: {pixel_id: '1'}}), action: 'meta_ad_set_id_update', path: '/v26.0/777'};
-  assert.throws(() => validateMetaAdSetPromotedObject(update), e => assertRefused(e, 'META_PROMOTED_OBJECT_INVALID'));
+  const update = {
+    ...planWith({optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: {pixel_id: '1'}}),
+    action: 'meta_ad_set_id_update',
+    path: '/v26.0/777',
+  };
+  assert.throws(
+    () => validateMetaAdSetPromotedObject(update),
+    e => assertRefused(e, 'META_PROMOTED_OBJECT_INVALID'),
+  );
 });
 
 test('combinations the docs allow prepare: promoted_object with an event, none at all, other goals, product_set_id on an ad set', () => {
@@ -196,7 +261,10 @@ test('combinations the docs allow prepare: promoted_object with an event, none a
     assert.doesNotThrow(() => validateMetaAdSetPromotedObject(planWith(fields)), JSON.stringify(fields));
   // A read is never checked.
   assert.doesNotThrow(() =>
-    validateMetaAdSetPromotedObject({...planWith({optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: {pixel_id: '1'}}), method: 'GET'}),
+    validateMetaAdSetPromotedObject({
+      ...planWith({optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: {pixel_id: '1'}}),
+      method: 'GET',
+    }),
   );
 });
 
@@ -221,7 +289,10 @@ test('Meta answering 3858846 or 1885014 gets the fix as its remedy', () => {
     ).action;
   assert.match(answer(3858846), /product_set_id.*ad’s creative/);
   assert.match(answer(1885014), /Leave promoted_object out.*tracking_specs/);
-  assert.match(errorRemedy(new MirrorError('META_PROMOTED_OBJECT_INVALID', 'x', {})).action, /Nothing was sent.*tracking_specs/);
+  assert.match(
+    errorRemedy(new MirrorError('META_PROMOTED_OBJECT_INVALID', 'x', {})).action,
+    /Nothing was sent.*tracking_specs/,
+  );
 });
 
 // LinkedIn: a campaign's targetingCriteria is compared as the saved audiences are (groups ANDed, facet values ORed: no order).
@@ -236,7 +307,12 @@ function linkedinVerify(sentCriteria, readCriteria) {
     headers: {},
     body: {patch: {$set: {targetingCriteria: sentCriteria}}},
   };
-  const [item] = hooks.verification(plan, {status: 204, headers: {}}, (path, query) => ({...plan, path, query, method: 'GET'}));
+  const [item] = hooks.verification(plan, {status: 204, headers: {}}, (path, query) => ({
+    ...plan,
+    path,
+    query,
+    method: 'GET',
+  }));
   const actual = hooks.observed(item.read, {id: 9, targetingCriteria: readCriteria});
   return differing(normalize(item.expected, hooks.volatile), normalize(actual, hooks.volatile));
 }
@@ -261,7 +337,7 @@ test('LinkedIn: reordered groups and facet values verify; a value LinkedIn did n
   assert.deepEqual(linkedinVerify(liSent, reordered), []);
   const dropped = structuredClone(reordered);
   dropped.include.and[1].or[facet + 'locations'].pop();
-  assert.deepEqual(linkedinVerify(liSent, dropped), ['/targeting_criteria']);
+  assert.deepEqual(linkedinVerify(liSent, dropped), ['/targeting_criteria/include/and']);
 });
 
 // AMCP's own suggestion: the tracking-gap field for a traffic goal is read, never proposed as a pixel-only promoted_object on a
