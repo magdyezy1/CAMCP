@@ -17,8 +17,11 @@ import type {MicrosoftReadContract} from './microsoft-read-contracts.js';
  *   (a media URL carrying a signature or token) is withheld the same way.
  * - `plain`: the answer is not a list (a string, an object or a flag).
  *
- * Left out, with the reason (see the report): GetConfigValue, an opaque internal setting whose value cannot be shown to be
- * free of keys; GetGeoLocationsFileUrl, whose signed file link the location lookup reads server-side and never returns.
+ * Left out, with the reason (lead decisions of 2026-12-08): GetConfigValue, an internal setting whose Learn page does not exist
+ * (HTTP 404 on 2026-12-08), so its keys and values are undocumented; GetGeoLocationsFileUrl, whose signed file link the
+ * location lookup reads server-side and never returns; GetFileImportUploadUrl, the first step of the import write flow
+ * (queued for the import-write wave); GetProfileDataFileUrl, whose file needs a server-side lookup like the geo locations one
+ * (queued): a presence-only answer would be useless.
  */
 const base = '/CampaignManagement/v13/';
 type Options = Partial<
@@ -54,23 +57,11 @@ export const microsoftReadContracts2: MicrosoftReadContract[] = [
     'MigrationStatuses',
     {accountList: ['AccountIds']},
   ),
-  // Keys and signed links: the answer says a value exists.
+  // A key: the answer says a value exists.
   read('GetUetTagAuthKey', 'UetTagAuthKey/Query', ['UetTagId'], ['UetTagId'], 'UetTagAuthKey', {
     plain: true,
     withhold: ['UetTagAuthKey'],
   }),
-  read('GetFileImportUploadUrl', 'FileImportUploadUrl/Query', [], [], 'FileImportUploadUrl', {
-    plain: true,
-    withhold: ['FileImportUploadUrl'],
-  }),
-  read(
-    'GetProfileDataFileUrl',
-    'ProfileDataFileUrl/Query',
-    ['LanguageLocale', 'ProfileType'],
-    ['ProfileType'],
-    'FileUrl',
-    {plain: true, withhold: ['FileUrl']},
-  ),
   // Account settings, status and health.
   read(
     'GetAccountProperties',

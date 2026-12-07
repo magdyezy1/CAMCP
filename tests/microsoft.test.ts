@@ -47,8 +47,8 @@ test('Microsoft v13 catalog compiles exact native contracts, IDs and cross-accou
   const registry = new Registry();
   // 31 with the three campaign location-criterion operations (CMP-03); 36 with the five more of r25-ms-criteria (Update, and the four ad group ones).
   // 81 with the 45 Campaign Management reads of r25-m6-ms-reads-1 (src/microsoft-read-contracts.ts, tests/microsoft-reads.test.mjs).
-  // 105 with the 24 reads of r25-m6-ms-reads-2 (src/microsoft-read-contracts-2.ts, tests/microsoft-reads-2.test.mjs).
-  assert.equal(microsoftActions.length, 105);
+  // 103 with the 22 reads of r25-m6-ms-reads-2 (src/microsoft-read-contracts-2.ts, tests/microsoft-reads-2.test.mjs).
+  assert.equal(microsoftActions.length, 103);
   assert.ok(registry.listTools({mode: 'strict', flags: {}}).some(t => t.name === gateway));
   for (const input of [
     {action: 'GetCampaignsByAccountId', account_id: '123', payload: {AccountId: '999'}},

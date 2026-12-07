@@ -1,4 +1,4 @@
-// R2.5 M6 wave 1, part 2: the 24 remaining Campaign Management v13 reads, and the lead rules for customer-wide answers,
+// R2.5 M6 wave 1, part 2: the 22 remaining Campaign Management v13 reads, and the lead rules for customer-wide answers,
 // signed links and keys, and personal data. UNVERIFIED LIVE: fixtures follow Microsoft Learn's answer shapes; IDs are synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,8 +17,6 @@ const account = '123',
   customer = '456',
   origin = 'https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/';
 const keyValue = 'synthetic-uet-auth-key-0001',
-  uploadLink = 'https://upload.example.test/import?sig=abcdef&se=2026-12-09',
-  fileLink = 'https://files.example.test/profile.csv?sig=abcdef&se=2026-12-09',
   person = 'person@example.test',
   phone = '+15550100123';
 // action, route, payload, the answer.
@@ -31,13 +29,6 @@ const cases = [
     {MigrationStatuses: [{AccountId: account, Status: 'Done'}]},
   ],
   ['GetUetTagAuthKey', 'UetTagAuthKey/Query', {UetTagId: '21'}, {UetTagAuthKey: keyValue, PartialErrors: null}],
-  ['GetFileImportUploadUrl', 'FileImportUploadUrl/Query', {}, {FileImportUploadUrl: uploadLink}],
-  [
-    'GetProfileDataFileUrl',
-    'ProfileDataFileUrl/Query',
-    {LanguageLocale: 'en', ProfileType: 'Company'},
-    {FileUrl: fileLink, FileUrlExpiryTimeUtc: '2026-12-09T00:00:00Z', LastModifiedTimeUtc: '2026-12-01T00:00:00Z'},
-  ],
   [
     'GetAccountProperties',
     'AccountProperties/Query',
@@ -159,7 +150,7 @@ const auditOf = f => JSON.stringify(f.store.db.prepare('SELECT * FROM audit').al
 
 test('every part 2 read is sent to its documented route for the selected account and customer', async t => {
   const f = fixture(t);
-  assert.equal(new Set(names).size, 24);
+  assert.equal(new Set(names).size, 22);
   for (const [action, route, payload] of cases) {
     const before = f.requests.length,
       r = await f.read(action, payload);
@@ -179,9 +170,9 @@ test('every part 2 read is sent to its documented route for the selected account
   assert.deepEqual((await f.read('GetBSCCountries')).data.data.CountryCodes, ['SA', 'AE']);
 });
 
-test('the part 2 reads are mapped, native reads and unverified live; the two left out stay unmapped', () => {
+test('the part 2 reads are mapped, native reads and unverified live; the four left out stay unmapped', () => {
   const rows = actionContracts(new Registry()).filter(r => r.gateway === gateway && names.includes(r.action));
-  assert.equal(rows.length, 24);
+  assert.equal(rows.length, 22);
   for (const row of rows) assert.equal(row.status, 'native_read', JSON.stringify(row));
   const vendor = vendorContractInventory(actionContracts(new Registry())).methods.filter(
     m => m.gateway === gateway && m.source_file.includes('campaign-management'),
@@ -190,7 +181,7 @@ test('the part 2 reads are mapped, native reads and unverified live; the two lef
     assert.equal(m.mapping_status, 'mapped', m.id);
     assert.equal(m.qualification, 'unverified', m.id);
   }
-  for (const id of ['GetConfigValue', 'GetGeoLocationsFileUrl'])
+  for (const id of ['GetConfigValue', 'GetGeoLocationsFileUrl', 'GetFileImportUploadUrl', 'GetProfileDataFileUrl'])
     assert.equal(vendor.find(m => m.id === id).mapping_status, 'no_mapped_action', id);
   assert.throws(
     () => compileMicrosoft({action: 'GetConfigValue', account_id: account, payload: {ConfigKey: 'x'}}),
@@ -243,6 +234,21 @@ test('rule 1: a customer-wide answer goes only to an actor who can see every acc
   );
 });
 
+test('rule 1: a discovery listing shaped like the website stores it, missing one held account, refuses the customer-wide read', async t => {
+  // What a Microsoft discovery stores: a group of the login's reachable accounts, each with its name and parent customer.
+  const listed = [
+    {id: account, kind: 'accounts', name: 'Synthetic account one', parentId: customer, source: 'vendor'},
+    {id: '124', kind: 'accounts', name: 'Synthetic account two', parentId: customer, source: 'vendor'},
+    {id: '125', kind: 'accounts', name: 'Synthetic account three', parentId: '888', source: 'vendor'},
+  ];
+  // The login holds only account 123 of the customer, though the listing shows 124 under it too.
+  const missing = fixture(t, {assets: listed, accounts: [account]});
+  assertRefused(await missing.read('GetBMCStoresByCustomerId'), 'ACCOUNT_SCOPE_MISMATCH', {status: 403});
+  assert.equal(missing.requests.length, 0);
+  // Holding both accounts of the customer covers it (the third belongs to another customer).
+  const both = fixture(t, {assets: listed, accounts: [account, '124']});
+  assert.equal((await both.read('GetBMCStoresByCustomerId')).success, true);
+});
 test('rule 1: a list of accounts names only accounts the actor holds, refused before any request', async t => {
   const f = fixture(t);
   for (const AccountIds of [[account, '999'], ['999']]) {
@@ -258,21 +264,14 @@ test('rule 1: a list of accounts names only accounts the actor holds, refused be
   );
 });
 
-test('rule 2: a key or a signed link is never returned, logged or kept; the answer says a value exists', async t => {
+test('rule 2: a key is never returned, logged or kept; the answer says a value exists', async t => {
   const f = fixture(t);
   const key = await f.read('GetUetTagAuthKey', {UetTagId: '21'});
   assert.equal(key.success, true, JSON.stringify(key));
   assert.deepEqual(key.data.data.withheld, {UetTagAuthKey: 'a value exists; it is never returned'});
   assert.equal(Object.hasOwn(key.data.data, 'UetTagAuthKey'), false);
-  const upload = await f.read('GetFileImportUploadUrl');
-  assert.deepEqual(upload.data.data.withheld, {FileImportUploadUrl: 'a value exists; it is never returned'});
-  const file = await f.read('GetProfileDataFileUrl', {LanguageLocale: 'en', ProfileType: 'Company'});
-  assert.deepEqual(file.data.data.withheld, {FileUrl: 'a value exists; it is never returned'});
-  // What is not secret stays: the expiry and the modification time.
-  assert.equal(file.data.data.FileUrlExpiryTimeUtc, '2026-12-09T00:00:00Z');
-  const text = JSON.stringify([key, upload, file]) + auditOf(f);
-  for (const secret of [keyValue, 'sig=abcdef', 'upload.example.test', 'files.example.test'])
-    assert.equal(text.includes(secret), false, secret);
+  const text = JSON.stringify(key) + auditOf(f);
+  assert.equal(text.includes(keyValue), false);
   // An answer with no value says so.
   const none = fixture(t, {reply: () => ({PartialErrors: null})}),
     empty = await none.read('GetUetTagAuthKey', {UetTagId: '21'});
