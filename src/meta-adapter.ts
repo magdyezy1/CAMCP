@@ -264,6 +264,14 @@ function metaVerification(
   if (!/^\d+$/.test(id)) return [];
   const expected = {...b};
   delete expected.execution_options;
+  // A form post may carry targeting as a JSON string: it is compared as the object it holds.
+  if (typeof expected.targeting === 'string')
+    try {
+      const parsed = JSON.parse(expected.targeting);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) expected.targeting = parsed;
+    } catch {
+      // Left as sent: a string that is no object is compared whole.
+    }
   if (expected.creative?.creative_id) expected.creative = {id: expected.creative.creative_id};
   // Meta's reference does not say whether a creative read returns destination_spec (the owner's condition of
   // 2026-09-29: verify it on read-back, else against the write response, never silently). The Advantage+ creative

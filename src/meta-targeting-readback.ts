@@ -95,6 +95,11 @@ export function metaTargetingAsSent(sent: unknown, read: unknown): unknown {
     if (sameSet(types, geo.location_types)) geo.location_types = types;
     // The documented default: ["home", "recent"] sent explicitly is the same as the field a read leaves out.
     else if (geo.location_types === undefined && sameSet(types, ['home', 'recent'])) geo.location_types = types;
+    // Live-observed provider behaviour (Meta v26.0, the lead's read of the owner's ad sets, 2026-12-07; not documented: the basic targeting page says
+    // ["home", "recent"] is the only option and never names frequently_in): Meta adds "frequently_in" to a sent ["home", "recent"], also on an ad set
+    // that targets only countries. Only exactly that pair is the same; any other sent set with an extra read value stays a difference.
+    else if (sameSet(types, ['home', 'recent']) && sameSet(geo.location_types, ['frequently_in', 'home', 'recent']))
+      geo.location_types = types;
     out.geo_locations = geo;
   }
   return out;

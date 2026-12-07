@@ -236,6 +236,8 @@ export const writeFeedSQL = `SELECT d.id, 'write_review' AS kind, d.revision,
   json_object(
     'name',substr(coalesce(json_extract(d.data,'$.plan.action'),json_extract(d.data,'$.prepare_input.arguments.action'),
       json_extract(d.data,'$.prepare_input.arguments.operation'),d.id),1,200),
+    'object_name',substr(coalesce(json_extract(d.data,'$.plan.body.name'),json_extract(d.data,'$.plan.body.operations[0].create.name'),
+      json_extract(d.data,'$.plan.body.data.name')),1,200),
     'user_id',json_extract(d.data,'$.user_id'),'principal',json_extract(d.data,'$.principal'),
     'scopes',json_array(json_object('gateway',coalesce(json_extract(d.data,'$.plan.gateway'),json_extract(d.data,'$.gateway')),
       'connection_id',json_extract(d.data,'$.connection_id'),

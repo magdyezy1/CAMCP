@@ -109,6 +109,59 @@ test('location_types: the documented default is the same as its absence, and onl
   );
 });
 
+// The lead's live read of Meta v26.0 (2026-12-07), with neutral IDs: four cities sent in one order and read sorted by key with country, name, region and
+// region_id added; location_types ["home","recent"] read as ["frequently_in","home","recent"] (also on a countries-only ad set); a flexible_spec of ids
+// only read with a name added; a promoted_object read with smart_pse_enabled added.
+test('the live-observed read-back verifies: sorted enriched cities, frequently_in, named flexible_spec ids', () => {
+  const ids = Array.from({length: 35}, (_, i) => String(1000 + i));
+  const liveSent = {
+    geo_locations: {
+      cities: ['204', '203', '202', '201'].map(key => ({key, radius: 40, distance_unit: 'kilometer'})),
+      location_types: ['home', 'recent'],
+    },
+    flexible_spec: [{interests: ids.map(id => ({id})), behaviors: [{id: '9000'}]}],
+  };
+  const liveRead = {
+    geo_locations: {
+      cities: ['201', '202', '203', '204'].map(key => ({key, radius: 40, distance_unit: 'kilometer', country: 'XX', name: 'N' + key, region: 'R', region_id: 7})),
+      location_types: ['frequently_in', 'home', 'recent'],
+    },
+    flexible_spec: [{interests: ids.map(id => ({id, name: 'Interest ' + id})), behaviors: [{id: '9000', name: 'Behavior'}]}],
+  };
+  assert.deepEqual(verifyAgainst(liveSent, liveRead), []);
+  // The same targeting sent as a JSON string is compared as the object it holds.
+  assert.deepEqual(verifyAgainst(JSON.stringify(liveSent), liveRead), []);
+  // A countries-only ad set shows the same addition.
+  assert.deepEqual(
+    verifyAgainst(
+      {geo_locations: {countries: ['XX'], location_types: ['home', 'recent']}},
+      {geo_locations: {countries: ['XX'], location_types: ['frequently_in', 'home', 'recent']}},
+    ),
+    [],
+  );
+  // Only that pair: ["home"] sent with three read, or a different extra value, stays a difference.
+  for (const [types, read] of [
+    [['home'], ['frequently_in', 'home', 'recent']],
+    [['home', 'recent'], ['home', 'recent', 'travel_in']],
+    [['home', 'recent'], ['frequently_in', 'home']],
+  ])
+    assert.deepEqual(
+      verifyAgainst({geo_locations: {location_types: types}}, {geo_locations: {location_types: read}}),
+      ['/targeting/geo_locations/location_types'],
+      JSON.stringify([types, read]),
+    );
+});
+
+test('a promoted_object read with a key that was never sent still verifies; a changed sent key does not', () => {
+  const hooks = providerHooks('meta_native_action').review;
+  const plan = adSetPlan({name: 'Set', promoted_object: {pixel_id: '1', custom_event_type: 'PURCHASE'}});
+  const [item] = hooks.verification(plan, {data: {id: '555'}}, (path, query) => ({...plan, path, query, method: 'GET'}), () => []);
+  const check = promoted =>
+    differing(normalize(item.expected, hooks.volatile), normalize(hooks.observed(item.read, {id: '555', name: 'Set', promoted_object: promoted}), hooks.volatile));
+  assert.deepEqual(check({pixel_id: '1', custom_event_type: 'PURCHASE', smart_pse_enabled: false}), []);
+  assert.deepEqual(check({pixel_id: '1', custom_event_type: 'LEAD', smart_pse_enabled: false}), ['/promoted_object/custom_event_type']);
+});
+
 test('metaTargetingAsSent leaves a read that is not an object alone', () => {
   assert.equal(metaTargetingAsSent(sent, null), null);
   assert.deepEqual(metaTargetingAsSent(sent, {age_min: 18}), {age_min: 18});

@@ -17,6 +17,10 @@ import {optionalClientView} from './client-scope.js';
 /** A report source names its platform rather than its gateway. */
 const sourceGateway = (s: JsonObject) => s.gateway ?? reportPlatforms[s.platform]?.gateway;
 const scanLimit = 500;
+/** An account filter in any form its provider documents (Meta's act_ prefix, Google Ads' dashes), compared as the provider binds it. */
+const sameAccount = (gateway: unknown, stored: unknown, wanted: string) =>
+  stored === wanted ||
+  (typeof gateway === 'string' && typeof stored === 'string' && normalizeAccount(gateway, stored) === normalizeAccount(gateway, wanted));
 // In operationKinds order: each feed kind is the record kind of the operation kind at the same index.
 const feedKinds = [
   ...feedDocumentKinds,
@@ -251,12 +255,13 @@ export function operationsPage(store: Store, actor: Actor, input: JsonObject, al
         (!filters.connection_id || filters.connection_id === row.id)) ||
         scopes.some(
           (s: JsonObject) =>
-            (!filters.account_id || s.account_id === filters.account_id) &&
+            (!filters.account_id || sameAccount(sourceGateway(s), s.account_id, filters.account_id)) &&
             (!filters.connection_id || s.connection_id === filters.connection_id) &&
             (!client || client.has(sourceGateway(s), s.account_id, s.connection_id)),
         )) &&
       (!filters.search ||
-        [row.id, p.name, ...scopes.map((s: JsonObject) => s.account_id)]
+        // A write review is also found by the name of the object it creates (r25-meta-build-frictions, the owner's live build of 2026-12-07: a search for the new ad set found nothing).
+        [row.id, p.name, p.object_name, ...scopes.map((s: JsonObject) => s.account_id)]
           .join(' ')
           .toLowerCase()
           .includes(filters.search));
