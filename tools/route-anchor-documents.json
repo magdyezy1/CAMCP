@@ -202,6 +202,33 @@
     },
     {
       "gateway": "tiktok_native_action",
+      "action": "tiktok_offline_create",
+      "method": "POST",
+      "path": "/v1.3/offline/create/",
+      "url": "https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3",
+      "checked_at": "2026-12-07",
+      "note": "Create an Offline Event set: advertiser_id, name (40 characters, unique), description, auto_tracking (at most 10 auto-tracking sets); the answer is event_set_id (src/tiktok-offline-event-sets.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_offline_update",
+      "method": "POST",
+      "path": "/v1.3/offline/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3",
+      "checked_at": "2026-12-07",
+      "note": "Update an Offline Event set: event_set_id required, name and auto_tracking optional; the answer echoes the set (src/tiktok-offline-event-sets.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_offline_delete",
+      "method": "POST",
+      "path": "/v1.3/offline/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3",
+      "checked_at": "2026-12-07",
+      "note": "Delete an Offline Event set: event_set_id; data is empty (src/tiktok-offline-event-sets.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
       "action": "tiktok_catalog_create",
       "method": "POST",
       "path": "/v1.3/catalog/create/",

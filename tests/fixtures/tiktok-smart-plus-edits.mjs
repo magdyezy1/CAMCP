@@ -338,7 +338,7 @@ export function editsWorld({now = Date.now()} = {}) {
         page_info: {page: 1, page_size: 10, total_number: p ? 1 : 0, total_page: 1},
       });
     }
-    // r25-undecided-prereq: the advertiser's offline event sets. The response shape (`data.event_sets`) is the package's own reading, not a recorded sample.
+    // r25-undecided-prereq: the advertiser's offline event sets. The response shape (`data.event_set_list`) is TikTok's get-offline-event-sets page and the live read of 2026-12-07 (r25-tiktok-offline-writes).
     if (method === 'GET' && path === '/v1.3/offline/get/') {
       if (behaviour.offline === 'down')
         return Response.json({code: 50000, message: 'Service error', request_id: 'r' + ++n, data: {}}, {status: 503});
@@ -352,7 +352,7 @@ export function editsWorld({now = Date.now()} = {}) {
           data: {},
         });
       if (behaviour.offline === 'shape') return ok({offline_sets: []});
-      return ok({event_sets: Object.values(offlineSets).map(s => structuredClone(s))});
+      return ok({event_set_list: Object.values(offlineSets).map(s => structuredClone(s))});
     }
     if (method === 'GET' && path === '/v1.3/identity/info/') {
       const i = identities[q('identity_type') + ':' + q('identity_id')];
