@@ -70,6 +70,7 @@ import type {AssetRead, Marked, PushRead} from './tiktok-smart-plus-push.js';
 import {checkEndCardState, endCardImpact, endCardProjection, endCardReads} from './tiktok-smart-plus-end-cards.js';
 import type {EndCardMarked} from './tiktok-smart-plus-end-cards.js';
 import {
+  allowlistExtras,
   checkAddOnState,
   checkAddOns,
   checkCtaList,
@@ -782,8 +783,11 @@ function wholeConfiguration(
  */
 function fillFromRead(plan: CompiledRequest, state: unknown[], preparing: boolean): void {
   if (!preparing || !tiktokSmartPlusAdUpdateKind(plan)) return;
+  delete plan.callerFeatures;
   const filled = wholeConfiguration(plan, state);
   if (filled) {
+    // The allowlist-only features the caller named, before the fill adds the ad's own (a partner restated from the read is not the caller's).
+    plan.callerFeatures = allowlistExtras(plan);
     plan.body = {...(plan.body as JsonObject), ad_configuration: filled.config};
     // Execute checks only the structure of what the review filled; the keys that differ from the read are judged again where the read is.
     plan.readRestated = true;
@@ -1332,7 +1336,7 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
     ...endCardImpact(b.end_card_list),
     // The creative features the edit names (r25-m4b-smartcreative): the standard CTA list, the add-on card, playables, a disclaimer, the
     // tracking URLs (shown with their signing values hidden) and partners; the ad's own identity is the ad's, so a custom ad says so.
-    ...extrasImpact(b, {edit: true}),
+    ...extrasImpact(b, {edit: true, read: obj(row.ad_configuration) ? row.ad_configuration : {}}),
     ...(Array.isArray(b.call_to_action_list)
       ? {call_to_action_list: b.call_to_action_list.map((c: unknown) => (obj(c) ? c.call_to_action : null))}
       : {}),

@@ -434,6 +434,7 @@ export const tiktokCustomIdentityEditNote =
 
 /** The features of a request that only an allowlist opens, as the allowlist refusal names them (end cards and kept creatives are src/tiktok-smart-plus-push.ts's). */
 export function allowlistExtras(plan?: CompiledRequest): string[] {
+  if (plan?.callerFeatures) return plan.callerFeatures;
   if (!plan || !obj(plan.body)) return [];
   const b = plan.body,
     named = [
@@ -455,7 +456,10 @@ export const tiktokExtrasAllowlistRefusal = (features: string[]): string =>
  * The review's part for the creative features of a request (what the request names, as the review shows it): one key per feature, only for the
  * ones the request uses, so that a request that uses none is reviewed exactly as before.
  */
-export function extrasImpact(b: JsonObject, how: {edit?: boolean; offTikTok?: boolean} = {}): JsonObject {
+export function extrasImpact(
+  b: JsonObject,
+  how: {edit?: boolean; offTikTok?: boolean; read?: JsonObject} = {},
+): JsonObject {
   const out: JsonObject = {},
     ac = obj(b.ad_configuration) ? b.ad_configuration : obj(b.ad_configuration_patch) ? b.ad_configuration_patch : {};
   // The placement sentence only where the ad group's row proved it (`offTikTok`); an edit reads no ad group and makes no placement claim.
@@ -492,15 +496,23 @@ export function extrasImpact(b: JsonObject, how: {edit?: boolean; offTikTok?: bo
   }
   if (Array.isArray(ac.auto_disclaimer_types)) out.auto_disclaimer_types = ac.auto_disclaimer_types;
   const t = obj(ac.tracking_info) ? ac.tracking_info : {};
-  const urls = Object.fromEntries(urlKeys.filter(k => t[k] !== undefined).map(k => [k, shown(t[k])]));
-  const partners = Object.fromEntries(
-    partnerPairs.filter(([p]) => t[p] !== undefined && t[p] !== 'UNSET').map(([p]) => [p, t[p]]),
-  );
-  if (Object.keys(urls).length || Object.keys(partners).length)
+  // An edit restates what the ad's read holds (r25-restate-verbatim): a URL or partner equal to the read is kept as read, not a change and not a request.
+  const was = obj(how.read) && obj(how.read.tracking_info) ? how.read.tracking_info : {},
+    kept = (k: string) => how.read !== undefined && JSON.stringify(t[k]) === JSON.stringify(was[k]),
+    urlSet = urlKeys.filter(k => t[k] !== undefined),
+    partnerSet = partnerPairs.map(([p]) => p).filter(p => t[p] !== undefined && t[p] !== 'UNSET'),
+    urls = Object.fromEntries(urlSet.filter(k => !kept(k)).map(k => [k, shown(t[k])])),
+    partners = Object.fromEntries(partnerSet.filter(p => !kept(p)).map(p => [p, t[p]])),
+    keptAsRead = Object.fromEntries([
+      ...urlSet.filter(kept).map(k => [k, shown(t[k])]),
+      ...partnerSet.filter(kept).map(p => [p, t[p]]),
+    ]);
+  if (Object.keys(urls).length || Object.keys(partners).length || Object.keys(keptAsRead).length)
     out.third_party_tracking = {
       ...urls,
       ...partners,
-      ...(Object.keys(urls).length ? {urls_note: tiktokTrackingUrlNotice} : {}),
+      ...(Object.keys(keptAsRead).length ? {kept_as_read: keptAsRead} : {}),
+      ...(urlSet.length ? {urls_note: tiktokTrackingUrlNotice} : {}),
       ...(Object.keys(partners).length ? {allowlist: tiktokPartnerAllowlistNotice} : {}),
     };
   return out;

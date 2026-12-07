@@ -370,6 +370,11 @@ export interface CompiledRequest {
    */
   readRestated?: boolean;
   /**
+   * Set by the review's fill with `readRestated`, never by a caller: the allowlist-only features the caller itself named, before the fill added the
+   * read's own values, so that a refusal for the allowlist names only what the caller sent (r25-creative-leftovers).
+   */
+  callerFeatures?: string[];
+  /**
    * Set by a provider's `plainUpdate` (r25-update-shapes), never by a caller: the caller sent a plain object of fields and the compile turned it into the
    * native update form. A form that needs the live read to be exact (Snapchat's `add` for a field the record does not hold, `replace` for one it does)
    * is settled from the review's read, at prepare and again at execute.

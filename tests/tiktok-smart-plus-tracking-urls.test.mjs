@@ -226,6 +226,88 @@ test('an edit that sets a partner the ad does not hold asks for spend_change_con
     assert.ok(!b.data.execute_requirements.spend_change_confirmed);
   }));
 
+// r25-creative-leftovers (items 1 and 2, the lead's review S3): what an edit restates from the ad's read is "kept as read", not a change and not a request, and the allowlist
+// refusal names only the features the caller sent.
+test('an edit that restates a partner and a link the read holds marks them kept as read, and an allowlist refusal does not name the partner', async () =>
+  withFixture(async f => {
+    const held = 'https://vast.example.test/v.xml';
+    f.ads[5100].ad_configuration.tracking_info = {
+      ...f.ads[5100].ad_configuration.tracking_info,
+      viewability_postbid_partner: 'IAS',
+      viewability_vast_url: held,
+    };
+    const p = await f.prepared({smart_plus_ad_id: '5100', ad_configuration: {creative_auto_add_toggle: false}}, EDIT);
+    const shown = p.data.creative_impact.third_party_tracking;
+    assert.equal(shown.viewability_postbid_partner, undefined, 'a restated partner is no change');
+    assert.deepEqual(shown.kept_as_read, {viewability_postbid_partner: 'IAS', viewability_vast_url: held});
+    assert.equal(shown.allowlist, undefined, 'no partner was asked for, so no allowlist sentence');
+    // The restated partner still reaches TikTok (the request is the ad's own settings), and TikTok's 40118 is not about a feature the caller named.
+    const x = await f.execute(p.data.review_id);
+    assertRefused(x, 'PROVIDER_ACCESS_DENIED');
+    assert.equal(x.error.details.provider_code, 40118);
+    assert.equal(x.error.details.allowlist, undefined, JSON.stringify(x.error.details.allowlist));
+    // A partner the caller sends is a change and is named.
+    f.ads[5100].ad_configuration.tracking_info.viewability_postbid_partner = 'UNSET';
+    delete f.ads[5100].ad_configuration.tracking_info.viewability_vast_url;
+    const sent = await f.prepared(
+      {
+        smart_plus_ad_id: '5100',
+        ad_configuration: {
+          tracking_info: {
+            viewability_postbid_partner: 'IAS',
+            viewability_vast_url: held,
+            brand_safety_postbid_partner: 'UNSET',
+            tracking_pixel_id: '0',
+          },
+        },
+      },
+      EDIT,
+    );
+    const changed = sent.data.creative_impact.third_party_tracking;
+    assert.equal(changed.viewability_postbid_partner, 'IAS');
+    assert.match(changed.allowlist, /allowlist-only feature of TikTok/);
+    const y = await f.execute(sent.data.review_id);
+    assertRefused(y, 'PROVIDER_ACCESS_DENIED');
+    assert.match(y.error.details.allowlist, /viewability or brand safety partner/);
+  }));
+
+// callerFeatures is the review's own mark: it survives the stored plan (prepare, a new service on the same store, execute), and no caller can set it.
+test('callerFeatures survives the stored plan: a review prepared, then executed by a restarted service, still names no restated partner', async () =>
+  withFixture(async f => {
+    f.ads[5100].ad_configuration.tracking_info = {
+      ...f.ads[5100].ad_configuration.tracking_info,
+      viewability_postbid_partner: 'IAS',
+      viewability_vast_url: 'https://vast.example.test/v.xml',
+    };
+    const p = await f.prepared({smart_plus_ad_id: '5100', ad_configuration: {creative_auto_add_toggle: false}}, EDIT);
+    f.restart();
+    const x = await f.execute(p.data.review_id);
+    assertRefused(x, 'PROVIDER_ACCESS_DENIED');
+    assert.equal(x.error.details.allowlist, undefined, 'the reloaded plan kept what the caller named (nothing)');
+  }));
+
+test('a caller cannot supply callerFeatures: at the top level, in the arguments and in the payload it is refused', async () =>
+  withFixture(async f => {
+    const base = {smart_plus_ad_id: '5100', ad_configuration: {creative_auto_add_toggle: false}};
+    const fake = ['playable_list (playable ads)'];
+    assertRefused(await f.prepare(base, EDIT, {callerFeatures: fake}), 'INVALID_ARGUMENT', {
+      writes: () => f.writes.length,
+    });
+    assertRefused(
+      await f.call('amcp_write', {
+        action: 'prepare',
+        gateway: 'tiktok_native_action',
+        connection_id: '41414141-4141-4414-8414-414141414141',
+        arguments: {...f.args(base, EDIT), callerFeatures: fake},
+      }),
+      'UNSUPPORTED_PARAMETER',
+      {writes: () => f.writes.length},
+    );
+    assertRefused(await f.prepare({...base, callerFeatures: fake}, EDIT), 'INVALID_TIKTOK_SMART_PLUS_AD', {
+      writes: () => f.writes.length,
+    });
+  }));
+
 test('an edit takes the same URLs and partners: the enumeration is refused with its own field, a link is sent as given', async () =>
   withFixture(async f => {
     const config = tracking_info => ({smart_plus_ad_id: '5100', ad_configuration: {tracking_info}});

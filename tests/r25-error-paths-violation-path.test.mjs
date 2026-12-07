@@ -60,6 +60,21 @@ test('a nested rule under a dotted parent keeps the parent path; a root label li
   );
 });
 
+// r25-creative-leftovers: the deep name is already under the outer one only at a path boundary; a sibling that merely starts with the outer name is not.
+test('a deep name that only starts with the outer name (pageSize under page) is a nested name; a real path under it is kept as it is', () => {
+  const outer = violationSet('INVALID_X');
+  outer.rule('page', nestedLone(true, 'pageSize'));
+  outer.rule('page2', nestedLone(true, 'page2.size'));
+  outer.rule('rows', nestedLone(true, 'rows[0].id'));
+  outer.rule('same', nestedLone(true, 'same'));
+  outer.rule('other', refuse);
+  const e = caught(() => outer.done());
+  assert.deepEqual(
+    e.details.violations.map(v => v.field),
+    ['page.pageSize', 'page2.size', 'rows[0].id', 'same', 'other'],
+  );
+});
+
 test('a nested lone refusal folded alone by an outer loneAsOld set still answers without a field', () => {
   const outer = violationSet('INVALID_X', [], true);
   outer.rule('items[0]', nestedLone(true, 'items[0].leaf'));

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {MirrorError} from './errors.js';
+import {providerMessageText} from './provider-error-core.js';
 import {attachedMissing, choiceRefusal, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
 import {stateReadOf} from './family-kit.js';
 import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
@@ -177,15 +178,41 @@ const unmarked = {
 const listRead = (plan: CompiledRequest, advertiser: string, action: string, path: string, query: JsonObject) =>
   stateReadOf(plan, action, path, {advertiser_id: advertiser, ...query}, {...unmarked, accountId: advertiser});
 /** TikTok's answer to a read as its envelope (code 0), or undefined when TikTok refused or lost it: AMCP's own checks are never swallowed. */
-async function answer(stage: ResolveStage, read: CompiledRequest): Promise<JsonObject | undefined> {
+async function answer(stage: ResolveStage, read: CompiledRequest, said?: Said): Promise<JsonObject | undefined> {
   try {
     const got = await stage.open(read)(read);
-    return got.status === 200 && obj(got.data) && got.data.code === 0 ? got.data : undefined;
+    if (got.status === 200 && obj(got.data) && got.data.code === 0) return got.data;
+    if (said && obj(got.data)) Object.assign(said, tell(got.data.code, got.data.message));
+    return undefined;
   } catch (e) {
-    if (providerFailure(e)) return undefined;
+    if (providerFailure(e)) {
+      if (said && e instanceof MirrorError)
+        Object.assign(said, tell(e.details.provider_code, e.details.provider_message));
+      return undefined;
+    }
     throw e;
   }
 }
+/**
+ * What TikTok said when a read failed (r25-creative-leftovers, in the style of r25-tiktok-error-truths, applied to every list read of this module that
+ * refuses on a failure): its code and its own sentence go in `details` (third-party text, cleaned and clipped, never in AMCP's sentence).
+ */
+type Said = {provider_code?: number | string; provider_message?: string};
+const tell = (code: unknown, message: unknown): Said => {
+  const sentence = providerMessageText(message);
+  return {
+    ...(typeof code === 'number' || (typeof code === 'string' && /^[0-9]{1,8}$/.test(code))
+      ? {provider_code: code}
+      : {}),
+    ...(sentence !== undefined ? {provider_message: sentence} : {}),
+  };
+};
+const saidSentence = (s: Said): string =>
+  s.provider_code === undefined
+    ? ''
+    : ' TikTok answered with code ' +
+      s.provider_code +
+      (s.provider_message !== undefined ? '; its own sentence is in details.provider_message.' : '.');
 /** Whether TikTok's identity read, made just now, returns this identity of this type (and, for a Business Center identity, that Business Center). */
 async function identityHeld(
   plan: CompiledRequest,
@@ -498,14 +525,16 @@ async function appRows(
   advertiser: string,
   dropped?: {n: number},
 ): Promise<JsonObject[]> {
-  const env = await answer(stage, listRead(plan, advertiser, 'tiktok_app_list_get', appListRoute, {})),
+  const said: Said = {},
+    env = await answer(stage, listRead(plan, advertiser, 'tiktok_app_list_get', appListRoute, {}), said),
     apps = env && obj(env.data) && Array.isArray(env.data.apps) ? env.data.apps : undefined;
   if (!apps)
     throw refusal(
       'TikTok’s app list for this advertiser could not be read just now (read ' +
         appListRoute +
-        '), so AMCP cannot find the app. Try again.',
-      {account_id: advertiser},
+        '), so AMCP cannot find the app. Try again.' +
+        saidSentence(said),
+      {account_id: advertiser, ...said},
     );
   const kept = apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
   if (dropped) dropped.n = apps.length - kept.length;
@@ -964,13 +993,15 @@ async function fillProductSet(
     bc = obj(group) ? asId(group.catalog_authorized_bc_id, plainId) : undefined,
     catalog = obj(group) && catalogGroup(group) ? asId(group.catalog_id, plainId) : undefined;
   if (!bc || !catalog) return undefined;
-  const sets = await answer(
+  const said: Said = {},
+    sets = await answer(
       stage,
       catalogRead(plan, advertiser, 'tiktok_catalog_set_get', productSetGetRoute, {
         bc_id: bc,
         catalog_id: catalog,
         return_product_count: false,
       }),
+      said,
     ),
     rows = sets && obj(sets.data) && Array.isArray(sets.data.list) ? sets.data.list : undefined;
   if (!rows)
@@ -979,8 +1010,9 @@ async function fillProductSet(
         catalog +
         ' could not be read just now (read ' +
         productSetGetRoute +
-        '), so AMCP cannot find the product set. Try again, or send product_set_id yourself.',
-      {account_id: advertiser},
+        '), so AMCP cannot find the product set. Try again, or send product_set_id yourself.' +
+        saidSentence(said),
+      {account_id: advertiser, ...said},
     );
   const total = obj(sets!.data) && obj(sets!.data.page_info) ? sets!.data.page_info.total_page : undefined;
   if (typeof total === 'number' && total > 1)
@@ -1202,7 +1234,8 @@ async function fillApp(
         // The shape check first (S3-3): a body the shape rules refuse sends no request here.
         if (!shapeHolds(plan, b, {minis_id: '1'})) return undefined;
         const type = b.promotion_type === 'MINI_GAME' ? 'MINI_GAME' : 'MINI_SERIES',
-          env = await answer(stage, listRead(plan, advertiser, 'tiktok_minis_get', minisRoute, {page_size: 100})),
+          said: Said = {},
+          env = await answer(stage, listRead(plan, advertiser, 'tiktok_minis_get', minisRoute, {page_size: 100}), said),
           rows =
             env && obj(env.data)
               ? ([env.data.list, env.data.minis, env.data.minis_list].find(Array.isArray) as unknown[] | undefined)
@@ -1211,8 +1244,9 @@ async function fillApp(
           throw refusal(
             'TikTok’s list of TikTok Minis for this advertiser could not be read just now (read ' +
               minisRoute +
-              '), so AMCP cannot find the Mini. Try again, or send minis_id yourself.',
-            {account_id: advertiser},
+              '), so AMCP cannot find the Mini. Try again, or send minis_id yourself.' +
+              saidSentence(said),
+            {account_id: advertiser, ...said},
           );
         // Fails closed (lead, 2026-12-04): the page of /minis/get/ could not be fetched, so only `minis_id`, the field the ad group page documents, is read
         // from a row. Whether a Mini is active and of the right type is not proved by any row shape AMCP has seen, so nothing is filled, not even a
@@ -1440,13 +1474,15 @@ async function customIdentities(
   stage: ResolveStage,
   advertiser: string,
 ): Promise<{found: {id: string; name?: string}[]; more: boolean}> {
-  const env = await answer(
+  const said: Said = {},
+    env = await answer(
       stage,
       listRead(plan, advertiser, 'tiktok_identity_get', identityListRoute, {
         identity_type: customIdentityType,
         page: 1,
         page_size: 100,
       }),
+      said,
     ),
     data = env && obj(env.data) ? env.data : undefined,
     rows = data && Array.isArray(data.identity_list) ? data.identity_list : undefined;
@@ -1454,8 +1490,9 @@ async function customIdentities(
     throw refusal(
       'TikTok’s identity list for this advertiser could not be read just now (read ' +
         identityListRoute +
-        '), so AMCP cannot find the custom identity. Try again, or send identity_id yourself.',
-      {account_id: advertiser},
+        '), so AMCP cannot find the custom identity. Try again, or send identity_id yourself.' +
+        saidSentence(said),
+      {account_id: advertiser, ...said},
     );
   const pages = obj(data.page_info) ? data.page_info.total_page : undefined,
     more = typeof pages === 'number' && pages > 1;

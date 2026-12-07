@@ -63,7 +63,7 @@ import {tiktokShownRequest, validateTiktokAutoMessageState} from './tiktok-smart
 import {tiktokSmartPlusCampaignProjection} from './tiktok-smart-plus-campaigns.js';
 import {tiktokSmartPlusAdgroupProjection} from './tiktok-smart-plus-adgroups.js';
 import {stable} from './security.js';
-import {errorInteger, errorObject} from './provider-error-core.js';
+import {errorInteger, errorObject, providerMessageText} from './provider-error-core.js';
 import {tiktokBilling} from './provider-billing.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import {tiktokPreviewPlan, tiktokPreviewRoute, tiktokPreviewVariantPath} from './tiktok-preview-reads.js';
@@ -406,7 +406,18 @@ function tiktokStateTarget(read: CompiledRequest, _result: TransportResult, data
   if (read.path === '/v1.3/identity/info/') {
     const info = data.data?.identity_info;
     if (data.code !== 0 || !info || typeof info !== 'object' || Array.isArray(info))
-      fail('STATE_READ_FAILED', 'TikTok identity info must confirm success and contain identity_info.');
+      // TikTok's own code and sentence ride in details when its answer carries them (r25-creative-leftovers; the sentence is third-party text).
+      fail(
+        'STATE_READ_FAILED',
+        'TikTok identity info must confirm success and contain identity_info.' +
+          (data.code !== undefined && data.code !== 0 ? ' TikTok answered with code ' + String(data.code) + '.' : ''),
+        {
+          ...(data.code !== undefined && data.code !== 0 ? {provider_code: data.code} : {}),
+          ...(data.code !== 0 && providerMessageText(data.message) !== undefined
+            ? {provider_message: providerMessageText(data.message)}
+            : {}),
+        },
+      );
     sameIds([info.identity_id], [read.query.identity_id]);
     return;
   }
