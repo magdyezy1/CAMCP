@@ -18,6 +18,7 @@ import {
   readGuidance,
 } from '../dist/src/guidance.js';
 import {providerContractReference} from '../dist/src/contract-evidence.js';
+import {workspaceDetailText} from '../dist/src/workspace.js';
 import {serverInstructionsFor} from '../dist/src/tool-annotations.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {assertNamesNoProvider} from './helpers/shared-module-seams.mjs';
@@ -342,6 +343,32 @@ test('legacy tool help still answers first-party gateways and keeps the captured
     const action = await f.call('amcp_tool_help', {gateway: tool.name, operation: 'help'});
     assert.equal(action.success, true, JSON.stringify(action.error));
   }
+  assert.equal(f.requests(), 0);
+});
+
+// r25-workspace-help: amcp_workspace's root help was 39,978 bytes of the 40,000 above, so no new action fitted. The description is
+// the short form now (the pinned size is 30,000, 4 KB of room is left for the next features) and the per-action rules, unchanged,
+// are served by each action's own topic. Property: the root fits, and no sentence of the full text is lost to every action topic.
+test('workspace root help stays within 30,000 bytes and every full-text sentence is served by an action topic', async t => {
+  const f = fixture(t),
+    root = await f.call('amcp_workspace', {action: 'help'});
+  assert.equal(root.success, true, JSON.stringify(root.error));
+  assert.ok(bytes(root) <= 30000, 'workspace root help bytes: ' + bytes(root));
+  assert.match(root.data.description, /\{action:"help",topic:"<action>"\}/);
+  const served = new Set();
+  for (const action of root.data.actions.filter(a => a !== 'help')) {
+    const help = await f.call('amcp_workspace', {action: 'help', topic: action});
+    assert.equal(help.success, true, action + ' ' + JSON.stringify(help.error));
+    if (help.data.detail) for (const s of help.data.detail.split(/(?<=\.)\s+/)) served.add(s);
+  }
+  const names = root.data.actions.map(a => new RegExp('(^|[^A-Za-z0-9_])' + a + '($|[^A-Za-z0-9_])'));
+  const lost = [];
+  for (const sentence of workspaceDetailText.split(/(?<=\.)\s+/))
+    if (names.some(n => n.test(sentence)) && !served.has(sentence)) lost.push(sentence.slice(0, 60));
+  assert.deepEqual(lost, []);
+  // A rule a caller needs stays in the short root as well: the confirmation flag and the personal-data switches.
+  for (const needle of ['confirmed:true', 'enable_personal_data', 'program_check', 'portfolio_reconcile'])
+    assert.ok(root.data.description.includes(needle), needle);
   assert.equal(f.requests(), 0);
 });
 
