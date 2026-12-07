@@ -56,6 +56,17 @@ export const metaRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // A pixel_id alone in the promoted_object of a LANDING_PAGE_VIEWS ad set (src/meta-contracts.ts, the owner's live build of 2026-12-07).
+  {
+    codes: ['META_PROMOTED_OBJECT_INVALID'],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. Leave promoted_object out of the LANDING_PAGE_VIEWS ad set; to track the pixel, put it on the ad as tracking_specs [{"action.type": ["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]. Then prepare a new review.',
+      mutation_retry_safe: false,
+    },
+  },
   // Existing posts read for a creative.
   {
     codes: ['META_POST_IDENTITY_REQUIRED'],
