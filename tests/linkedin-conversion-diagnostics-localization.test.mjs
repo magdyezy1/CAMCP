@@ -142,9 +142,10 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-snap-profile (2026-12-07) adds one remedy to Snapchat's own table (SNAPCHAT_PROFILE_CHOICE_REQUIRED): 237 + 1 = 238 in all, 237 without the inventory hint.
   // Package r25-remedy-class (2026-12-07) adds eight hints (seven in src/errors.ts, one in LinkedIn's table): 238 + 8 = 246 in all, 237 + 8 = 245 without the inventory hint.
   // Package r25-provider-param-remedy (2026-12-07) adds two hints to src/errors.ts (the documented invalid-parameter refusal, in two sentences): 246 + 2 = 248 in all, 247 without the inventory hint.
-  assert.equal(hints.size, 248);
+  // Package r25-media-staging-2 (2026-12-07) adds one hint to src/errors.ts (a temporary Drive or link download refusal, which never suggests sharing): 249 in all, 248 without the inventory hint.
+  assert.equal(hints.size, 249);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 247);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 248);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);

@@ -118,7 +118,7 @@ test('a review that expires during admission is released and refused as expired,
     const review = await f.update(100000000);
     const id = review.data.review_id;
     f.hooks.duringPermit = () => {
-      const skew = now() + 301000;
+      const skew = now() + 1801000;
       Date.now = () => skew;
     };
     const refused = await f.execute(id);

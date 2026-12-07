@@ -44,7 +44,7 @@ test('an expired review is prepared again from its next_call and executes once',
   try {
     f.spendPolicy({max_daily_increase_native: 500000000});
     const id = (await f.update(100000000)).data.review_id;
-    const later = now() + 301000;
+    const later = now() + 1801000;
     Date.now = () => later;
     const expired = await f.execute(id);
     assertRefused(expired, 'REVIEW_EXPIRED', {writes: f.writes.length});
