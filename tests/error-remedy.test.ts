@@ -14,7 +14,8 @@ test('remedies distinguish local contracts and grants from provider denial witho
     ['STATE_CHANGED', 'state'],
     ['WRITE_OUTCOME_UNCERTAIN', 'state'],
     ['WRITE_PARTIAL_OR_FAILED', 'provider'],
-    ['REAUTHORIZATION_REQUIRED', 'provider'],
+    // r25-remedy-class (lead, 2026-12-07): a rejected login is fixed by an administrator reauthorizing it, so it is a grant, not a provider denial.
+    ['REAUTHORIZATION_REQUIRED', 'grant'],
   ]) {
     const r = errorResult(new MirrorError(code!, 'Fixture'), 'req', 1);
     assert.equal(r.error.category, category);

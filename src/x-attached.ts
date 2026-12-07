@@ -168,7 +168,7 @@ async function websiteTag(plan: CompiledRequest, stage: ResolveStage): Promise<J
         ' for this ad account just now (read ' +
         tagRead +
         '), so AMCP does not use the one it had attached. Sync the login in Connections, then try again.',
-      {field: 'primary_web_event_tag'},
+      {field: 'primary_web_event_tag', remedy_class: 'provider_read'},
     );
   plan.body = fill(ops, left, 'primary_web_event_tag', got.candidate.id);
   return {website_tag: named(got.candidate), message: foundAutomatically('X website tag', got.candidate)};
