@@ -2006,17 +2006,17 @@
     },
     "amcp_ad_previews": "Use this to see existing ads as the platform shows them, with links that expire. For media files use amcp_media. Safety: reads only; nothing is saved. Core: platform, account_id, ad_ids or statuses, campaign_ids and adset_ids, limit (default 5, at most 10), cursor; ad_format selects a Meta placement. Help: {action:\"help\"}.",
     "amcp_write": {
-     "sha256": "75ad21cb29721900073973e0f5463fe1e83d98848bcece5966423a785bfe8d4a",
-     "length": 895
+     "sha256": "f4a83f564925afd088070b0b5b722d45251dba82d27ae1cd29a1ff3b94998e37",
+     "length": 893
     },
     "amcp_media": {
-     "sha256": "0a52907457eb14509851bae3d8f76a7e8c83c8e363b8f495d465f2eac88c1cdc",
-     "length": 1503
+     "sha256": "cd639731e2682034e0f3b50aafa9b5b012b6cd97220eaa48e3efe24a3347c030",
+     "length": 1501
     }
    },
    "whole": {
-    "sha256": "c8cb1a1ca2155a0b582db46964cc9a6b01c1e04f6d80332db9b9696594387321",
-    "length": 94252
+    "sha256": "f79d2892f7bfee371eb9e848a8b2f10250f6e6378da5287207294804f9f3591f",
+    "length": 94248
    }
   },
   "writes/full_descriptions": {
@@ -2051,12 +2051,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "2ac585fad3a4bbd14deb3ea89f7f31649c4bda9e54afbe2287aaf681d99f9351",
-    "length": 61911
+    "sha256": "903e2eab78ffc53e32df90cf1585fe45e81ac469d6831f56daafe5c76d77bfb2",
+    "length": 61909
    },
    "whole": {
-    "sha256": "e3db81cbb9e3d444720972c2f819582204199b406d94c8f04d60818f87aa4e1a",
-    "length": 137166
+    "sha256": "a7634cef74afb9d5d76e9a9ea52b2d91eb0d8f36c5e9a7f69d25f550cbb7139c",
+    "length": 137164
    }
   },
   "writes/enhanced_all": {
@@ -2091,12 +2091,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "1260d1c0976e5e07516ba9e6d27b54c0e8e33ef721c8161c7bbe2bf6352a2167",
-    "length": 18997
+    "sha256": "7b32d4371d9a0a97c1391855caa04573eca0fb0c6c28efcd28e3dcb1e3b4dcc7",
+    "length": 18993
    },
    "whole": {
-    "sha256": "a0a63746d89052931d09f72c50d751f1e52c1910020e36fa5573d12c74fb22dc",
-    "length": 90464
+    "sha256": "48fc70b8a3ddeea2a89ee311c1dd9a2842bd9d3c867957ca43d487703e0b9b10",
+    "length": 90460
    }
   },
   "provider_jobs/strict": {
@@ -2181,12 +2181,12 @@
      "length": 1279
     },
     "amcp_ad_previews": "Use this to see existing ads as the platform shows them, with links that expire. For media files use amcp_media. Safety: reads only; nothing is saved. Core: platform, account_id, ad_ids or statuses, campaign_ids and adset_ids, limit (default 5, at most 10), cursor; ad_format selects a Meta placement. Help: {action:\"help\"}.",
-    "amcp_write": "Use this to check whether a single advertising or measurement change has a reviewed write contract, and to create a provider report or export job. inspect checks local write-contract support for the exact native arguments, without credentials or network calls, and saves nothing. This deployment is read-only for advertising changes; its owner allows provider report and export jobs (X, TikTok and Meta report jobs, Criteo reports, DV360 SDF exports, TikTok change logs and GA4 report tasks). For a job, prepare reads state and freezes a five-minute review, execute submits it once after confirmed=true and never resubmits it, and status reads a retained review back. A job needs the account’s report-job grant (AMCP Connections). This is an AMCP extension, not a captured AMCP tool.",
+    "amcp_write": "Use this to check whether a single advertising or measurement change has a reviewed write contract, and to create a provider report or export job. inspect checks local write-contract support for the exact native arguments, without credentials or network calls, and saves nothing. This deployment is read-only for advertising changes; its owner allows provider report and export jobs (X, TikTok and Meta report jobs, Criteo reports, DV360 SDF exports, TikTok change logs and GA4 report tasks). For a job, prepare reads state and freezes a 30-minute review, execute submits it once after confirmed=true and never resubmits it, and status reads a retained review back. A job needs the account’s report-job grant (AMCP Connections). This is an AMCP extension, not a captured AMCP tool.",
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "8ef79a5b83fbcefed981c3e051e6ce2620dff5e7c9a885dc4590ba19fb376b04",
-    "length": 92238
+    "sha256": "54633f5203f9e9b9054b45cb34663cbcb63f5795c6c5aed3474f2d333732e613",
+    "length": 92236
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2221,12 +2221,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "5c0530e1d77f5c6fc38970e7286e63ae402943a39921f955dacdb0b499525950",
-    "length": 57608
+    "sha256": "40e5e7ec64536572fd657e4bdb62c064537bdaec9a381bebdf425b84ad0addaa",
+    "length": 57606
    },
    "whole": {
-    "sha256": "477a9b1a7a1de79e0146851ba5714a6c79a19b3b9c8d9258aea24370313283f0",
-    "length": 131819
+    "sha256": "e0197189099e5b1af23eab30b1c91385ab01e643fdc88b92864dbfdec38f81ab",
+    "length": 131817
    }
   },
   "provider_jobs/enhanced_all": {
@@ -2261,12 +2261,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "055188b5bbb190dfe4c3175641e93ddda6eee0283b6b7e05b718a595ee4b32cc",
-    "length": 18027
+    "sha256": "c8821e5cfb1e036ffb20bd6b8048f02efa1bbf86b02844c89f5485607d1e021c",
+    "length": 18025
    },
    "whole": {
-    "sha256": "21ff3d1374a7837a37a54f5eaf4ee0933cf761d47960038e05bbea98337f88c2",
-    "length": 88450
+    "sha256": "31961f9cf07339743b3801ac70683bfc10dbe49a8a4f2f4fc06ebb7bd7d29439",
+    "length": 88448
    }
   }
  },

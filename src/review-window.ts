@@ -3,13 +3,15 @@ import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
  * How long a prepared review can be executed (r25-review-window, friction 3; lead decision (b) of 2026-12-02 in impl\r25-snap-frictions-PLAN.md;
- * owner decision P5 reopened for group reviews only, docs/DECISIONS.md). A single review keeps the five minutes it always had. A part of a group
- * gets fifteen, so that a group of many parts can be sent before the first part lapses. Safe because execute reads the state again and refuses on
+ * owner decision P5, docs/DECISIONS.md, reopened for group reviews on 2026-12-02 and for every review on 2026-12-07). A single review and a part of a
+ * group both get thirty minutes, so that a group of many parts can be sent before the first part lapses. Safe because execute reads the state again and refuses on
  * any change (STATE_CHANGED); approvals, `confirmed` flags, the owner's caps (counted per part) and idempotency are per review and unchanged.
  * `plan` is the request the review froze: no provider shortens or lengthens its window today, so it is not read yet.
  */
-export const singleReviewWindowMs = 5 * 60 * 1000;
-export const groupReviewWindowMs = 15 * 60 * 1000;
+// Owner decision P5 was reopened again on 2026-12-07 ("make it 30 mins as well as grouped"): single and group reviews both last 30 minutes.
+// The two names stay so that callers, and a later split, keep working.
+export const singleReviewWindowMs = 30 * 60 * 1000;
+export const groupReviewWindowMs = 30 * 60 * 1000;
 export const reviewWindowMs = (_plan: CompiledRequest | undefined, isGroupPart: boolean): number =>
   isGroupPart ? groupReviewWindowMs : singleReviewWindowMs;
 export const reviewWindowSeconds = (plan: CompiledRequest | undefined, isGroupPart: boolean): number =>

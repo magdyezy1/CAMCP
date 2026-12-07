@@ -267,7 +267,9 @@ test('friction 5: an execute refused for ownership says nothing was sent and nam
     seed(f);
     const p = await adRename(f);
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
-    f.store.db.prepare('UPDATE resource_ownership SET expires_at=?').run(Date.now() - 1);
+    // r25-media-staging-2 (owner 2026-12-07): a single review's execute renews an observation that merely lapsed, like a group part (tests/review-window-group.test.mjs).
+    // What this test pins is the refusal for an observation the login never made (no row), which is never renewed and sends nothing.
+    f.store.db.prepare('DELETE FROM resource_ownership').run();
     const before = f.requests.length;
     const e = await execute(f, p);
     assertRefused(e, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.patches.length});

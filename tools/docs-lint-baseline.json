@@ -724,10 +724,16 @@
       "raised": [
         "reference_words 168737 → 168738"
       ]
+    },
+    {
+      "reason": "owner decision 2026-12-07: every review window is 30 minutes and a lapsed ownership observation is renewed at execute; P5 row, P5 bullet and WRITE-OPERATIONS state it",
+      "raised": [
+        "reference_words 168738 → 168780"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168738
+    "reference_words": 168780
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

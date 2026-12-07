@@ -488,7 +488,7 @@ const instructionsStart =
  */
 export const serverInstructions =
   instructionsStart +
-  'amcp_write is the only change path: read the current state, run amcp_write inspect with the exact native arguments, then prepare, which freezes a five-minute review with its before_state, impact and spend. ' +
+  'amcp_write is the only change path: read the current state, run amcp_write inspect with the exact native arguments, then prepare, which freezes a 30-minute review with its before_state, impact and spend. ' +
   instructionsApproval +
   'amcp_campaign runs multi-step launches through the same reviews, amcp_media uploads images and videos, and amcp_reporting and amcp_reporting_overview analyse, save and export reports. ' +
   instructionsEnd;
@@ -504,7 +504,7 @@ export const readOnlyServerInstructions =
 /** A read-only deployment whose owner allows provider report and export jobs (RPT-06): amcp_write prepares only jobs. */
 export const providerJobServerInstructions =
   instructionsStart +
-  'This deployment is read-only for advertising changes; its owner allows provider report and export jobs: amcp_write inspect checks the exact native arguments of a change, and prepare, which freezes a five-minute review, and execute serve report and export jobs only. amcp_media offers library reads only. ' +
+  'This deployment is read-only for advertising changes; its owner allows provider report and export jobs: amcp_write inspect checks the exact native arguments of a change, and prepare, which freezes a 30-minute review, and execute serve report and export jobs only. amcp_media offers library reads only. ' +
   instructionsApproval +
   instructionsEnd;
 /** The orientation of a deployment, by its execution policy. */

@@ -7,9 +7,12 @@ import {MirrorError} from './errors.js';
 import {MAX_MEDIA_BYTES, mediaType} from './drive-media.js';
 import {
   declaredLength,
+  isTransientStatus,
   mediaDeadlineMs,
   mediaTooLarge,
   readMediaBody,
+  retryTransient,
+  temporaryDownloadRefusal,
   type MediaDownloadLimits,
   type MediaSink,
 } from './media-buffer.js';
@@ -177,7 +180,9 @@ export async function downloadMediaLink(
   for (let redirects = 0; redirects <= 3; redirects++) {
     let response: Response;
     try {
-      response = await request(url, {signal, lookup});
+      // A 500, 502, 503 or 504 is asked again twice (r25-media-staging-2, owner 2026-12-07).
+      const target = url;
+      response = await retryTransient(() => request(target, {signal, lookup}), signal);
     } catch (e) {
       if (e instanceof MirrorError) throw e;
       if ((e as {cause?: unknown}).cause instanceof MirrorError) throw (e as {cause: MirrorError}).cause;
@@ -198,6 +203,8 @@ export async function downloadMediaLink(
     }
     if (response.status !== 200) {
       await response.body?.cancel();
+      if (isTransientStatus(response.status))
+        throw temporaryDownloadRefusal('MEDIA_LINK_UNAVAILABLE', 'The link’s host', response.status);
       throw new MirrorError(
         'MEDIA_LINK_UNAVAILABLE',
         'The link did not return the file (HTTP ' + response.status + '). Use a link anyone can open.',

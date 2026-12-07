@@ -233,12 +233,12 @@ test('prepare_batch makes one review per file within the byte budget; a refused 
   }
 });
 
-test('r25-review-window: a prepare_batch member lasts fifteen minutes, a single upload review five', async () => {
+test('r25-review-window: a prepare_batch member and a single upload review both last 30 minutes (owner 2026-12-07)', async () => {
   const f = fixture();
   try {
     const left = r => Date.parse(r.expires_at) - Date.now();
     const single = await prepare(f, 1);
-    assert.ok(left(single.data) > 280000 && left(single.data) <= 300000, 'single: ' + left(single.data));
+    assert.ok(left(single.data) > 1780000 && left(single.data) <= 1800000, 'single: ' + left(single.data));
     const batch = await f.call({
       action: 'prepare_batch',
       platform: 'meta',
@@ -247,7 +247,7 @@ test('r25-review-window: a prepare_batch member lasts fifteen minutes, a single 
     });
     assert.equal(batch.success, true, JSON.stringify(batch));
     assert.ok(
-      left(batch.data.results[0]) > 880000 && left(batch.data.results[0]) <= 900000,
+      left(batch.data.results[0]) > 1780000 && left(batch.data.results[0]) <= 1800000,
       'batch: ' + left(batch.data.results[0]),
     );
   } finally {
@@ -284,7 +284,7 @@ test('prepare_batch is bounded: eleven files, a duplicate-free list and the revi
   } finally {
     f.close();
   }
-  // The byte budget is unchanged: sized reviews fill two media limits and no more, ten files at most.
+  // The byte budget is unchanged: sized reviews fill two media limits and no more, forty files at most (r25-media-staging-2: was ten).
   const store = new Store(':memory:', key);
   try {
     store.reserveMedia('t', 'a', later, {bytes: MAX_MEDIA_BYTES});
@@ -293,9 +293,9 @@ test('prepare_batch is bounded: eleven files, a duplicate-free list and the revi
       () => store.reserveMedia('t', 'c', later, {bytes: 1}),
       e => assertRefused(e, 'MEDIA_STAGING_FULL'),
     );
-    for (let n = 0; n < 10; n++) store.reserveMedia('u', 'x' + n, later, {bytes: 1000});
+    for (let n = 0; n < 40; n++) store.reserveMedia('u', 'x' + n, later, {bytes: 1000});
     assert.throws(
-      () => store.reserveMedia('u', 'x10', later, {bytes: 1000}),
+      () => store.reserveMedia('u', 'x40', later, {bytes: 1000}),
       e => assertRefused(e, 'MEDIA_STAGING_FULL'),
     );
     // A review of the one-file kind still counts a whole limit beside them.

@@ -8,9 +8,9 @@ import {reviewWindowMs, groupRenewer, duringGroupPart} from '../dist/src/review-
  */
 const minute = 60_000;
 
-test('a single review is five minutes and a part of a group fifteen', () => {
-  assert.equal(reviewWindowMs(undefined, false), 5 * minute);
-  assert.equal(reviewWindowMs(undefined, true), 15 * minute);
+test('a single review and a part of a group are both 30 minutes (owner, 2026-12-07)', () => {
+  assert.equal(reviewWindowMs(undefined, false), 30 * minute);
+  assert.equal(reviewWindowMs(undefined, true), 30 * minute);
 });
 
 test('the renewer is set only inside the calls a group makes for its parts, and holds across awaits', async () => {

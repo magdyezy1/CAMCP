@@ -6,6 +6,8 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {ReportingOverview} from '../dist/src/reporting-overview.js';
+import {ReportWorker} from '../dist/src/worker.js';
 
 /**
  * Snapchat chunked media upload, Ads API "Media" (Upload large media files, checked 2026-09-27): files over 32 MB are sent with
@@ -15,6 +17,8 @@ const gateway = 'snapchat_native_action',
   registry = new Registry();
 const actor = {tenantId: 'snapchat-chunks', userId: 'operator', role: 'operator'},
   owner = {...actor, role: 'admin'};
+// A connection ID is a UUID: the renewing account-list read is checked against the gateway schema.
+const snapConnection = '13131313-1313-4131-8131-131313131314';
 const link = 'https://drive.google.com/file/d/abcdefghijklmno/view?usp=sharing';
 const mp4 = size => {
   const b = Buffer.alloc(size, 7);
@@ -31,7 +35,7 @@ function fixture(file, mode = '') {
   store.putConnection(
     owner,
     {
-      id: 'snap',
+      id: snapConnection,
       tenantId: actor.tenantId,
       gateway,
       accounts: ['123'],
@@ -42,7 +46,8 @@ function fixture(file, mode = '') {
     },
     {accessToken: 'synthetic'},
   );
-  const media = new Map([['m-9', {status: 'PENDING_UPLOAD'}]]);
+  const media = new Map([['m-9', {status: 'PENDING_UPLOAD'}]]),
+    unlisted = new Set();
   const transport = new NativeTransport(async (url, init) => {
     const u = new URL(String(url)),
       path = u.pathname,
@@ -63,6 +68,14 @@ function fixture(file, mode = '') {
       return Response.json({
         request_status: 'SUCCESS',
         adaccounts: [{sub_request_status: 'SUCCESS', adaccount: {id: '123', name: 'Account'}}],
+      });
+    // The account's own media list, which renews a lapsed ownership observation (r25-media-staging-2); `unlisted` holds the media it no longer returns.
+    if (method === 'GET' && path === '/v1/adaccounts/123/media')
+      return Response.json({
+        request_status: 'SUCCESS',
+        media: [...media.keys()]
+          .filter(id => !unlisted.has(id))
+          .map(id => ({sub_request_status: 'SUCCESS', media: {id, ad_account_id: '123'}})),
       });
     const read = /^\/v1\/media\/([\w-]+)$/.exec(path);
     if (method === 'GET' && read && media.has(read[1]))
@@ -165,7 +178,13 @@ function fixture(file, mode = '') {
     prepare,
     execute,
     downloads: () => downloads,
-    own: id => store.rememberResource(store.resolveConnection(actor, gateway, '123', 'snap'), '123', 'media/' + id),
+    unlisted,
+    lapse: () =>
+      store.db
+        .prepare('UPDATE resource_ownership SET expires_at=? WHERE resource LIKE ?')
+        .run(Date.now() - 1000, 'media/%'),
+    own: id =>
+      store.rememberResource(store.resolveConnection(actor, gateway, '123', snapConnection), '123', 'media/' + id),
     close: () => store.close(),
   };
 }
@@ -276,6 +295,117 @@ test('the native chunked INIT route prepares a reviewed import into an owned med
     assert.equal(add.success, false);
     assert.equal(add.error.code, 'WRITE_CONTRACT_UNAVAILABLE');
   } finally {
+    f.close();
+  }
+});
+
+// Owner 2026-12-07: an existing_media_id review lasts 30 minutes like every review; its execute renews a lapsed ownership observation (reads only).
+test('an existing_media_id review runs at minute 20 after its observation lapsed, and is refused after minute 30 or when the media is gone', async () => {
+  const file = mp4(33_000_000),
+    real = Date.now,
+    f = fixture(file);
+  const init = () =>
+    f.service.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway,
+        arguments: {
+          action: 'snapchat_media_multipart_upload_init',
+          account_id: '123',
+          params: {media_id: 'm-9'},
+          payload: {url: link, name: 'Reviewed video'},
+        },
+      },
+      actor,
+    );
+  const posts = () => f.calls.filter(c => c.method === 'POST').length;
+  try {
+    f.own('m-9');
+    const p = ok(await init());
+    assert.equal(p.data.expires_in_seconds ?? 1800, 1800);
+    f.lapse();
+    Date.now = () => real() + 20 * 60000;
+    const done = ok(await f.service.call(p.data.next_call.tool, p.data.next_call.arguments, actor));
+    assert.equal(done.data.snapchat_media_id, 'm-9');
+    assert.ok(posts() > 0);
+    Date.now = real;
+    const late = ok(await init()),
+      sent = posts();
+    Date.now = () => real() + 31 * 60000;
+    const expired = await f.service.call(late.data.next_call.tool, late.data.next_call.arguments, actor);
+    assert.equal(expired.error?.code, 'REVIEW_EXPIRED', JSON.stringify(expired).slice(0, 400));
+    Date.now = real;
+    const gone = ok(await init());
+    f.lapse();
+    f.unlisted.add('m-9');
+    const refused = await f.service.call(gone.data.next_call.tool, gone.data.next_call.arguments, actor);
+    assert.equal(refused.error?.code, 'RESOURCE_SCOPE_REQUIRED', JSON.stringify(refused).slice(0, 400));
+    assert.equal(posts(), sent, 'nothing was sent for the expired or the moved review');
+  } finally {
+    Date.now = real;
+    f.close();
+  }
+});
+
+// A review the worker executes (execute_async) is renewed like a direct execute: the worker calls amcp_media through the service, which carries the renewer.
+test('a queued existing_media_id review run by the worker at minute 20 after its observation lapsed completes; an unlisted media is still refused', async () => {
+  const real = Date.now,
+    f = fixture(mp4(33_000_000)),
+    worker = new ReportWorker(
+      f.store,
+      async () => ({}),
+      (t, k, i) => new ReportingOverview(f.service).work(t, k, i),
+    );
+  const queue = async () => {
+    const p = ok(
+      await f.service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway,
+          arguments: {
+            action: 'snapchat_media_multipart_upload_init',
+            account_id: '123',
+            params: {media_id: 'm-9'},
+            payload: {url: link, name: 'Reviewed video'},
+          },
+        },
+        actor,
+      ),
+    );
+    ok(
+      await f.call({
+        action: 'execute_async',
+        review_id: p.data.review_id,
+        idempotency_key: p.data.idempotency_key,
+        confirmed: true,
+      }),
+    );
+    return p;
+  };
+  const run = async () => {
+    f.store.db.prepare("UPDATE jobs SET available_at=0 WHERE state='queued'").run();
+    await worker.once();
+    return f.store.db.prepare('SELECT state FROM jobs ORDER BY rowid DESC LIMIT 1').get().state;
+  };
+  try {
+    f.own('m-9');
+    await queue();
+    f.lapse();
+    Date.now = () => real() + 20 * 60000;
+    assert.equal(await run(), 'complete');
+    assert.equal(f.media.get('m-9').status, 'READY');
+    Date.now = real;
+    f.media.get('m-9').status = 'PENDING_UPLOAD';
+    await queue();
+    const sent = f.calls.filter(c => c.method === 'POST').length;
+    f.lapse();
+    f.unlisted.add('m-9');
+    assert.notEqual(await run(), 'complete');
+    assert.equal(f.calls.filter(c => c.method === 'POST').length, sent, 'nothing was sent for the unlisted media');
+  } finally {
+    Date.now = real;
     f.close();
   }
 });

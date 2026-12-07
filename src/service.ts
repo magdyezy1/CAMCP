@@ -736,7 +736,10 @@ export class MirrorService {
           mediaNext(
             input.action === 'asset_usage'
               ? await this.assetUsage(input, actor, call)
-              : await this.media().call(input, actor),
+              : await duringGroupPart(
+                  (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+                  () => this.media().call(input, actor),
+                ),
           ),
           requestId,
           start,
@@ -1626,7 +1629,12 @@ export class MirrorService {
         input.spend_change_confirmed !== undefined
       )
         throw new MirrorError('INVALID_ARGUMENT', 'Media execution uses only its frozen review and confirmation.');
-      return this.media_(await this.media().call(input, actor));
+      return this.media_(
+        await duringGroupPart(
+          (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+          () => this.media().call(input, actor),
+        ),
+      );
     }
     // One approval for a list longer than one native call takes: parts of 25, each an ordinary review (owner item 4).
     const groups = this.writeGroups();
@@ -1673,16 +1681,22 @@ export class MirrorService {
       }
     }
     // A caller that does not choose receives the compact form on every path; evidence "full" returns the whole (r25-compact-prepare).
-    return (await new WriteReviewService(
-      this.registry,
-      this.compiler,
-      this.store,
-      this.transport,
-      this.credentials,
-      this.options,
-      this.policy,
-      this.delegatedCompiler,
-    ).call(input, actor, this.origin(input))) as JsonObject;
+    const run = () =>
+      new WriteReviewService(
+        this.registry,
+        this.compiler,
+        this.store,
+        this.transport,
+        this.credentials,
+        this.options,
+        this.policy,
+        this.delegatedCompiler,
+      ).call(input, actor, this.origin(input));
+    // A single review lasts as long as a group part (30 minutes, owner 2026-12-07), so its execute renews a lapsed ownership observation of this login
+    // the way a group part does (read-only; the state is still read again and any change refuses, src/review-window.ts).
+    return (await (input.action === 'execute'
+      ? duringGroupPart((details, connectionId) => this.renewOwnership(actor, details, connectionId), run)
+      : run())) as JsonObject;
   }
   /**
    * What a native read leaves out that its provider names from the login itself (`ResourceBindingHooks.resolve`; TikTok's Business

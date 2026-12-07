@@ -1,4 +1,12 @@
-import {mediaDeadlineMs, mediaTooLarge, readMediaBody, type MediaSink} from './media-buffer.js';
+import {
+  isTransientStatus,
+  mediaDeadlineMs,
+  mediaTooLarge,
+  readMediaBody,
+  retryTransient,
+  temporaryDownloadRefusal,
+  type MediaSink,
+} from './media-buffer.js';
 import {Store} from './store.js';
 import {CredentialProvider} from './auth.js';
 import {MirrorError} from './errors.js';
@@ -54,7 +62,12 @@ function validId(id: unknown, what: string): string {
     throw new MirrorError('INVALID_DRIVE_ID', 'Use the Drive ID of a ' + what + ' selected in this Drive login.');
   return id;
 }
-async function bounded(response: Response, limit: number) {
+async function bounded(send: () => Promise<Response>, limit: number) {
+  const response = await retryTransient(send);
+  if (isTransientStatus(response.status)) {
+    await response.body?.cancel();
+    throw temporaryDownloadRefusal('DRIVE_FILE_UNAVAILABLE', 'Google Drive', response.status);
+  }
   if (!response.ok || Number(response.headers.get('content-length')) > limit) {
     await response.body?.cancel();
     throw new MirrorError('DRIVE_FILE_UNAVAILABLE', 'Drive refused the download or the file exceeds its size limit.', {
@@ -116,7 +129,7 @@ async function download(
   const url = new URL('https://www.googleapis.com/drive/v3/files/' + fileId);
   url.searchParams.set('supportsAllDrives', 'true');
   url.searchParams.set('fields', 'id,name,mimeType,size,capabilities(canDownload)' + (folderId ? ',parents' : ''));
-  const metadata = JSON.parse((await bounded(await fetcher(url, request), 65536)).toString('utf8'));
+  const metadata = JSON.parse((await bounded(() => fetcher(url, request), 65536)).toString('utf8'));
   if (folderId && !(Array.isArray(metadata.parents) && metadata.parents.includes(folderId)))
     throw new MirrorError('DRIVE_DOWNLOAD_FORBIDDEN', 'This file is not in the selected folder.');
   if (metadata.id !== fileId || metadata.capabilities?.canDownload !== true || !mediaMimes.includes(metadata.mimeType))
@@ -137,9 +150,11 @@ async function download(
   // The metadata keeps its 45 seconds; the file is bounded by what the media limit gives, and by the idle time while it is
   // read (r25-media-drive-large, lead decision 2026-11-19).
   const signal = AbortSignal.timeout(mediaDeadlineMs(MAX_MEDIA_BYTES)),
-    media = await fetcher(url, {...request, signal});
+    media = await retryTransient(() => fetcher(url, {...request, signal}), signal);
   if (!media.ok) {
     await media.body?.cancel();
+    if (isTransientStatus(media.status))
+      throw temporaryDownloadRefusal('DRIVE_FILE_UNAVAILABLE', 'Google Drive', media.status);
     throw new MirrorError('DRIVE_FILE_UNAVAILABLE', 'Drive refused the file download.', {http_status: media.status});
   }
   const bytes = await readMediaBody(media, MAX_MEDIA_BYTES, sink, {signal});
@@ -207,7 +222,7 @@ export async function listDriveFolder(
   const meta = new URL('https://www.googleapis.com/drive/v3/files/' + folder);
   meta.searchParams.set('supportsAllDrives', 'true');
   meta.searchParams.set('fields', 'id,name,mimeType');
-  const info = JSON.parse((await bounded(await fetcher(meta, request), 65536)).toString('utf8'));
+  const info = JSON.parse((await bounded(() => fetcher(meta, request), 65536)).toString('utf8'));
   if (info.id !== folder || info.mimeType !== folderMime)
     throw new MirrorError('DRIVE_FOLDER_REQUIRED', 'This Drive item is not a folder. Import it as a file instead.');
   const files: {id: string; name: string; mime: string; size: number}[] = [];
@@ -232,7 +247,7 @@ export async function listDriveFolder(
     list.searchParams.set('supportsAllDrives', 'true');
     list.searchParams.set('includeItemsFromAllDrives', 'true');
     if (pageToken) list.searchParams.set('pageToken', pageToken);
-    const d = JSON.parse((await bounded(await fetcher(list, request), 4 * 1024 * 1024)).toString('utf8'));
+    const d = JSON.parse((await bounded(() => fetcher(list, request), 4 * 1024 * 1024)).toString('utf8'));
     if (d.incompleteSearch === true)
       throw new MirrorError('DRIVE_LIST_INCOMPLETE', 'Drive could not list the whole folder. Try again.', {}, 502);
     for (const x of Array.isArray(d.files) ? d.files : [])

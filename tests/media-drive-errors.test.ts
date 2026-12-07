@@ -223,10 +223,11 @@ test('a length header that is not a whole number of bytes declares nothing: the 
   assertRefused(e, 'MEDIA_TOO_LARGE');
   assert.equal(long.sent.cancelled, true);
 });
+// r25-media-staging-2: 500, 502, 503 and 504 are a temporary refusal now (tests/media-staging-frictions-2.test.mjs); the old 500 case is a 400.
 test('an answer that is neither a page nor a known refusal keeps today’s refusal, with its status and no reason', async () => {
-  const e = await refusal(downloadDriveMedia(share, drive(status(500)).fetcher));
+  const e = await refusal(downloadDriveMedia(share, drive(status(400)).fetcher));
   assertRefused(e, 'DRIVE_FILE_UNAVAILABLE');
-  assert.equal(e.details.http_status, 500);
+  assert.equal(e.details.http_status, 400);
   assert.equal(e.details.reason, undefined);
 });
 

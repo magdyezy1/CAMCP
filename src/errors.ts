@@ -532,6 +532,15 @@ export function errorRemedy(e: MirrorError): ErrorRemedy {
  * the codes the provider error taxonomy derives.
  */
 function workflowRemedy(e: MirrorError): ErrorRemedy | undefined {
+  // A download host kept answering HTTP 500, 502, 503 or 504 (r25-media-staging-2, owner 2026-12-07): its own trouble, not the file's sharing.
+  if (e.details.reason === 'temporary' && ['DRIVE_FILE_UNAVAILABLE', 'MEDIA_LINK_UNAVAILABLE'].includes(e.code))
+    return {
+      category: 'state',
+      owner: 'operator',
+      action:
+        'The download host had a temporary problem (details.http_status). Nothing is wrong with the file or the link: prepare the media again after details.retry_after_ms.',
+      mutation_retry_safe: false,
+    };
   if (e.code === 'MEDIA_UPLOAD_INCOMPLETE')
     return {
       category: 'request',
@@ -1132,7 +1141,7 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
       owner: 'operator',
       action:
         e.code === 'REVIEW_EXPIRED'
-          ? 'Nothing was submitted. Prepare the same request again (details.next_call when present) and execute the new review within its window (five minutes; fifteen for a group).'
+          ? 'Nothing was submitted. Prepare the same request again (details.next_call when present) and execute the new review within its window (30 minutes).'
           : e.code === 'WRITE_OUTCOME_UNCERTAIN'
             ? 'Read the retained receipt and reconcile provider resources. Never retry under a new key merely because the response was lost.'
             : e.code === 'REVIEW_CHANGED' && e.details?.reason === 'approval_rules_changed'
@@ -1680,7 +1689,7 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
       'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, the message names the website panel that binds it, and only where there is none can the deployment operator add an exact resource binding (npm run admin -- provision).',
     STATE_CHANGED: 'Inspect changed_fields and the state hashes, then prepare and approve a fresh review.',
     REVIEW_EXPIRED:
-      'Nothing was submitted. Prepare the same request again (details.next_call when present), review the new before_state and execute the new review within its window (five minutes; fifteen for a group).',
+      'Nothing was submitted. Prepare the same request again (details.next_call when present), review the new before_state and execute the new review within its window (30 minutes).',
     WRITE_OUTCOME_UNCERTAIN:
       'Inspect the saved receipt and provider resources. Do not create another resource or use a new idempotency key.',
     REPORT_PENDING:

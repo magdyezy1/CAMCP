@@ -384,8 +384,9 @@ test('an execute whose ownership lapsed is never renewed or retried by AMCP', as
   try {
     const p = await adRename(f);
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 800));
-    const connection = f.store.resolveConnection(actor, gateway, 'acct1', SNAP);
-    for (const r of allKinds) f.store.rememberResource(connection, 'acct1', r, -1);
+    // r25-media-staging-2 (owner 2026-12-07): an execute renews an observation that merely lapsed (tests/review-window-group.test.mjs).
+    // What this test pins is an observation the login never made (no row): never renewed, never retried, nothing sent.
+    f.store.db.prepare('DELETE FROM resource_ownership').run();
     const before = f.requests.length;
     const e = await f.call('amcp_write', {
       action: 'execute',

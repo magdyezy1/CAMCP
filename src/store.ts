@@ -105,8 +105,15 @@ const SOURCE_ROWS = "(id LIKE 'src-%' OR id LIKE 'fit-%')";
 const PREVIEW_ROWS = "id LIKE 'var-%'",
   PREVIEWS_PER_WORKSPACE = 3,
   PREVIEWS_IN_ALL = 8,
-  /** The most batch reviews a workspace holds at once (r25-media-frictions F4). */
-  BATCH_REVIEWS_PER_WORKSPACE = 10;
+  /**
+   * The most batch reviews a workspace holds at once (r25-media-frictions F4; 10 -> 40 in r25-media-staging-2, owner
+   * 2026-12-07: 28 files across 7 accounts took three rounds). The count guards nothing else: memory, disk and the fitting
+   * processor are bounded by the byte budget (2 media limits per workspace, 8 in all), and a review needs no worker until
+   * it executes. 40 is four times the old value and covers a 7-account launch in one pass.
+   */
+  BATCH_REVIEWS_PER_WORKSPACE = 40,
+  /** A MEDIA_STAGING_FULL answer names at most this many holders, the ones that expire first, plus holders_total. */
+  HOLDERS_SHOWN = 5;
 /** English source text of the retryable refusal when admitting media would leave too little free space (OPS-01). */
 export const STORAGE_LOW_MESSAGE =
   'AMCP storage is nearly full, so this file was not accepted. Try again later, or ask the deployment administrator to add capacity.';
@@ -1165,6 +1172,11 @@ export class Store {
       };
     });
   }
+  /** The holders a refusal shows: the HOLDERS_SHOWN that expire first (rows are ordered by expiry) and how many there are. */
+  private holderDetails(tenant: string, preview: boolean) {
+    const all = this.stagingHolders(tenant, preview);
+    return {holders: all.slice(0, HOLDERS_SHOWN), holders_total: all.length};
+  }
   private reviewPoolBytes(tenant?: string) {
     const where = 'NOT ' + SOURCE_ROWS + ' AND NOT ' + PREVIEW_ROWS,
       rows = (
@@ -1211,7 +1223,7 @@ export class Store {
           (!!sized && mine.sized >= BATCH_REVIEWS_PER_WORKSPACE);
       }
       if (full) {
-        const holders = this.stagingHolders(tenant, preview);
+        const {holders, holders_total} = this.holderDetails(tenant, preview);
         throw new MirrorError(
           'MEDIA_STAGING_FULL',
           holders.length
@@ -1220,6 +1232,7 @@ export class Store {
           {
             pool: preview ? 'preview' : 'upload_review',
             holders,
+            holders_total,
             ...(holders[0] ? {retry_after_ms: Math.max(1000, Date.parse(holders[0].expires_at) - Date.now())} : {}),
           },
           429,
@@ -1266,7 +1279,7 @@ export class Store {
         throw new MirrorError(
           'MEDIA_STAGING_FULL',
           'This file is larger than the room left for it. Cancel one of details.holders, or prepare fewer files at once.',
-          {pool: 'upload_review', holders: this.stagingHolders(tenant, false)},
+          {pool: 'upload_review', ...this.holderDetails(tenant, false)},
           429,
         );
     });
@@ -1304,7 +1317,7 @@ export class Store {
       throw new MirrorError(
         'MEDIA_STAGING_FULL',
         'The previews already held take the room for this one. Cancel one of details.holders with its cancel call, or wait for the earliest expires_at.',
-        {pool: 'preview', holders: this.stagingHolders(tenant, true)},
+        {pool: 'preview', ...this.holderDetails(tenant, true)},
         429,
       );
   }

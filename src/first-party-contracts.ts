@@ -1659,7 +1659,7 @@ const rows: Record<string, Row[]> = {
     helpRow(),
     row(
       'prepare',
-      'Fetches and encrypts the exact file for a five-minute upload review.',
+      'Fetches and encrypts the exact file for a 30-minute upload review.',
       ['platform', 'account_id'],
       [
         'connection_id',
@@ -1686,7 +1686,7 @@ const rows: Record<string, Row[]> = {
     ),
     row(
       'prepare_batch',
-      'Fetches and encrypts up to ten files for one account, each its own fifteen-minute upload review.',
+      'Fetches and encrypts up to ten files for one account, each its own 30-minute upload review.',
       ['platform', 'account_id', 'files'],
       [
         'connection_id',
@@ -1927,7 +1927,7 @@ const rows: Record<string, Row[]> = {
     ),
     row(
       'prepare',
-      'Reads current state and freezes the request into a five-minute, actor-bound review with before_state, impact and spend.',
+      'Reads current state and freezes the request into a 30-minute, actor-bound review with before_state, impact and spend.',
       ['gateway', 'arguments'],
       [
         'connection_id',

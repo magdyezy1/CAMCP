@@ -338,7 +338,7 @@ export function ownerOperations(
       paused: false,
       was_paused: !!was,
       effect:
-        'Reviewed writes run again under every other control. Reviews prepared before the pause expire after five minutes as usual (fifteen for a part of a group).',
+        'Reviewed writes run again under every other control. Reviews prepared before the pause expire after 30 minutes as usual.',
     };
   }
   if (input.action === 'save_plan_policy') return savePlanPolicy(store, actor, input);

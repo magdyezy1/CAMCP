@@ -324,23 +324,23 @@ test('a group that cannot fit one review window names provider_check: false besi
   process.env.AMCP_WRITE_GROUP_PART_SECONDS = '120';
   const x = googleWorld({policy: on});
   try {
-    // Eight parts of two minutes each cannot fit the fifteen-minute group window (r25-review-window).
-    const refused = await x.prepare(action, budgets(200));
+    // Sixteen parts of two minutes each cannot fit the thirty-minute review window (r25-media-staging-2, owner 2026-12-07).
+    const refused = await x.prepare(action, budgets(400));
     assertRefused(refused, 'WRITE_GROUP_TOO_LONG', {writes: x.writes});
-    assert.equal(refused.error.details.parts, 8);
+    assert.equal(refused.error.details.parts, 16);
     assert.equal(refused.error.details.seconds_per_part, 120);
-    assert.equal(x.validations(), 8, 'each part was validated by default');
+    assert.equal(x.validations(), 16, 'each part was validated by default');
     assert.deepEqual(refused.error.details.shorten_by, [
       'Send fewer records per request.',
       'Send provider_check: false, which skips the default validate-only request of each part.',
     ]);
     // Opted out, the parts send no check, and only the records are named: the opt-out would change nothing.
     const before = x.validations();
-    const optedOut = await x.prepare(action, budgets(200, 'DNU out'), {provider_check: false});
+    const optedOut = await x.prepare(action, budgets(400, 'DNU out'), {provider_check: false});
     assertRefused(optedOut, 'WRITE_GROUP_TOO_LONG', {writes: x.writes});
     assert.equal(x.validations(), before, 'no part is validated');
     assert.deepEqual(optedOut.error.details.shorten_by, ['Send fewer records per request.']);
-    assert.equal(optedOut.error.details.parts, 8);
+    assert.equal(optedOut.error.details.parts, 16);
   } finally {
     delete process.env.AMCP_WRITE_GROUP_PART_SECONDS;
     x.store.close();
@@ -349,7 +349,7 @@ test('a group that cannot fit one review window names provider_check: false besi
   process.env.AMCP_WRITE_GROUP_PART_SECONDS = '120';
   const off = googleWorld();
   try {
-    const refused = await off.prepare(action, budgets(200));
+    const refused = await off.prepare(action, budgets(400));
     assertRefused(refused, 'WRITE_GROUP_TOO_LONG', {writes: off.writes});
     assert.deepEqual(refused.error.details.shorten_by, ['Send fewer records per request.']);
   } finally {
