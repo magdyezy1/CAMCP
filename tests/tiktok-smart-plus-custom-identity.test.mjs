@@ -103,7 +103,8 @@ test('the ad under a custom identity is judged again at execute: an ad group tha
 test('the shape of a custom identity ad: its own rules are refused with their own fields, before any request', async () =>
   withFixture(async f => {
     const cases = {
-      'no identity ID': [custom({}, {identity_id: undefined}), 'ad_configuration.identity_id'],
+      // r25-identity-fill: a custom identity ad that names no identity_id is no shape refusal any more: prepare finds the advertiser's one custom identity
+      // (tests/tiktok-custom-identity-fill.test.mjs holds its cases, none and several included).
       'an identity ID that is no ID': [custom({}, {identity_id: 'a b'}), 'ad_configuration.identity_id'],
       'a Business Center ID': [
         custom({}, {identity_authorized_bc_id: '7000'}),

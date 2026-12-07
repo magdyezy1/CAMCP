@@ -446,6 +446,8 @@ export function pushWorld() {
     denyEdits: false,
     pushItem: false,
     mode: '',
+    customIdentities: ['custom-1'],
+    identityListFails: false,
     unbindRefusal: 0,
     authorizeRefusal: 0,
     echoCode: false,
@@ -545,6 +547,20 @@ export function pushWorld() {
             },
           })
         : refusal('Identity does not exist');
+    }
+    // r25-identity-fill: "Get the identity list" with identity_type CUSTOMIZED_USER (`data.identity_list`, `data.page_info`); the custom identities the advertiser
+    // lists are `behaviour.customIdentities` (one by default), `behaviour.identityListFails` makes TikTok refuse the read.
+    if (method === 'GET' && path === '/v1.3/identity/get/') {
+      assert.equal(q('identity_type'), 'CUSTOMIZED_USER');
+      if (behaviour.identityListFails) return refusal('The identity list is not available', 50002);
+      return ok({
+        identity_list: behaviour.customIdentities.map(id => ({
+          identity_id: id,
+          identity_type: 'CUSTOMIZED_USER',
+          display_name: 'Synthetic ' + id,
+        })),
+        page_info: {page: 1, page_size: 100, total_number: behaviour.customIdentities.length, total_page: 1},
+      });
     }
     if (method === 'GET' && path === '/v1.3/identity/video/info/') {
       const type = q('identity_type'),
