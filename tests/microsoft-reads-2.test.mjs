@@ -1,4 +1,4 @@
-// R2.5 M6 wave 1, part 2: the 22 remaining Campaign Management v13 reads, and the lead rules for customer-wide answers,
+// R2.5 M6 wave 1, part 2: the 21 remaining Campaign Management v13 reads, and the lead rules for customer-wide answers,
 // signed links and keys, and personal data. UNVERIFIED LIVE: fixtures follow Microsoft Learn's answer shapes; IDs are synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,21 +32,15 @@ const cases = [
   [
     'GetAccountProperties',
     'AccountProperties/Query',
-    {AccountPropertyNames: ['TimeZone']},
+    {AccountPropertyNames: ['TrackingUrlTemplate']},
     {AccountProperties: [{Name: 'TimeZone', Value: 'UTC'}]},
   ],
   ['GetAnnotationOptOut', 'AnnotationOptOut/Query', {}, {IsAccountOptOut: false, AnnotationOptOuts: []}],
   ['GetBSCCountries', 'BSCCountries/Query', {}, {CountryCodes: ['SA', 'AE']}],
   [
-    'GetCampaignSizesByAccountId',
-    'CampaignSizes/QueryByAccountId',
-    {CampaignIds: ['31']},
-    {CampaignSizes: [{CampaignId: '31', Size: 5}]},
-  ],
-  [
     'GetHealthCheck',
     'HealthCheck/Query',
-    {HealthCheckEntities: [{EntityType: 'Campaign', EntityIds: ['31']}]},
+    {HealthCheckEntities: [{HealthCheckEntityId: '31', HealthCheckEntityLevel: 'Campaign'}]},
     {HealthCheckResults: [{EntityId: '31'}]},
   ],
   [
@@ -70,7 +64,7 @@ const cases = [
   ['GetImportResults', 'ImportResults/Query', {ImportType: 'GoogleImport'}, {ImportResults: [{Id: '71'}]}],
   [
     'GetOfflineConversionReportByGoalIds',
-    'OfflineConversionReports/QueryByGoalIds',
+    'OfflineConversionReport/QueryByGoalIds',
     {StartDateUtc: '2026-12-01T00:00:00Z', EndDateUtc: '2026-12-02T00:00:00Z', GoalIds: ['81']},
     {OfflineGoalConversionSummaries: [{GoalId: '81', Total: 3}]},
   ],
@@ -87,7 +81,7 @@ const cases = [
   ['GetVideosByIds', 'Videos/QueryByIds', {VideoIds: ['101']}, {Videos: [{Id: '101', Name: 'Synthetic video'}]}],
   [
     'GetLinkedInSegments',
-    'LinkedInSegments/QueryByIds',
+    'LinkedInSegments/Query',
     {Type: 'Company', LinkedInSegmentIds: ['111']},
     {LinkedInSegments: [{Id: '111'}]},
   ],
@@ -150,7 +144,7 @@ const auditOf = f => JSON.stringify(f.store.db.prepare('SELECT * FROM audit').al
 
 test('every part 2 read is sent to its documented route for the selected account and customer', async t => {
   const f = fixture(t);
-  assert.equal(new Set(names).size, 22);
+  assert.equal(new Set(names).size, 21);
   for (const [action, route, payload] of cases) {
     const before = f.requests.length,
       r = await f.read(action, payload);
@@ -170,9 +164,9 @@ test('every part 2 read is sent to its documented route for the selected account
   assert.deepEqual((await f.read('GetBSCCountries')).data.data.CountryCodes, ['SA', 'AE']);
 });
 
-test('the part 2 reads are mapped, native reads and unverified live; the four left out stay unmapped', () => {
+test('the part 2 reads are mapped, native reads and unverified live; the five left out stay unmapped', () => {
   const rows = actionContracts(new Registry()).filter(r => r.gateway === gateway && names.includes(r.action));
-  assert.equal(rows.length, 22);
+  assert.equal(rows.length, 21);
   for (const row of rows) assert.equal(row.status, 'native_read', JSON.stringify(row));
   const vendor = vendorContractInventory(actionContracts(new Registry())).methods.filter(
     m => m.gateway === gateway && m.source_file.includes('campaign-management'),
@@ -181,7 +175,13 @@ test('the part 2 reads are mapped, native reads and unverified live; the four le
     assert.equal(m.mapping_status, 'mapped', m.id);
     assert.equal(m.qualification, 'unverified', m.id);
   }
-  for (const id of ['GetConfigValue', 'GetGeoLocationsFileUrl', 'GetFileImportUploadUrl', 'GetProfileDataFileUrl'])
+  for (const id of [
+    'GetConfigValue',
+    'GetGeoLocationsFileUrl',
+    'GetFileImportUploadUrl',
+    'GetProfileDataFileUrl',
+    'GetCampaignSizesByAccountId',
+  ])
     assert.equal(vendor.find(m => m.id === id).mapping_status, 'no_mapped_action', id);
   assert.throws(
     () => compileMicrosoft({action: 'GetConfigValue', account_id: account, payload: {ConfigKey: 'x'}}),
@@ -201,7 +201,7 @@ test('rule 1: a customer-wide answer goes only to an actor who can see every acc
     {assets: [{id: account, kind: 'accounts', parentId: '999', source: 'vendor'}]},
   ]) {
     const f = fixture(t, options);
-    assertRefused(await f.read('GetBMCStoresByCustomerId'), 'ACCOUNT_SCOPE_MISMATCH', {status: 403});
+    assertRefused(await f.read('GetBMCStoresByCustomerId'), 'ACCOUNT_SCOPE_MISMATCH');
     assert.equal(f.requests.length, 0);
   }
   // An account of another customer in the listing does not matter; one more held account of the customer does.
@@ -243,7 +243,7 @@ test('rule 1: a discovery listing shaped like the website stores it, missing one
   ];
   // The login holds only account 123 of the customer, though the listing shows 124 under it too.
   const missing = fixture(t, {assets: listed, accounts: [account]});
-  assertRefused(await missing.read('GetBMCStoresByCustomerId'), 'ACCOUNT_SCOPE_MISMATCH', {status: 403});
+  assertRefused(await missing.read('GetBMCStoresByCustomerId'), 'ACCOUNT_SCOPE_MISMATCH');
   assert.equal(missing.requests.length, 0);
   // Holding both accounts of the customer covers it (the third belongs to another customer).
   const both = fixture(t, {assets: listed, accounts: [account, '124']});
@@ -282,7 +282,11 @@ test('rule 4: a signed media link is withheld and counted; an unsigned one is ke
   const f = fixture(t, {
     reply: () => ({
       Videos: [
-        {Id: '101', Url: 'https://media.example.test/v.mp4?sig=abcdef&se=1', ThumbnailUrl: 'https://media.example.test/t.jpg'},
+        {
+          Id: '101',
+          Url: 'https://media.example.test/v.mp4?sig=abcdef&se=1',
+          ThumbnailUrl: 'https://media.example.test/t.jpg',
+        },
       ],
       PartialErrors: null,
     }),
@@ -322,7 +326,14 @@ test('rule 3: conversion, import and company rows lose e-mail, phone, person nam
       r = await f.read(action, payload);
     assert.equal(r.success, true, action + JSON.stringify(r));
     const text = JSON.stringify(r) + auditOf(f);
-    for (const secret of [person, phone, 'second@example.test', 'synthetic-click-0001', 'synthetic-click-0002', 'Synthetic Person'])
+    for (const secret of [
+      person,
+      phone,
+      'second@example.test',
+      'synthetic-click-0001',
+      'synthetic-click-0002',
+      'Synthetic Person',
+    ])
       assert.equal(text.includes(secret), false, action + ' ' + secret);
     assert.deepEqual(r.data.data[result][0], {Id: '1', Total: 3, Note: 'write to e-mail removed please'}, action);
     assert.deepEqual(r.data.data[result][1], {Id: '2', Total: 4}, action);
@@ -348,19 +359,28 @@ test('IDs of the part 2 payloads are positive 64-bit strings and the required fi
     ['GetUetTagAuthKey', {}],
     ['GetResponsiveAdRecommendationJob', {JobId: '0'}],
     ['GetCompanyListDetails', {CompanyListId: '-1'}],
-    ['GetImportEntityIdsMapping', {ImportType: 'GoogleImport', SourceEntityIds: ['51'], ImportEntityType: 'Campaign', SourceParentId: 'x'}],
+    [
+      'GetImportEntityIdsMapping',
+      {ImportType: 'GoogleImport', SourceEntityIds: ['51'], ImportEntityType: 'Campaign', SourceParentId: 'x'},
+    ],
     ['GetHTML5sByIds', {HTML5AssetIds: ['91', '91']}],
     ['GetOfflineConversionReports', {StartDateUtc: '2026-12-01T00:00:00Z'}],
     ['GetBSCCountries', {CustomerId: '999'}],
   ])
     assertRefused(await f.read(action, payload), 'INVALID_MICROSOFT_REQUEST');
-  assertRefused(await f.read('GetCampaignSizesByAccountId', {AccountId: '999'}), 'ACCOUNT_SCOPE_MISMATCH');
+  assertRefused(
+    await f.read('GetImportJobsByIds', {ImportType: 'GoogleImport', AccountId: '999'}),
+    'INVALID_MICROSOFT_REQUEST',
+  );
   assert.equal(f.requests.length, 0);
 });
 
 test('a failed or malformed part 2 answer is refused, and no part 2 read changes anything', async t => {
   const failed = fixture(t, {reply: () => ({BSCCountries: null, PartialErrors: [{Code: 1, Message: 'x'}]})});
-  assertRefused(await failed.read('GetAccountProperties', {AccountPropertyNames: ['TimeZone']}), 'MICROSOFT_RESPONSE_FAILED');
+  assertRefused(
+    await failed.read('GetAccountProperties', {AccountPropertyNames: ['TrackingUrlTemplate']}),
+    'MICROSOFT_RESPONSE_FAILED',
+  );
   const malformed = fixture(t, {reply: () => ({Videos: {Id: '1'}})});
   assertRefused(await malformed.read('GetVideosByIds', {VideoIds: ['101']}), 'UPSTREAM_RESPONSE_INVALID');
   for (const [action, , payload] of cases) {

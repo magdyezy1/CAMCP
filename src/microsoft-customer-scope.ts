@@ -46,8 +46,8 @@ export function assertAccountsVisible(connection: Connection, names: unknown, fi
   const list = Array.isArray(names) ? names : [];
   const outside = list.filter(n => !connection.accounts.some(a => sameNativeAccount(microsoftGateway, a, n)));
   if (outside.length)
-    refuse(
-      field + ' names an account this login does not hold for you. Send only accounts you can see in AMCP.',
-      {field, withheld: outside.length},
-    );
+    refuse(field + ' names an account this login does not hold for you. Send only accounts you can see in AMCP.', {
+      field,
+      withheld: outside.length,
+    });
 }

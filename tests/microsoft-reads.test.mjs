@@ -306,7 +306,7 @@ test('the account of a read is account_id: another account in the payload or in 
   assert.equal(other.success, false);
   // A field that would name another customer or account is not in any contract.
   assertRefused(await f.read('GetLabelsByIds', {CustomerId: '999'}), 'INVALID_MICROSOFT_REQUEST');
-  assertRefused(await f.read('GetAccountMigrationStatuses', {AccountIds: ['999']}), 'UNKNOWN_ACTION');
+  assertRefused(await f.read('GetConfigValue', {ConfigKey: 'x'}), 'UNKNOWN_ACTION');
   assert.equal(f.requests.length, 0);
 });
 

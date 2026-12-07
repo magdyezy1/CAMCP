@@ -18,7 +18,8 @@ import {microsoftContracts, microsoftGateway} from './microsoft-native.js';
 const email = /[^\s@"',;<>()]+@[^\s@"',;<>()]+\.[A-Za-z0-9-]+/g;
 const basicKey = /e-?mail|phone/i;
 const peopleKey = /e-?mail|phone|(?:user|login|first|last|full|contact)_?name|click_?id|msclkid|gclid/i;
-const signedParameter = /^(?:sig|signature|token|access_token|x-amz-signature|x-amz-credential|x-goog-signature|se|sv|sp|sr|expires|policy)$/i;
+const signedParameter =
+  /^(?:sig|signature|token|access_token|x-amz-signature|x-amz-credential|x-goog-signature|se|sv|sp|sr|expires|policy)$/i;
 type Found = {keys: Map<string, number>; emails: number; links: number};
 function signedLink(text: string): boolean {
   if (!/^https?:\/\//i.test(text)) return false;

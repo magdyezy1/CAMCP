@@ -18,7 +18,7 @@ import type {MicrosoftReadContract} from './microsoft-read-contracts.js';
  * - `plain`: the answer is not a list (a string, an object or a flag).
  *
  * Left out, with the reason (lead decisions of 2026-12-08): GetConfigValue, an internal setting whose Learn page does not exist
- * (HTTP 404 on 2026-12-08), so its keys and values are undocumented; GetGeoLocationsFileUrl, whose signed file link the
+ * (HTTP 404 on 2026-12-08), so its keys and values are undocumented; GetCampaignSizesByAccountId, whose Learn page answers HTTP 404 (undocumented, 2026-12-08); GetGeoLocationsFileUrl, whose signed file link the
  * location lookup reads server-side and never returns; GetFileImportUploadUrl, the first step of the import write flow
  * (queued for the import-write wave); GetProfileDataFileUrl, whose file needs a server-side lookup like the geo locations one
  * (queued): a presence-only answer would be useless.
@@ -73,27 +73,15 @@ export const microsoftReadContracts2: MicrosoftReadContract[] = [
   read('GetAnnotationOptOut', 'AnnotationOptOut/Query', [], [], 'AnnotationOptOuts', {plain: true}),
   read('GetBSCCountries', 'BSCCountries/Query', [], [], 'CountryCodes'),
   read(
-    'GetCampaignSizesByAccountId',
-    'CampaignSizes/QueryByAccountId',
-    ['AccountId', 'CampaignIds'],
-    ['AccountId'],
-    'CampaignSizes',
-  ),
-  read(
     'GetHealthCheck',
     'HealthCheck/Query',
     ['HealthCheckEntities', 'HealthCheckTypes'],
     ['HealthCheckEntities'],
     'HealthCheckResults',
   ),
-  read(
-    'GetResponsiveAdRecommendationJob',
-    'ResponsiveAdRecommendationJob/Query',
-    ['JobId'],
-    ['JobId'],
-    'JobInfo',
-    {plain: true},
-  ),
+  read('GetResponsiveAdRecommendationJob', 'ResponsiveAdRecommendationJob/Query', ['JobId'], ['JobId'], 'JobInfo', {
+    plain: true,
+  }),
   // Imports.
   read(
     'GetImportEntityIdsMapping',
@@ -122,7 +110,7 @@ export const microsoftReadContracts2: MicrosoftReadContract[] = [
   // Offline conversion reports.
   read(
     'GetOfflineConversionReportByGoalIds',
-    'OfflineConversionReports/QueryByGoalIds',
+    'OfflineConversionReport/QueryByGoalIds',
     ['StartDateUtc', 'EndDateUtc', 'GoalIds', 'UploadChannelFilter'],
     ['StartDateUtc', 'EndDateUtc', 'GoalIds'],
     'OfflineGoalConversionSummaries',
@@ -149,17 +137,25 @@ export const microsoftReadContracts2: MicrosoftReadContract[] = [
   read('GetHTML5sByIds', 'HTML5s/QueryByIds', ['HTML5AssetIds'], ['HTML5AssetIds'], 'HTML5Assets'),
   read('GetVideosByIds', 'Videos/QueryByIds', ['VideoIds', 'PageInfo'], ['VideoIds'], 'Videos'),
   // Segments and company lists.
+  read('GetLinkedInSegments', 'LinkedInSegments/Query', ['LinkedInSegmentIds', 'Type'], ['Type'], 'LinkedInSegments'),
   read(
-    'GetLinkedInSegments',
-    'LinkedInSegments/QueryByIds',
-    ['LinkedInSegmentIds', 'Type'],
-    ['Type'],
-    'LinkedInSegments',
+    'GetCompanyListDetails',
+    'CompanyListDetails/Query',
+    ['CompanyListId'],
+    ['CompanyListId'],
+    'CompanyListDetails',
+    {
+      people: true,
+    },
   ),
-  read('GetCompanyListDetails', 'CompanyListDetails/Query', ['CompanyListId'], ['CompanyListId'], 'CompanyListDetails', {
-    people: true,
-  }),
-  read('SearchCompanies', 'Companies/Search', ['CompanyNameFilter', 'LanguageLocale'], ['CompanyNameFilter'], 'Companies', {
-    people: true,
-  }),
+  read(
+    'SearchCompanies',
+    'Companies/Search',
+    ['CompanyNameFilter', 'LanguageLocale'],
+    ['CompanyNameFilter'],
+    'Companies',
+    {
+      people: true,
+    },
+  ),
 ];

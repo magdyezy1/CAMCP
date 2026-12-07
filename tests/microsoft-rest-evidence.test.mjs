@@ -15,7 +15,7 @@ import {removeTestDirectory} from '../dist/tests/temp.js';
  */
 const envelope = JSON.parse(fs.readFileSync('.mirror/VENDOR/microsoft-rest-v13.json', 'utf8')),
   operations = envelope.document.operations,
-  fields = template => Object.keys(JSON.parse(template.replace(/:\s*[A-Za-z]+ValueHere\b/g, ': null')));
+  fields = template => Object.keys(JSON.parse(template.replace(/(?<=[:\[,]\s*)[A-Za-z]+ValueHere\b/g, 'null')));
 
 test('the REST evidence is sealed, from Microsoft Learn, and covers exactly the operations AMCP sends', () => {
   assert.equal(envelope.source, 'https://learn.microsoft.com/en-us/advertising/');

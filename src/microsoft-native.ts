@@ -240,7 +240,7 @@ export const microsoftActions: Action[] = contracts.map(c => ({
   aliases: [],
   method: c.method,
   path: (c.origin ?? microsoftOrigin) + c.path,
-  read_only: /^(Get|Poll|Submit)/.test(c.name),
+  read_only: /^(Get|Poll|Submit|Search)/.test(c.name),
   destructive: c.method === 'DELETE',
   required: c.required,
   path_parameters: [],
@@ -250,7 +250,7 @@ export const microsoftActions: Action[] = contracts.map(c => ({
     name: c.name,
     method: c.method,
     path: c.path,
-    read_only: /^(Get|Poll|Submit)/.test(c.name),
+    read_only: /^(Get|Poll|Submit|Search)/.test(c.name),
     required_fields: c.required,
     payload_fields: c.fields,
     source:
@@ -508,7 +508,7 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
     query: {},
     body,
     headers: {},
-    readOnly: /^(Get|Poll|Submit)/.test(c.name),
+    readOnly: /^(Get|Poll|Submit|Search)/.test(c.name),
     destructive: c.method === 'DELETE',
     requiresConfirmation: /^(Add|Update|Delete|Set)/.test(c.name),
     accountId: input.account_id,
@@ -536,7 +536,7 @@ export function microsoftRead(plan: CompiledRequest) {
   const c = microsoftContracts.get(plan.action);
   return (
     !!c &&
-    /^(Get|Poll|Submit)/.test(c.name) &&
+    /^(Get|Poll|Submit|Search)/.test(c.name) &&
     plan.method === c.method &&
     plan.path === c.path &&
     plan.origin === (c.origin ?? microsoftOrigin)
