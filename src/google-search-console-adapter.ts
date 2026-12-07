@@ -9,6 +9,7 @@ import {assertMeasurementWrite, validateMeasurementState} from './measurement-wr
 // Writes and campaigns (wave 4c).
 import {assertMeasurementScopes} from './measurement-writes.js';
 import {usageNotExposed} from './provider-usage.js';
+import {googleInvalidArgument} from './google-rpc-errors.js';
 
 const record = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 const inspectionFields = Object.freeze(['siteUrl', 'inspectionUrl', 'languageCode']);
@@ -114,6 +115,7 @@ export const searchConsoleHooks: ProviderHooks = Object.freeze({
   wire: Object.freeze({
     // Its APIs send no usage header: the rate governor’s view says "not exposed" (R2.5 M2, MT3; src/provider-usage.ts).
     usage: usageNotExposed,
+    errors: Object.freeze({request: googleInvalidArgument}),
     deadline: (plan: CompiledRequest) =>
       plan.action === 'AMCP_MEASUREMENT_ASSET_SYNC' && plan.readOnly && plan.method === 'GET'
         ? plan.measurementSyncDeadline

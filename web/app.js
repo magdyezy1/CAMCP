@@ -307,6 +307,8 @@ const providerLayerRemedies = {
     'The provider refused this because the ad account has no valid payment method, an outstanding balance, or no funding, or its funding does not cover this request. The account’s billing administrator must fix it in the provider’s own Ads Manager first; trying again will not help until then.',
   rate_limit: 'The provider is limiting requests for now. Nothing more was sent; try again after a short wait.',
   api_version: 'The provider no longer accepts the API version AMCP used. The deployment owner needs to update AMCP.',
+  request:
+    'The provider says a value in this request is invalid or missing. Check the values you entered or selected, correct what the message names, then try again.',
 };
 // When the server's remedy addresses an MCP client and no code above applies, its category decides the wording.
 const websiteCategoryRemedies = {

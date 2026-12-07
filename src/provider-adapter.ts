@@ -267,6 +267,11 @@ export interface ErrorEnvelope {
   code?(body: unknown): string | number | undefined;
   /** Whether the refusal says the account has no valid payment method, an outstanding balance or no funding (src/provider-billing.ts). */
   billing?(body: unknown, providerCode: string | number | undefined): boolean;
+  /**
+   * Whether the refusal is the provider's own documented invalid, missing or out-of-range parameter answer (r25-provider-param-remedy).
+   * Asked only for a refusal no narrower rule classified; true makes its layer `request`. Never from HTTP 400 alone and never from free text.
+   */
+  request?(input: ProviderErrorInput, classified: ProviderErrorClass): boolean;
   /** A refusal its documented tables classify (Meta's codes, Google Ads' quota errors...); undefined for the generic. */
   classify?(input: ProviderErrorInput, context: ProviderErrorContext): ProviderErrorClass | undefined;
   /**

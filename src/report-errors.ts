@@ -63,6 +63,7 @@ const layerCategories: Record<string, ReportErrorCategory> = {
   billing: 'provider',
   rate_limit: 'rate_limit',
   api_version: 'provider',
+  request: 'request',
 };
 /**
  * V2-RPT-05: the category of a report error, by the first rule that matches: the explicit code sets, the transport's
@@ -191,6 +192,7 @@ export function reportSourceError(error: unknown, source: JsonObject): JsonObjec
     'billing',
     'rate_limit',
     'api_version',
+    'request',
     'unknown',
   ].includes(e.details.layer as string)
     ? (e.details.layer as string)

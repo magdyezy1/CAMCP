@@ -220,6 +220,14 @@ function classifyTikTokError(input: ProviderErrorInput, context: ProviderErrorCo
   return undefined;
 }
 /**
+ * r25-provider-param-remedy (live finding 2026-12-07: code 40002 "Invalid start_time or end_time" on an R&F inventory estimate): code 40002 is the
+ * parameter-error code of the return-code table (the in-repo reads of 2026-11-06 and 2026-11-16 above and in src/tiktok-write-rejection.ts; the
+ * page did not render for a fetch on 2026-12-07, so only this live-confirmed code is mapped). Asked only after every narrower 40002 rule
+ * above (allowlist and Search-type sentences, OVER_QPS) and the billing sentences found nothing.
+ */
+const tiktokInvalidParameter = (input: ProviderErrorInput): boolean =>
+  errorInteger(errorObject(input.body).code) === 40002;
+/**
  * TikTok's provider hooks (ARC-01 phase B; registered in src/provider-hooks.ts). Read classification: the planning and
  * preview POSTs, the documented reads whose paths hold mutation-like words, and their authorization.
  */
@@ -823,6 +831,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     errors: Object.freeze({
       code: (body: unknown) => errorInteger(errorObject(body).code),
       classify: classifyTikTokError,
+      request: tiktokInvalidParameter,
       billing: tiktokBilling,
       // G9: a refusal's code is all TikTok gives structurally (its parameter errors name a field only in free text, which
       // is never parsed here); its message is third-party text, kept in details.provider_message.

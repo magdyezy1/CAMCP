@@ -11,6 +11,7 @@ import {measurementVerificationPhase} from './measurement-writes.js';
 // Wave 4c round 6 (w4c-arc6-versions): the owner's realtime test properties (MSR-04).
 import {ga4TestProperties, saveGa4TestProperty} from './measurement-test-properties.js';
 import {usageNotExposed} from './provider-usage.js';
+import {googleInvalidArgument} from './google-rpc-errors.js';
 import {extendGa4Tool, ga4AccessReportGuard, ga4AccountScope} from './ga4-admin-reads.js';
 
 /**
@@ -121,6 +122,7 @@ export const ga4Hooks: ProviderHooks = Object.freeze({
   wire: Object.freeze({
     // Its APIs send no usage header: the rate governor’s view says "not exposed" (R2.5 M2, MT3; src/provider-usage.ts).
     usage: usageNotExposed,
+    errors: Object.freeze({request: googleInvalidArgument}),
     deadline: (plan: CompiledRequest) =>
       plan.action === 'AMCP_MEASUREMENT_ASSET_SYNC' && plan.readOnly && plan.method === 'GET'
         ? plan.measurementSyncDeadline

@@ -246,7 +246,8 @@ const tiktokTable: [string, number[], string, string, number][] = [
   ['rate limit', [40100, 40132, 40133], 'PLATFORM_RATE_LIMIT', 'rate_limit', 429],
   ['provider side', [50000, 50002, 51305], 'PLATFORM_ERROR', 'unknown', 502],
 ];
-const tiktokUnlisted = [40000, 40002, 40003, 40006, 40007, 40008, 40108, 40109, 40111, 50001, 51304, 99999];
+// 40002 left this list in r25-provider-param-remedy (2026-12-07): it is the parameter-error code, layer `request`, still PLATFORM_ERROR (see the two tests below).
+const tiktokUnlisted = [40000, 40003, 40006, 40007, 40008, 40108, 40109, 40111, 50001, 51304, 99999];
 const tiktokBody = (code: number) => json({code, message: 'Synthetic TikTok refusal', request_id: 'tt'}, 200);
 const tiktokRead = {path: '/v1.3/campaign/get/'};
 const tiktokWrite = {
@@ -285,6 +286,19 @@ test('TikTok return codes classify as its official table says, and every other c
     assert.equal(error.status, 502);
     assert.equal(calls, 1);
   }
+  // r25-provider-param-remedy: the parameter-error code keeps its code, status and single attempt, with layer `request`.
+  const param = await refusal('tiktok_native_action', () => tiktokBody(40002), tiktokRead);
+  assert.deepEqual(
+    [
+      param.error.code,
+      param.error.details.layer,
+      param.error.details.provider_code,
+      param.error.retryable,
+      param.error.status,
+      param.calls,
+    ],
+    ['PLATFORM_ERROR', 'request', 40002, false, 502, 1],
+  );
 });
 
 test('a TikTok refusal is documented only when its table names the code, and its HTTP forms follow the table too', async () => {
@@ -298,6 +312,7 @@ test('a TikTok refusal is documented only when its table names the code, and its
       assert.equal(c.providerCode, code);
     }
   for (const code of tiktokUnlisted) assert.equal(classify(code).documented, false, String(code));
+  assert.deepEqual([classify(40002).documented, classify(40002).layer], [true, 'request']);
   assert.equal(
     classifyProviderError({
       gateway: 'tiktok_native_action',

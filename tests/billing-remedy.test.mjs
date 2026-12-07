@@ -43,7 +43,8 @@ test('TikTok 40002 with the live billing sentence is a billing refusal with the 
 
 test('TikTok 40002 about a parameter keeps the parameter remedy', () => {
   const c = classify('tiktok_native_action', 200, {code: 40002, message: 'Campaign name already exists'}, true);
-  assert.equal(c.layer, 'unknown');
+  // r25-provider-param-remedy: a 40002 parameter refusal is now layer `request` (it was `unknown`); its rejected-write remedy is unchanged.
+  assert.equal(c.layer, 'request');
   assert.match(remedyOf(c).action, /^TikTok refused a parameter of this request/);
 });
 

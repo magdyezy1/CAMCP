@@ -128,6 +128,16 @@ function classifyMetaError(input: ProviderErrorInput, context: ProviderErrorCont
   };
 }
 /**
+ * Code 100 is Meta's "Invalid parameter" (the Marketing API error reference, https://developers.facebook.com/docs/marketing-api/error-reference/,
+ * read 2026-12-07, which lists subcodes 33, 1487694, 1752129, 3858258 and 5234001 under it). Subcode 33 ("Unsupported post request") is the one
+ * the page says usually means the token's system user lacks permissions on the asset, so it is not read as a caller argument.
+ * (The Graph "Handling Errors" page, read the same day, does not list code 100.)
+ */
+const metaInvalidParameter = (input: ProviderErrorInput): boolean => {
+  const error = errorObject(errorObject(input.body).error);
+  return errorInteger(error.code) === 100 && errorInteger(error.error_subcode) !== 33;
+};
+/**
  * Meta's provider hooks (ARC-01 phase B; registered in src/provider-hooks.ts). Read classification: a Graph batch is
  * never a read, and an account's value rule sets are a documented read whose path holds "set". The account read is the
  * ad account node with its status, currency and time zone, which the response is.
@@ -555,6 +565,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
       bodyRequestId: (body: unknown) => providerReference(errorObject(errorObject(body).error).fbtrace_id),
       code: (body: unknown) => errorInteger(errorObject(errorObject(body).error).code),
       classify: classifyMetaError,
+      request: metaInvalidParameter,
       // G9: Meta's error code and its error_subcode (r25-field3-errors, AMCP-03: the subcode is what tells apart the errors that
       // share code 100), and one row for each field it blames (error_data.blame_field_specs, a list of name lists:
       // [["targeting", "geo_locations"]] is targeting.geo_locations, as validation.fieldPaths reads them).

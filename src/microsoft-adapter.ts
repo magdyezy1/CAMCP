@@ -169,6 +169,31 @@ function observeMicrosoft(plan: CompiledRequest, connection: Connection, id: str
  */
 const microsoftMoneyFields = {bid: [] as string[], unsupported: [] as string[], inherits: ['cpc_bid', 'bid']};
 
+/**
+ * Operation error codes that Microsoft's operation error codes page (https://learn.microsoft.com/en-us/advertising/guides/operation-error-codes?view=bingads-13,
+ * read 2026-12-07, first 100000 characters only, up to code 2923) describes as an invalid, missing or out-of-range value of the request:
+ * 113 InvalidDateObject, 201 ApiInputValidationError, 203 NullParameter, 206 NullArrayArgument, 606 InvalidParameters, 609 ValueLessThanMinLimit,
+ * 610 ValueGreaterThanMaxLimit, 700 RequiredElementMissing, 1101 InvalidCampaignName, 1106 InvalidDailyBudget, 1202 InvalidAdGroupName,
+ * 1301 InvalidAdTitle, 1503 InvalidKeywordText, 1538 InvalidBidAmount, 2011 EndDateBeforeStartDate, 2040 InvalidCustomDateRange. The state, access and
+ * eligibility codes of that page (105, 106, 109, 120 to 126, 478 and the pilot and account-type codes) are not here, and a body that also holds
+ * a code outside this set is not read as a caller argument. The page's later ranges were not read.
+ */
+const microsoftInvalidValueCodes: ReadonlySet<string> = new Set(
+  '113 201 203 206 606 609 610 700 1101 1106 1202 1301 1503 1538 2011 2040'.split(' '),
+);
+/** Every operation error code of a fault body (bounded search, as hasCallRateExceeded reads it). */
+function operationCodes(body: unknown, depth = 0): string[] {
+  if (!body || typeof body !== 'object' || depth > 3) return [];
+  if (Array.isArray(body)) return body.slice(0, 20).flatMap(v => operationCodes(v, depth + 1));
+  const value = body as JsonObject,
+    own = value.Code ?? value.code;
+  return [
+    ...(typeof own === 'number' || typeof own === 'string' ? [String(own)] : []),
+    ...['Errors', 'OperationErrors', 'BatchErrors', 'PartialErrors', 'error', 'Detail', 'detail'].flatMap(key =>
+      operationCodes(value[key], depth + 1),
+    ),
+  ];
+}
 /** Whether a fault body holds operation error 117 (bounded search; local, as importing microsoft-timezones here makes an import cycle). */
 function hasCallRateExceeded(body: unknown, depth = 0): boolean {
   if (!body || typeof body !== 'object' || depth > 3) return false;
@@ -248,6 +273,10 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
     // Service Errors and Exceptions" (learn.microsoft.com/advertising/guides/handle-service-errors-exceptions, read 2026-12-07): resubmit under
     // the limit after waiting 60 seconds. A read is retryable, a write never is, as for every provider.
     errors: Object.freeze({
+      request: (input: ProviderErrorInput) => {
+        const codes = operationCodes(input.body);
+        return codes.length > 0 && codes.every(code => microsoftInvalidValueCodes.has(code));
+      },
       classify(input: ProviderErrorInput, {base}: ProviderErrorContext): ProviderErrorClass | undefined {
         if (!hasCallRateExceeded(input.body)) return undefined;
         return {
