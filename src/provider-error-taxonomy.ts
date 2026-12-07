@@ -22,7 +22,9 @@ export {metaRegainAccessMs, providerReference} from './provider-error-core.js';
  * login is reauthorized. `consent`: the provider names a permission the login has not granted. `role_or_asset_access`
  * and `app_eligibility`: a provider role, asset or application tier the provider itself names. `rate_limit`: the
  * provider throttled the caller. `api_version`: the provider no longer accepts the API version AMCP sent. `unknown`:
- * nothing documented identifies the cause, which is never guessed (a bare 403 stays here).
+ * nothing documented identifies the cause, which is never guessed (a bare 403 stays here). `request` (r25-provider-param-remedy,
+ * owner rule 2026-12-02, live finding 2026-12-07): the provider's own documented error says a parameter or field of the request
+ * is invalid, missing or out of range, so the caller's argument is at fault, never the provider's access, scopes or tier.
  */
 export type ProviderErrorLayer =
   | 'credential'
@@ -32,6 +34,7 @@ export type ProviderErrorLayer =
   | 'billing'
   | 'rate_limit'
   | 'api_version'
+  | 'request'
   | 'unknown';
 export interface ProviderErrorInput {
   gateway: string;
@@ -204,12 +207,20 @@ export function classifyProviderError(input: ProviderErrorInput): ProviderErrorC
   // A billing refusal (no payment method, an outstanding balance, no funding) is the layer `billing` wherever nothing more specific was found.
   const billing = (c: ProviderErrorClass): ProviderErrorClass =>
     c.layer === 'unknown' && envelope(gateway)?.billing?.(body, c.providerCode) === true ? {...c, layer: 'billing'} : c;
-  if (documented) return billing(documented);
+  // A documented invalid-parameter answer (the wire profile's `request` predicate) is the layer `request` only where nothing narrower was
+  // found: every layer a rule above chose, and a billing sentence, win. The code, retryability and cooldown stay what they were.
+  const settle = (c: ProviderErrorClass): ProviderErrorClass => {
+    const b = billing(c);
+    return b.layer === 'unknown' && envelope(gateway)?.request?.(input, b) === true
+      ? {...b, layer: 'request', documented: true}
+      : b;
+  };
+  if (documented) return settle(documented);
   // TikTok reports token and QPS failures inside HTTP 200 bodies. Its wire profile classifies the codes of its official
   // return-code table (src/tiktok-adapter.ts; https://business-api.tiktok.com/portal/docs/return-codes/v2.0, read
   // 2026-11-06, which the 2026-10-08 review could not render). A code that table does not map, and a provider whose
   // profile classifies nothing, keeps PLATFORM_ERROR in a 200 body with layer `unknown` and its numeric code.
-  return billing({
+  return settle({
     ...base,
     code: legacyCode,
     layer: layerOf(legacyCode),

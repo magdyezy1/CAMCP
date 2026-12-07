@@ -11,6 +11,7 @@ import {assertMeasurementScopes} from './measurement-writes.js';
 import {fail, object} from './write-common.js';
 import {assertConsentStep, consentCreationBinding} from './gtm-consent-plans.js';
 import {usageNotExposed} from './provider-usage.js';
+import {googleInvalidArgument} from './google-rpc-errors.js';
 import {restateView} from './plain-update.js';
 
 /**
@@ -74,6 +75,7 @@ export const gtmHooks: ProviderHooks = Object.freeze({
   wire: Object.freeze({
     // Its APIs send no usage header: the rate governor’s view says "not exposed" (R2.5 M2, MT3; src/provider-usage.ts).
     usage: usageNotExposed,
+    errors: Object.freeze({request: googleInvalidArgument}),
     emptyWrite: (plan: CompiledRequest, response: Response) => response.status === 200 && plan.method === 'DELETE',
   }),
   // Workbook reporting (ARC-01, reporting; src/report-resource-scope.ts): a saved query names its Tag Manager account

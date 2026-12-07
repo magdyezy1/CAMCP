@@ -62,6 +62,7 @@ import {
   type ProviderErrorCandidate,
   type ProviderErrorToken,
 } from './provider-error-core.js';
+import {googleAdsInvalidArgument} from './google-rpc-errors.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 // Writes and campaigns (wave 4c).
 import {
@@ -1053,6 +1054,7 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
     errors: Object.freeze({
       code: googleErrorCode,
       classify: classifyGoogleError,
+      request: googleAdsInvalidArgument,
       billing: googleBilling,
       tokens: googleProviderErrors,
       quotable: googleErrorQuotable,

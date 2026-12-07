@@ -46,7 +46,8 @@ test('F1: 40002 OVER_QPS_LIMIT is a throttle, like 40100: retryable for a read, 
 test('F1: every other 40002 is unchanged, and the Search-type sentence keeps its class', () => {
   for (const message of ['Your budget must be $50 or more.', 'Creative portfolio does not exist', '', undefined, 42]) {
     const other = classify({code: 40002, message}, true);
-    assert.deepEqual([other.code, other.layer, other.retryable], ['PLATFORM_ERROR', 'unknown', false], String(message));
+    // r25-provider-param-remedy: its code and retryability are unchanged; its layer is now `request` (a refused parameter), not `unknown`.
+    assert.deepEqual([other.code, other.layer, other.retryable], ['PLATFORM_ERROR', 'request', false], String(message));
   }
   // S3-1: only TikTok's whole message is the throttle; a sentence that merely quotes it is a refused parameter
   assert.equal(classify({code: 40002, message: 'name: "OVER_QPS_LIMIT" is not allowed'}, true).code, 'PLATFORM_ERROR');

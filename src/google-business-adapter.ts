@@ -11,6 +11,7 @@ import {googleBusinessReviewVolatile} from './google-review-volatile.js';
 import {MirrorError} from './errors.js';
 import {createsOnPost} from './family-kit.js';
 import {errorObject} from './provider-error-core.js';
+import {googleInvalidArgument} from './google-rpc-errors.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import {authorizePlaceActionDiscovery, placeActionReadKind} from './google-place-action-discovery.js';
 // Wave 4c round 6 (w4c-arc6-tables).
@@ -288,6 +289,7 @@ export const googleBusinessHooks: ProviderHooks = Object.freeze({
     // SERVICE_DISABLED (developers.google.com/my-business/content/prereqs, read 2026-10-08). Retrying or reconnecting
     // cannot help; the deployment owner must act (CON-06).
     errors: Object.freeze({
+      request: googleInvalidArgument,
       classify(input: ProviderErrorInput, {base}: ProviderErrorContext): ProviderErrorClass | undefined {
         const {status} = input;
         if (input.inBody || ![403, 429].includes(status)) return undefined;
