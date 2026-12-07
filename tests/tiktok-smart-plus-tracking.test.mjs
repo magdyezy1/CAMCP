@@ -244,7 +244,8 @@ test('an edit takes the nine tracking_info keys of TikTok’s update page and re
       tracking_pixel_id: '7001',
     });
     // (The partners are taken since r25-m4b-smartcreative, A13: a partner other than UNSET is TikTok's allowlist to decide.)
-    for (const key of ['tracking_app_id', 'tracking_offline_event_set_ids']) {
+    // r25-tiktok-offline-edit (2026-12-07): tracking_offline_event_set_ids is qualified now (tests/tiktok-offline-edit.test.mjs); tracking_app_id stays refused.
+    for (const key of ['tracking_app_id']) {
       const r = await f.prepare(pixelEdit('5200', '7001', tracking({[key]: listed[key], tracking_pixel_id: '7001'})));
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
       assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + key, key);

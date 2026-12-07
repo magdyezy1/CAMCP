@@ -289,9 +289,24 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
       'tracking_pixel_id must be the numeric ID of a pixel, or "0" for none.',
       t.tracking_pixel_id === undefined || t.tracking_pixel_id === '0' || numeric(t.tracking_pixel_id),
     );
-    // The other eight keys are restated verbatim from a read and typed by TikTok.
+    rule(
+      found,
+      p + 'tracking_info.tracking_offline_event_set_ids',
+      offlineSetsMessage,
+      t.tracking_offline_event_set_ids === undefined || offlineSetsShape(t.tracking_offline_event_set_ids),
+    );
+    // The other keys are restated verbatim from a read and typed by TikTok.
   }
 }
+/** 1 to 50 distinct numeric offline event set IDs: the create's rule and the edit's (r25-tiktok-offline-edit, 2026-12-07; an empty list clears nothing the page documents). */
+export const offlineSetsShape = (sets: unknown): boolean =>
+  Array.isArray(sets) &&
+  sets.length > 0 &&
+  sets.length <= 50 &&
+  sets.every(numeric) &&
+  new Set(sets).size === sets.length;
+export const offlineSetsMessage =
+  'tracking_offline_event_set_ids lists 1 to 50 distinct numeric offline event set IDs.';
 
 /** Where an ad whose ad_configuration holds a setting AMCP cannot send back can still be edited: everything that sends no ad_configuration. */
 export const unreadableAlternatives: Alternative[] = [
@@ -522,6 +537,10 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
       for (const [k, v] of Object.entries(obj(value) ? value : {})) {
         if (sameValue(before[k], v)) continue;
         if (k === 'tracking_pixel_id') continue;
+        // r25-tiktok-offline-edit (2026-12-07): the offline event sets are qualified. Their shape (1 to 50 distinct numeric IDs; an empty list is refused, the page
+        // documents no clear) is checkConfigurationEdit's, the app promotion ad group is `offlineSetsGroupCheck` (src/tiktok-smart-plus-ads.ts), and that the
+        // advertiser has each set is the prerequisite lookup's (src/tiktok-offline-sets.ts).
+        if (k === 'tracking_offline_event_set_ids') continue;
         if (partnerKeys.includes(k)) {
           // r25-m4b-smartcreative (A13): DOUBLE_VERIFY, IAS and ZEFR are the page's partners (allowlist-only: TikTok's answer decides).
           if (v !== 'UNSET' && !trackingPartners.includes(v as string))

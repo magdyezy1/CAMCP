@@ -41,7 +41,16 @@ function namedPlaces(plan: CompiledRequest): {field: string; ids: string[]}[] {
       : plan.path === tiktokSmartPlusAdUpdatePath
         ? (b.ad_configuration ?? b.ad_configuration_patch)
         : undefined;
-  return [{field, ids: ids(object(object(config).tracking_info).tracking_offline_event_set_ids)}];
+  // A Smart+ edit checks only the sets it adds: the ones the ad's read holds are TikTok's own state (`heldOfflineSets`, lead decision 2026-12-07).
+  // Known difference: the classic ad update has no ad read here and checks every set it names.
+  return [
+    {
+      field,
+      ids: ids(object(object(config).tracking_info).tracking_offline_event_set_ids).filter(
+        id => !plan.heldOfflineSets?.includes(id),
+      ),
+    },
+  ];
 }
 
 /** The offline event set IDs the request names, without repeats. */
