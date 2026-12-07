@@ -27,7 +27,7 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 597,
+      "modules": 600,
       "write_path_codes": 545,
       "documented_codes": 371,
       "family_codes": 131,
@@ -212,7 +212,7 @@
       "denominator_kind": "operation_count",
       "catalog_complete": true,
       "captured_http_routes": 0,
-      "vendor_documented_routes": 18,
+      "vendor_documented_routes": 40,
       "legacy_adapters": 0,
       "live_mirror_verified": false,
       "production_ready": false,
@@ -361,9 +361,9 @@
   ],
   "live_read_samples": [],
   "delegated_routes": {
-    "mapped": 342,
+    "mapped": 364,
     "independent_routes": 2,
-    "json_compilable": 341,
+    "json_compilable": 363,
     "gaps": []
   },
   "google_legacy": {
