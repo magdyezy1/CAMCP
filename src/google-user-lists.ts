@@ -65,9 +65,10 @@ export function assertGoogleUserListOperation(kind: string, op: JsonObject): voi
       // A Customer Match list (crmBasedUserList) is created here (r25-google-crm-lists); people are loaded into it afterwards through the Data Manager route (src/google-data-manager.ts).
       if (other) invalid('"' + other + '" lists are not qualified; create a rule-based or a Customer Match list.');
     });
-    // Customer Match lists take membershipLifeSpan (0-540 days, checked with the record); other lists ignore it.
+    // Customer Match lists take membershipLifeSpan (0-540 days, checked with the record); other lists ignore it. A create names its list type;
+    // an update does not, so an update is judged by the type of the list the review read (validateGoogleUserListState), never here.
     set.rule('membershipLifeSpan', () => {
-      if (r.membershipLifeSpan !== undefined && r.crmBasedUserList === undefined)
+      if (op.create && r.membershipLifeSpan !== undefined && r.crmBasedUserList === undefined)
         invalid('membershipLifeSpan is ignored for rule-based lists; set lookbackWindowDays on each rule instead.');
     });
   }
@@ -210,14 +211,21 @@ function crmRecord(r: JsonObject, set: RuleSet): void {
     if (b.dataSourceType !== undefined && !sources.includes(b.dataSourceType))
       invalid('crmBasedUserList.dataSourceType is one of ' + sources.join(', ') + ' (FIRST_PARTY when omitted).');
   });
-  set.rule('membershipLifeSpan', () => {
-    const n = r.membershipLifeSpan;
-    if (n !== undefined && !(typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 540))
-      invalid(
-        'membershipLifeSpan is a whole number of days from 0 to 540 (Google ended infinite membership for Customer Match lists on 2025-04-07).',
-      );
-  });
+  set.rule('membershipLifeSpan', () => lifeSpanRule(r.membershipLifeSpan));
   set.done();
+}
+/**
+ * The Customer Match life span rule, one for a create (crmRecord) and an update of a list the review read as CRM_BASED (validateGoogleUserListState).
+ * Google's UserList reference, v23 (https://developers.google.com/google-ads/api/reference/rpc/v23/UserList, read 2026-12-07): "This field must be
+ * between 0 and 540 inclusive", and it is "ignored for logical_user_list and rule_based_user_list types". The Customer Match guide
+ * (https://developers.google.com/google-ads/api/docs/remarketing/audience-segments/customer-match/get-started, read 2026-12-07): "no more than 540,
+ * which is also the default"; unlimited membership ended on April 7, 2025. Neither page marks the field immutable, so an update is sent and Google decides.
+ */
+function lifeSpanRule(n: unknown): void {
+  if (n !== undefined && !(typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 540))
+    invalid(
+      'membershipLifeSpan is a whole number of days from 0 to 540 (Google ended infinite membership for Customer Match lists on 2025-04-07).',
+    );
 }
 /** Record checks after the generic field checks: an open rule-based list with explicit operators and lookback windows. */
 export function assertGoogleUserListRecord(kind: string, r: JsonObject, creating: boolean): void {
@@ -292,18 +300,40 @@ export function assertGoogleUserListRecord(kind: string, r: JsonObject, creating
     (f.exclusiveOperands ?? []).forEach((o: unknown, i: number) => operand(o, 'exclusiveOperands[' + i + ']', set));
   set.done();
 }
-/** For updates: the existing list is a rule-based list this account can edit. */
-export function validateGoogleUserListState(found: JsonObject): void {
+/** The list type a review read of an existing list, when it says one. */
+const listType = (found: JsonObject | undefined): string | undefined =>
+  typeof found?.type === 'string' && found.type && found.type !== 'UNKNOWN' && found.type !== 'UNSPECIFIED'
+    ? found.type
+    : undefined;
+/**
+ * For updates: the existing list is a rule-based or Customer Match list this account can edit. A membershipLifeSpan in the update is judged as a
+ * create of the list's own type is (r25-small-fixes 3): the Customer Match bounds for CRM_BASED, ignored (refused, as on create) for RULE_BASED,
+ * and for a list whose type the read does not say it is left to Google.
+ */
+export function validateGoogleUserListState(found: JsonObject, op?: JsonObject): void {
   if (found.readOnly === true)
     throw new MirrorError(
       'INVALID_GOOGLE_USER_LIST',
       'This user list is read-only for the account (shared or external).',
     );
-  if (found.type !== undefined && found.type !== 'RULE_BASED')
+  const type = listType(found);
+  if (type !== undefined && type !== 'RULE_BASED' && type !== 'CRM_BASED')
     throw new MirrorError(
       'INVALID_GOOGLE_USER_LIST',
-      'Only rule-based user lists are edited under this contract; this list is ' + found.type + '.',
+      'Only rule-based and Customer Match user lists are edited under this contract; this list is ' + type + '.',
     );
+  const span = op?.update?.membershipLifeSpan;
+  if (span === undefined) return;
+  if (type === 'CRM_BASED') lifeSpanRule(span);
+  else if (type === 'RULE_BASED')
+    invalid('membershipLifeSpan is ignored for rule-based lists; set lookbackWindowDays on each rule instead.');
+}
+/** What the review says of an update's membershipLifeSpan: the list type it was judged by, or that the read gave none and Google decides. */
+export function userListLifeSpanNote(found: JsonObject | undefined): string {
+  const type = listType(found);
+  return type === undefined
+    ? 'The review’s read of the list did not say its type, so AMCP did not check membershipLifeSpan (Customer Match lists take 0 to 540 days); Google decides.'
+    : 'Checked as a ' + type + ' list, the type the review read.';
 }
 function item(v: JsonObject): JsonObject {
   const out: JsonObject = {name: v.name};
@@ -362,7 +392,10 @@ export function googleUserListCanonical(value: unknown): any {
   }
   return out;
 }
-export function googleUserListImpact(body: JsonObject): JsonObject {
+export function googleUserListImpact(
+  body: JsonObject,
+  read?: (resourceName: unknown) => JsonObject | undefined,
+): JsonObject {
   const ops = (Array.isArray(body.operations) ? body.operations : []) as JsonObject[];
   const lists = ops.map(op => {
     const r = op.create ?? op.update ?? {},
@@ -370,6 +403,9 @@ export function googleUserListImpact(body: JsonObject): JsonObject {
     return {
       operation: op.create ? 'create' : 'update',
       name: r.name ?? null,
+      ...(op.update && r.membershipLifeSpan !== undefined
+        ? {membership_life_span: {days: r.membershipLifeSpan, check: userListLifeSpanNote(read?.(r.resourceName))}}
+        : {}),
       ...(f
         ? {
             inclusive_rules: f.inclusiveOperands?.length ?? 0,

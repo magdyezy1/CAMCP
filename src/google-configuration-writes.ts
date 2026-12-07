@@ -399,7 +399,8 @@ export const googleConfigurationContracts: Record<string, Contract> = {
     // crm_based_user_list only, and the UserList reference (v23, read 2026-12-07) lists no required field and no default for membership_status, so a
     // create without it is accepted and AMCP fills OPEN in the sent request (fillGoogleCreateDefaults); a create may only be OPEN anyway.
     ['name'],
-    ['name', 'description', 'membershipStatus'],
+    // r25-small-fixes 3: membershipLifeSpan is updatable (v23 UserList does not mark it output only or immutable); validateGoogleUserListState judges it by the list's type.
+    ['name', 'description', 'membershipStatus', 'membershipLifeSpan'],
     [
       'name',
       'description',
@@ -911,7 +912,7 @@ export function validateGoogleConfigurationState(p: CompiledRequest, states: unk
         );
       if (!op.create && found.status === 'REMOVED')
         throw new MirrorError('STATE_NOT_FOUND', 'The configuration target was already removed.');
-      if (kind === 'userLists' && !op.create) validateGoogleUserListState(found);
+      if (kind === 'userLists' && !op.create) validateGoogleUserListState(found, op);
     }
     const refs = references(p, c, op);
     for (const {ref, name: target} of refs) {
@@ -1042,7 +1043,7 @@ export function googleConfigurationServing(p: CompiledRequest): boolean {
 }
 
 /** What a configuration write changes (custom segments, keyword plans, user lists, value rules and the rest), as prepare returns it for review. */
-export function googleConfigurationImpact(plan: CompiledRequest): JsonObject {
+export function googleConfigurationImpact(plan: CompiledRequest, states: unknown[] = []): JsonObject {
   if (googleSegmentKind(plan)) return {...googleSegmentImpact, may_affect_serving: googleConfigurationServing(plan)};
   if (keywordPlanKind(plan))
     return {
@@ -1056,7 +1057,13 @@ export function googleConfigurationImpact(plan: CompiledRequest): JsonObject {
       recovery:
         'Inspect the retained result before retrying. A lost or ambiguous response cannot resubmit this review; recover by reading the exact plan and preparing a new correction.',
     };
-  if (googleConfigurationKind(plan) === 'userLists') return googleUserListImpact(googleJson(plan.body));
+  if (googleConfigurationKind(plan) === 'userLists')
+    return googleUserListImpact(googleJson(plan.body), name =>
+      (Array.isArray(states) ? states : [])
+        .flatMap(s => (s as JsonObject)?.results ?? [])
+        .flatMap(row => Object.values(googleJson(row)) as JsonObject[])
+        .find(r => r?.resourceName === name),
+    );
   if (['conversionValueRules', 'conversionValueRuleSets'].includes(googleConfigurationKind(plan) ?? ''))
     return googleValueRuleImpact(googleConfigurationKind(plan)!, googleJson(plan.body));
   return {

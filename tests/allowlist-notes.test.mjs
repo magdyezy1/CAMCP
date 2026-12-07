@@ -28,9 +28,14 @@ test('only a refusal that names nothing precise is the allowlist answer', () => 
   );
   assert.equal(opaqueRejection({provider_errors: [{enum: 'UNKNOWN', policy: {name: 'P'}}]}), false);
   assert.equal(opaqueRejection({}), false);
+  const meaning =
+    allowlistMeaning(opaque, {allowlist_note: 'Only allowlisted accounts (and store visits). Google decides.'}) ?? '';
   assert.match(
-    allowlistMeaning(opaque, {allowlist_note: 'Only allowlisted accounts.'}) ?? '',
-    /most likely.*allowlist.*Only allowlisted accounts\./s,
+    meaning,
+    /most likely.*allowlist.*The review’s note says: "Only allowlisted accounts \(and store visits\)\. Google decides\."/s,
   );
+  // the note is its own sentence: never inside another pair of brackets, and said once
+  assert.doesNotMatch(meaning, /\([^)]*Only allowlisted/);
+  assert.equal(meaning.split('Only allowlisted accounts').length, 2);
   assert.equal(allowlistMeaning(opaque, {other: 'x'}), undefined);
 });

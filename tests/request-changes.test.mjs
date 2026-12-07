@@ -67,6 +67,35 @@ test('Meta: an end date on one ad set is a row with the ad set id, the field and
   ]);
 });
 
+// r25-small-fixes 2: a create that names an existing object of its own kind (TikTok's campaign copy, campaign_id of the source) lists it as the source.
+test('a create that carries its own entity id is a copy: the source is a row of its own, never a field of the new object', () => {
+  const copy = request('tiktok_native_action', 'POST', '/v1.3/campaign/copy/task/create/', {
+    campaign_id: '9001',
+    campaign_name: 'Copy name',
+    operation_status: 'DISABLE',
+  });
+  const rows = requestChanges(copy, {
+    operation: 'create',
+    entity: 'campaign',
+    names: id => (id === '9001' ? 'Source name' : undefined),
+  });
+  assert.deepEqual(
+    rows.find(r => r.field === 'copy of campaign'),
+    {object: 'new campaign "Copy name"', field: 'copy of campaign', new: 'Source name (9001)'},
+  );
+  assert.ok(!rows.some(r => r.field === 'campaign_id'));
+  // an ordinary create whose body carries the same kind of id is not a copy: its rows stay as they were
+  const plain = requestChanges(
+    request('tiktok_native_action', 'POST', '/v1.3/campaign/create/', {campaign_id: '9001', campaign_name: 'Plain'}),
+    {operation: 'create', entity: 'campaign'},
+  );
+  assert.ok(plain.some(r => r.field === 'campaign_id' && r.new === '9001'));
+  assert.ok(!plain.some(r => r.field === 'copy of campaign'));
+  // a change of an existing campaign still takes its id as the target
+  const edit = requestChanges(copy, {operation: 'update', entity: 'campaign'});
+  assert.ok(edit.every(r => r.id === '9001') && !edit.some(r => r.field === 'copy of campaign'));
+});
+
 test('Meta: money first, then status, dates and name, then the rest in request order; an absent old value or name is omitted', t => {
   const compile = compiler(t),
     plan = compile(
