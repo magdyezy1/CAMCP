@@ -196,8 +196,8 @@
       "captured_at": "2026-09-17T22:24:03.672Z",
       "sha256": "8119d6465ba72bb72062c5ad7b91ffeeedbda3a713359e7f110150d5c3ade1d1",
       "methods": 194,
-      "mapped": 33,
-      "no_mapped_action": 161,
+      "mapped": 78,
+      "no_mapped_action": 116,
       "meaning": "Complete for this pinned document, not all provider APIs or account access."
     },
     {
@@ -22733,8 +22733,15 @@
       "id": "GetAdExtensionIdsByAccountId",
       "method": "SOAP",
       "path": "GetAdExtensionIdsByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAdExtensionIdsByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22786,8 +22793,15 @@
       "id": "GetAdExtensionsEditorialReasons",
       "method": "SOAP",
       "path": "GetAdExtensionsEditorialReasons",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAdExtensionsEditorialReasons",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22879,8 +22893,15 @@
       "id": "GetAdsByEditorialStatus",
       "method": "SOAP",
       "path": "GetAdsByEditorialStatus",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAdsByEditorialStatus",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22925,8 +22946,15 @@
       "id": "GetAssetGroupListingGroupsByIds",
       "method": "SOAP",
       "path": "GetAssetGroupListingGroupsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAssetGroupListingGroupsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22938,8 +22966,15 @@
       "id": "GetAssetGroupsByCampaignId",
       "method": "SOAP",
       "path": "GetAssetGroupsByCampaignId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAssetGroupsByCampaignId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22951,8 +22986,15 @@
       "id": "GetAssetGroupsByIds",
       "method": "SOAP",
       "path": "GetAssetGroupsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAssetGroupsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22964,8 +23006,15 @@
       "id": "GetAssetGroupsEditorialReasons",
       "method": "SOAP",
       "path": "GetAssetGroupsEditorialReasons",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAssetGroupsEditorialReasons",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22977,8 +23026,15 @@
       "id": "GetAudienceGroupAssetGroupAssociationsByAssetGroupIds",
       "method": "SOAP",
       "path": "GetAudienceGroupAssetGroupAssociationsByAssetGroupIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAudienceGroupAssetGroupAssociationsByAssetGroupIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -22990,8 +23046,15 @@
       "id": "GetAudienceGroupAssetGroupAssociationsByAudienceGroupIds",
       "method": "SOAP",
       "path": "GetAudienceGroupAssetGroupAssociationsByAudienceGroupIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAudienceGroupAssetGroupAssociationsByAudienceGroupIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23003,8 +23066,15 @@
       "id": "GetAudienceGroupsByIds",
       "method": "SOAP",
       "path": "GetAudienceGroupsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAudienceGroupsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23016,8 +23086,15 @@
       "id": "GetAudiencesByIds",
       "method": "SOAP",
       "path": "GetAudiencesByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetAudiencesByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23055,8 +23132,15 @@
       "id": "GetBidStrategiesByIds",
       "method": "SOAP",
       "path": "GetBidStrategiesByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetBidStrategiesByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23068,8 +23152,15 @@
       "id": "GetBrandKitsByAccountId",
       "method": "SOAP",
       "path": "GetBrandKitsByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetBrandKitsByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23081,8 +23172,15 @@
       "id": "GetBrandKitsByIds",
       "method": "SOAP",
       "path": "GetBrandKitsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetBrandKitsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23134,8 +23232,15 @@
       "id": "GetCampaignIdsByBidStrategyIds",
       "method": "SOAP",
       "path": "GetCampaignIdsByBidStrategyIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetCampaignIdsByBidStrategyIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23147,8 +23252,15 @@
       "id": "GetCampaignIdsByBudgetIds",
       "method": "SOAP",
       "path": "GetCampaignIdsByBudgetIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetCampaignIdsByBudgetIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23252,8 +23364,15 @@
       "id": "GetConversionGoalsByIds",
       "method": "SOAP",
       "path": "GetConversionGoalsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetConversionGoalsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23265,8 +23384,15 @@
       "id": "GetConversionGoalsByTagIds",
       "method": "SOAP",
       "path": "GetConversionGoalsByTagIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetConversionGoalsByTagIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23278,8 +23404,15 @@
       "id": "GetConversionValueRulesByAccountId",
       "method": "SOAP",
       "path": "GetConversionValueRulesByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetConversionValueRulesByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23291,8 +23424,15 @@
       "id": "GetConversionValueRulesByIds",
       "method": "SOAP",
       "path": "GetConversionValueRulesByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetConversionValueRulesByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23304,8 +23444,15 @@
       "id": "GetDataExclusionsByAccountId",
       "method": "SOAP",
       "path": "GetDataExclusionsByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetDataExclusionsByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23317,8 +23464,15 @@
       "id": "GetDataExclusionsByIds",
       "method": "SOAP",
       "path": "GetDataExclusionsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetDataExclusionsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23330,8 +23484,15 @@
       "id": "GetDiagnostics",
       "method": "SOAP",
       "path": "GetDiagnostics",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetDiagnostics",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23343,8 +23504,15 @@
       "id": "GetEditorialReasonsByIds",
       "method": "SOAP",
       "path": "GetEditorialReasonsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetEditorialReasonsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23356,8 +23524,15 @@
       "id": "GetExperimentsByIds",
       "method": "SOAP",
       "path": "GetExperimentsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetExperimentsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23480,8 +23655,15 @@
       "id": "GetKeywordsByAssetGroupId",
       "method": "SOAP",
       "path": "GetKeywordsByAssetGroupId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetKeywordsByAssetGroupId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23493,8 +23675,15 @@
       "id": "GetKeywordsByEditorialStatus",
       "method": "SOAP",
       "path": "GetKeywordsByEditorialStatus",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetKeywordsByEditorialStatus",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23526,8 +23715,15 @@
       "id": "GetLabelAssociationsByEntityIds",
       "method": "SOAP",
       "path": "GetLabelAssociationsByEntityIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetLabelAssociationsByEntityIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23539,8 +23735,15 @@
       "id": "GetLabelAssociationsByLabelIds",
       "method": "SOAP",
       "path": "GetLabelAssociationsByLabelIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetLabelAssociationsByLabelIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23552,8 +23755,15 @@
       "id": "GetLabelsByIds",
       "method": "SOAP",
       "path": "GetLabelsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetLabelsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23578,8 +23788,15 @@
       "id": "GetListItemsBySharedList",
       "method": "SOAP",
       "path": "GetListItemsBySharedList",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetListItemsBySharedList",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23591,8 +23808,15 @@
       "id": "GetMediaAssociations",
       "method": "SOAP",
       "path": "GetMediaAssociations",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetMediaAssociations",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23604,8 +23828,15 @@
       "id": "GetMediaMetaDataByAccountId",
       "method": "SOAP",
       "path": "GetMediaMetaDataByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetMediaMetaDataByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23617,8 +23848,15 @@
       "id": "GetMediaMetaDataByIds",
       "method": "SOAP",
       "path": "GetMediaMetaDataByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetMediaMetaDataByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23630,8 +23868,15 @@
       "id": "GetNegativeKeywordsByEntityIds",
       "method": "SOAP",
       "path": "GetNegativeKeywordsByEntityIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetNegativeKeywordsByEntityIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23643,8 +23888,15 @@
       "id": "GetNegativeSitesByAdGroupIds",
       "method": "SOAP",
       "path": "GetNegativeSitesByAdGroupIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetNegativeSitesByAdGroupIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23656,8 +23908,15 @@
       "id": "GetNegativeSitesByCampaignIds",
       "method": "SOAP",
       "path": "GetNegativeSitesByCampaignIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetNegativeSitesByCampaignIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23669,8 +23928,15 @@
       "id": "GetNewCustomerAcquisitionGoalsByAccountId",
       "method": "SOAP",
       "path": "GetNewCustomerAcquisitionGoalsByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetNewCustomerAcquisitionGoalsByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23734,8 +24000,15 @@
       "id": "GetSeasonalityAdjustmentsByAccountId",
       "method": "SOAP",
       "path": "GetSeasonalityAdjustmentsByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetSeasonalityAdjustmentsByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23747,8 +24020,15 @@
       "id": "GetSeasonalityAdjustmentsByIds",
       "method": "SOAP",
       "path": "GetSeasonalityAdjustmentsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetSeasonalityAdjustmentsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23760,8 +24040,15 @@
       "id": "GetSharedEntities",
       "method": "SOAP",
       "path": "GetSharedEntities",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetSharedEntities",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23773,8 +24060,15 @@
       "id": "GetSharedEntitiesByAccountId",
       "method": "SOAP",
       "path": "GetSharedEntitiesByAccountId",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetSharedEntitiesByAccountId",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23786,8 +24080,15 @@
       "id": "GetSharedEntityAssociationsByEntityIds",
       "method": "SOAP",
       "path": "GetSharedEntityAssociationsByEntityIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetSharedEntityAssociationsByEntityIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23799,8 +24100,15 @@
       "id": "GetSharedEntityAssociationsBySharedEntityIds",
       "method": "SOAP",
       "path": "GetSharedEntityAssociationsBySharedEntityIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetSharedEntityAssociationsBySharedEntityIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
@@ -23851,8 +24159,15 @@
       "id": "GetUetTagsByIds",
       "method": "SOAP",
       "path": "GetUetTagsByIds",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "GetUetTagsByIds",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified",
       "wire_caveat": "WSDL is SOAP evidence; mapping names to JSON adapters does not establish wire parity."
     },
