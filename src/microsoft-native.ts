@@ -4,6 +4,7 @@ import {microsoftEvidence} from './microsoft-evidence.js';
 // one (ARC-04).
 import {microsoftAssociationContracts} from './microsoft-association-contracts.js';
 import {microsoftReadContracts} from './microsoft-read-contracts.js';
+import {microsoftReadContracts2} from './microsoft-read-contracts-2.js';
 import {
   microsoftAssociationWrite,
   assertMicrosoftAssociation,
@@ -50,6 +51,13 @@ type Contract = {
   loose?: boolean;
   /** Payload fields that choose account or customer level: filled with Account, refused with anything else. */
   accountScope?: string[];
+  /** Part 2 (src/microsoft-read-contracts-2.ts): customer-wide, account-list, personal-data, withheld-field and plain-answer reads. */
+  customerWide?: boolean;
+  accountList?: string[];
+  people?: boolean;
+  withhold?: string[];
+  plain?: boolean;
+  signedLinks?: boolean;
 };
 const contracts: Contract[] = [
   {
@@ -113,6 +121,8 @@ contracts.push(
   ...microsoftCriterionContracts(),
   // R2.5 M6 wave 1 (reads): Campaign Management Get operations, unverified live.
   ...microsoftReadContracts,
+  // R2.5 M6 wave 1, part 2 (reads): the remaining Campaign Management Get operations, unverified live.
+  ...microsoftReadContracts2,
   {
     name: 'GetBudgetsByIds',
     method: 'POST',
@@ -384,7 +394,20 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
   for (const [k, v] of Object.entries(body))
     if (c.fields.includes(k) && !missing.has(k))
       set.rule(k, () => {
-        if (['AccountId', 'CampaignId', 'AdGroupId', 'AssetGroupId', 'ParentEntityId'].includes(k)) id(v, k);
+        if (
+          [
+            'AccountId',
+            'CampaignId',
+            'AdGroupId',
+            'AssetGroupId',
+            'ParentEntityId',
+            'UetTagId',
+            'JobId',
+            'SourceParentId',
+            'CompanyListId',
+          ].includes(k)
+        )
+          id(v, k);
         if (/Ids$/.test(k) && k !== 'ReportRequestId' && v !== null) ids(v, k);
       });
   if (input.campaign_id !== undefined) set.rule('campaign_id', () => id(input.campaign_id, 'campaign_id'));
@@ -798,7 +821,7 @@ export function validateMicrosoftResponse(plan: CompiledRequest, result: Transpo
   }
   // R2.5 M6 wave 1 reads: a list, or null for none (the Errors check above already refused a failed answer).
   if (c.loose) {
-    if (value !== undefined && value !== null && !Array.isArray(value))
+    if (!c.plain && value !== undefined && value !== null && !Array.isArray(value))
       throw new MirrorError('UPSTREAM_RESPONSE_INVALID', 'Microsoft did not return the expected list.', {}, 502);
     return;
   }

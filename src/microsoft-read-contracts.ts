@@ -28,6 +28,13 @@ export type MicrosoftReadContract = {
   /** The answer is not a list of records with an Id: its result is an array (or null) of whatever the operation returns. */
   loose: true;
   accountScope?: string[];
+  // Part 2 (src/microsoft-read-contracts-2.ts explains each).
+  customerWide?: true;
+  accountList?: string[];
+  people?: true;
+  withhold?: string[];
+  plain?: true;
+  signedLinks?: true;
 };
 const base = '/CampaignManagement/v13/';
 const read = (

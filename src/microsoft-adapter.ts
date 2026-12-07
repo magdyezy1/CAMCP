@@ -20,6 +20,7 @@ import {
 } from './microsoft-native.js';
 import type {TransportResult} from './transport.js';
 import {microsoftReportKey} from './microsoft-report-download.js';
+import {assertAccountsVisible, assertCustomerCovered} from './microsoft-customer-scope.js';
 // Writes and campaigns (wave 4c).
 import {buildMicrosoftSearchRecipe, microsoftSearchContext, microsoftSearchRecipe} from './microsoft-search-recipe.js';
 import {microsoftActivationGates, microsoftActivationSteps} from './microsoft-recipe-activation.js';
@@ -107,7 +108,8 @@ const microsoftCatalog: CatalogHooks = Object.freeze({
  * report poll also needs the report this account and connection submitted. Report scope is validated by the
  * compiler too, and a caller cannot override headers.
  */
-function microsoftResourceScope(plan: CompiledRequest, connection: Connection, id: string, {store}: ScopeContext) {
+function microsoftResourceScope(plan: CompiledRequest, connection: Connection, id: string, context: ScopeContext) {
+  const {store} = context;
   microsoftCustomer(connection, id);
   // The location lookup's file URL read (CMP-03) has its own exact route; it is no gateway action.
   const contract =
@@ -116,6 +118,10 @@ function microsoftResourceScope(plan: CompiledRequest, connection: Connection, i
   if (!contract || contract.path !== plan.path || contract.method !== plan.method)
     throw new MirrorError('RESOURCE_SCOPE_REQUIRED', 'Unqualified Microsoft request contract.', {}, 403);
   const body = plan.body as JsonObject;
+  // R2.5 M6 part 2 (lead rule 1, 2026-12-08): a customer-wide answer or a list of accounts is judged against what the actor may see.
+  const wide = microsoftContracts.get(plan.action);
+  if (wide?.customerWide) assertCustomerCovered(connection, id, context);
+  for (const field of wide?.accountList ?? []) assertAccountsVisible(connection, body[field], field);
   if (plan.action === 'PollGenerateReport') {
     let receipt: JsonObject | undefined;
     try {

@@ -381,15 +381,9 @@ test('an existing Microsoft read is not rewritten by the personal-data rule', as
   assert.equal(Object.hasOwn(r.data.data, 'personal_data'), false);
 });
 
-test('operations left for part 2 stay unmapped: customer-wide reads, signed links and keys', () => {
-  for (const action of [
-    'GetBMCStoresByCustomerId',
-    'GetAccountMigrationStatuses',
-    'GetUetTagAuthKey',
-    'GetFileImportUploadUrl',
-    'GetProfileDataFileUrl',
-    'GetConfigValue',
-  ])
+// r25-m6-ms-reads-2 mapped the rest (tests/microsoft-reads-2.test.mjs); only these two stay out of the gateway.
+test('operations left out of the gateway stay unmapped: an opaque setting and the lookup’s own signed link', () => {
+  for (const action of ['GetConfigValue', 'GetGeoLocationsFileUrl'])
     assert.throws(
       () => compileMicrosoft({action, account_id: account}),
       e => assertRefused(e, 'UNKNOWN_ACTION'),
