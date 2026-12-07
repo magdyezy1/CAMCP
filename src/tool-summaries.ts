@@ -117,6 +117,11 @@ export function actionDetail(description: string, actions: string[], action: str
   return out;
 }
 /**
+ * The full text behind a tool whose description is the short form (r25-workspace-help: amcp_workspace, set by src/workspace.ts).
+ * An action's help takes its detail sentences from it, so the root help can stay short and no rule is lost.
+ */
+export const helpDetailText = new Map<string, string>();
+/**
  * amcp_tool_help for a first-party tool: the routing summary, the full description, each action's one-line summary and,
  * per action, its detail and its contract (MCP-07): the arguments it reads as JSON Schema, its effects, the least role
  * that can call it and the calls that usually follow.
@@ -146,7 +151,7 @@ export function firstPartyHelp(
       ...(single ? {contract: contractView(single)} : {}),
     };
   }
-  const detail = actionDetail(tool.description, actions, operation),
+  const detail = actionDetail(helpDetailText.get(tool.name) ?? tool.description, actions, operation),
     contract = firstPartyContract(tool, operation);
   return {
     gateway: tool.name,
