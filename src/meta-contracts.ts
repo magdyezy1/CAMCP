@@ -45,7 +45,7 @@ export function validateMetaCampaign(plan: CompiledRequest) {
 export const metaPixelOnlyLandingPageViewsFix =
   'Leave promoted_object out of the ad set (Meta refuses a pixel_id alone on a LANDING_PAGE_VIEWS ad set, error subcode 1885014). To track the pixel, put it on the ad: tracking_specs [{"action.type": ["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]. Then prepare a new review.';
 export const metaProductSetOnAdFix =
-  'Meta refused product_set_id in the ad set’s promoted_object (error subcode 3858846). Leave product_set_id out of the ad set’s promoted_object and put it on the creative that the ad uses (product_set_id in the adcreatives create), then prepare a new review.';
+  'Meta refused product_set_id in the ad set’s promoted_object (error subcode 3858846). Leave product_set_id out of the ad set’s promoted_object and put it on the ad’s creative (product_set_id in the adcreatives create), then prepare a new review.';
 const adSetBodyPromoted = (body: JsonObject): JsonObject | undefined => {
   let promoted = body.promoted_object;
   if (typeof promoted === 'string')

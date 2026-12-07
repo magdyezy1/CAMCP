@@ -166,9 +166,49 @@ test('Meta answering 3858846 or 1885014 gets the fix as its remedy', () => {
         provider_message: 'Explained by Meta.',
       }),
     ).action;
-  assert.match(answer(3858846), /product_set_id.*creative/);
+  assert.match(answer(3858846), /product_set_id.*ad’s creative/);
   assert.match(answer(1885014), /Leave promoted_object out.*tracking_specs/);
   assert.match(errorRemedy(new MirrorError('META_PROMOTED_OBJECT_INVALID', 'x', {})).action, /Nothing was sent.*tracking_specs/);
+});
+
+// LinkedIn: a campaign's targetingCriteria is compared as the saved audiences are (groups ANDed, facet values ORed: no order).
+function linkedinVerify(sentCriteria, readCriteria) {
+  const hooks = providerHooks('linkedin_native_action').review;
+  const plan = {
+    gateway: 'linkedin_native_action',
+    method: 'POST',
+    path: '/rest/adAccounts/1/adCampaigns/9',
+    action: 'linkedin_ad_campaign_update',
+    query: {},
+    headers: {},
+    body: {patch: {$set: {targetingCriteria: sentCriteria}}},
+  };
+  const [item] = hooks.verification(plan, {status: 204, headers: {}}, (path, query) => ({...plan, path, query, method: 'GET'}));
+  const actual = hooks.observed(item.read, {id: 9, targetingCriteria: readCriteria});
+  return differing(normalize(item.expected, hooks.volatile), normalize(actual, hooks.volatile));
+}
+const facet = 'urn:li:adTargetingFacet:';
+const liSent = {
+  include: {
+    and: [
+      {or: {[facet + 'locations']: ['urn:li:geo:2', 'urn:li:geo:1']}},
+      {or: {[facet + 'genders']: ['urn:li:gender:FEMALE']}},
+    ],
+  },
+};
+test('LinkedIn: reordered groups and facet values verify; a value LinkedIn did not keep still differs', () => {
+  const reordered = {
+    include: {
+      and: [
+        {or: {[facet + 'genders']: ['urn:li:gender:FEMALE']}},
+        {or: {[facet + 'locations']: ['urn:li:geo:1', 'urn:li:geo:2']}},
+      ],
+    },
+  };
+  assert.deepEqual(linkedinVerify(liSent, reordered), []);
+  const dropped = structuredClone(reordered);
+  dropped.include.and[1].or[facet + 'locations'].pop();
+  assert.deepEqual(linkedinVerify(liSent, dropped), ['/targeting_criteria']);
 });
 
 // AMCP's own suggestion: the tracking-gap field for a traffic goal is read, never proposed as a pixel-only promoted_object on a

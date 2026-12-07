@@ -37,7 +37,7 @@ Meta's v26.0 changelog (read 2026-09-29) adds behavior the SDK comparison cannot
   a `pixel_id` is refused before any request with `META_PROMOTED_OBJECT_INVALID` (Meta answers error subcode 1885014).
   Leave `promoted_object` out; to track the pixel, put it on the ad as `tracking_specs: [{"action.type":
 ["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]`. If Meta refuses `product_set_id` in an ad set's
-  `promoted_object` (subcode 3858846), leave it out there and set `product_set_id` on the creative the ad uses.
+  `promoted_object` (subcode 3858846), leave it out there and set `product_set_id` on the ad's creative.
 - Targeting read-back: Meta adds names to cities, regions, zips and interests, and the check ignores them (places by `key`
   with the sent `radius` and `distance_unit`, interests and audiences by `id`, as sets; `location_types` ["home","recent"] is
   Meta's default). A key, radius or interest Meta did not keep stays a difference.

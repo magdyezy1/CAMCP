@@ -12,6 +12,7 @@ import {
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import {linkedinEnumRules} from './linkedin-enums.js';
 import {linkedinReviewVolatile} from './linkedin-review-volatile.js';
+import {criteriaProjection} from './linkedin-criteria-projection.js';
 import {linkedinAccountState} from './linkedin-account-state.js';
 import {readRole} from './review-state-core.js';
 import type {Store} from './store.js';
@@ -248,7 +249,12 @@ function linkedinVerification(
 ): ProviderVerificationRead[] {
   const b = (plan.body ?? {}) as JsonObject;
   const id = String(result.created_id ?? result.headers?.['x-restli-id'] ?? plan.path.split('/').at(-1)),
-    expected = b.patch?.$set ?? b;
+    sent = b.patch?.$set ?? b,
+    // A campaign's targetingCriteria is compared in the form the saved audiences use (src/linkedin-criteria-projection.ts): groups and facet values are unordered.
+    expected =
+      sent && typeof sent === 'object' && sent.targetingCriteria
+        ? {...sent, targetingCriteria: criteriaProjection(sent.targetingCriteria)}
+        : sent;
   return [
     {
       read: read(
@@ -425,6 +431,10 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
         Object.entries(plan.headers).filter(([k]) => ['LinkedIn-Version', 'X-Restli-Protocol-Version'].includes(k)),
       ),
     verification: linkedinVerification,
+    observed: (_read: CompiledRequest, data: JsonObject) =>
+      data && typeof data === 'object' && data.targetingCriteria
+        ? {...data, targetingCriteria: criteriaProjection(data.targetingCriteria)}
+        : data,
   }),
   reads: Object.freeze({
     plannedRead: (p: CompiledRequest) => !!linkedinPlanningRoute(p),

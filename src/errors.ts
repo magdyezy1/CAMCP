@@ -468,7 +468,7 @@ function explainedRefusal(details: Record<string, unknown>): string | undefined 
   if (details.provider_subcode === 1885014)
     return 'Meta refuses a pixel_id alone in the promoted_object of a LANDING_PAGE_VIEWS ad set (error subcode 1885014). Leave promoted_object out of the ad set; to track the pixel, put it on the ad as tracking_specs [{"action.type": ["offsite_conversion"], "fb_pixel": ["<pixel_id>"]}]. Then prepare a new review.';
   if (details.provider_subcode === 3858846)
-    return 'Meta refused product_set_id in the ad set’s promoted_object (error subcode 3858846). Leave product_set_id out of the ad set’s promoted_object and put it on the creative the ad uses (product_set_id in the adcreatives create), then prepare a new review.';
+    return 'Meta refused product_set_id in the ad set’s promoted_object (error subcode 3858846). Leave product_set_id out of the ad set’s promoted_object and put it on the ad’s creative (product_set_id in the adcreatives create), then prepare a new review.';
   const upstream = details.upstream,
     error = upstream && typeof upstream === 'object' ? (upstream as {error?: unknown}).error : undefined,
     meta = error && typeof error === 'object' ? (error as Record<string, unknown>) : undefined,

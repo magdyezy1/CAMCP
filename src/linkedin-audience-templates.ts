@@ -3,6 +3,7 @@ import {defineFamily, familyErrors, readOf, type ReasonFirstRefusal} from './fam
 import {parseLinkedInValue} from './linkedin-restli.js';
 import {assertLinkedInConversionScope} from './linkedin-conversion-links.js';
 import {stable} from './security.js';
+import {criteriaProjection} from './linkedin-criteria-projection.js';
 import {normalizeReviewState, comparableStateHash, changedComparableFields} from './review-state-core.js';
 import {linkedinReviewVolatile} from './linkedin-review-volatile.js';
 import {linkedinAccountState} from './linkedin-account-state.js';
@@ -116,32 +117,6 @@ function criterionValue(facet: string, value: unknown, version: string): boolean
       value,
     );
   return false;
-}
-/** Only native Boolean groups and facet members are unordered; unknown arrays remain ordered. */
-function criteriaProjection(v: unknown): unknown {
-  if (!object(v)) return v;
-  const out = structuredClone(v);
-  const clause = (x: unknown) => {
-    if (!object(x) || !object(x.or)) return x;
-    return {
-      ...x,
-      or: Object.fromEntries(
-        Object.entries(x.or).map(([k, a]) => [
-          k,
-          Array.isArray(a) && k.startsWith('urn:li:adTargetingFacet:') && a.every(x => typeof x === 'string')
-            ? [...a].sort()
-            : a,
-        ]),
-      ),
-    };
-  };
-  if (object(out.include) && Array.isArray(out.include.and))
-    out.include = {
-      ...out.include,
-      and: out.include.and.map(clause).sort((a: unknown, b: unknown) => stable(a).localeCompare(stable(b), 'en')),
-    };
-  if (object(out.exclude)) out.exclude = clause(out.exclude);
-  return out;
 }
 function criteria(v: unknown, version: string) {
   if (
