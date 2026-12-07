@@ -1142,9 +1142,11 @@ test('an extractor that fails costs its own part of the decoration, never the re
     providerRefusal('any', {}, {text: () => 'See https://e.example/x?access_token=abc123def456ghi789 now'}).text,
     'See https://e.example/x?access_token=[REDACTED] now',
   );
-  // A hook that offers rubbish gives nothing, and a gateway with no hooks gives nothing.
+  // A hook that offers rubbish gives nothing, and a gateway with no hooks gives no rows. r25-g58-live-fixes (intended): its sentence now comes
+  // from the shared shapes (genericRefusalText), so a body with error.message gives provider_message; an empty body still gives nothing.
   assert.deepEqual(providerRefusal('any', {}, {tokens: () => 'rows', text: () => 42}), {errors: [], echo: ''});
-  assert.deepEqual(providerRefusal('amcp_tool_help', {error: {message: 'x'}}), {errors: [], echo: ''});
+  assert.deepEqual(providerRefusal('amcp_tool_help', {error: {message: 'x'}}), {errors: [], echo: '', text: 'x'});
+  assert.deepEqual(providerRefusal('amcp_tool_help', {}), {errors: [], echo: ''});
 });
 
 test('the extractors live in each provider’s own hooks, and a provider without one has none', () => {

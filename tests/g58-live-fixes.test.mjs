@@ -105,9 +105,12 @@ const paths = f => f.requests.map(r => r.url.pathname);
 test('a business read with account_id only finds the business from the account record, says so, and the next call needs no manual read', async t => {
   const f = fixture(t),
     r = ok(await f.catalogRead('LIST_PRODUCT_CATALOGS', account));
-  assert.deepEqual(paths(f), ['/api/v3/ad_accounts/t2_allowed', '/api/v3/businesses/' + business + '/product_catalogs']);
-  assert.equal(r.found_automatically.business.id, business);
-  assert.match(r.found_automatically.message, /^Reddit business .*, found automatically: /);
+  assert.deepEqual(paths(f), [
+    '/api/v3/ad_accounts/t2_allowed',
+    '/api/v3/businesses/' + business + '/product_catalogs',
+  ]);
+  assert.equal(r.data.found_automatically.business.id, business);
+  assert.match(r.data.found_automatically.message, /^Reddit business .*, found automatically: /);
   // The read that found the business is also its ownership observation: the catalog the list showed opens with no profile read at all.
   ok(await f.catalogRead('GET_PRODUCT_CATALOG', {...account, params: {catalog_id: 'cat-0001'}}));
   assert.equal(paths(f).includes('/api/v3/ad_accounts/t2_allowed/profiles'), false);
@@ -116,7 +119,10 @@ test('a business read with account_id only finds the business from the account r
 test('a typed business_id that is the account’s own is kept and proven; another one is refused before anything but the account record is read', async t => {
   const f = fixture(t);
   ok(await f.catalogRead('LIST_PRODUCT_CATALOGS', {...account, params: {business_id: business}}));
-  assert.deepEqual(paths(f), ['/api/v3/ad_accounts/t2_allowed', '/api/v3/businesses/' + business + '/product_catalogs']);
+  assert.deepEqual(paths(f), [
+    '/api/v3/ad_accounts/t2_allowed',
+    '/api/v3/businesses/' + business + '/product_catalogs',
+  ]);
   assertRefused(
     await f.catalogRead('LIST_PRODUCT_CATALOGS', {...account, params: {business_id: otherBusiness}}),
     'ACCOUNT_SCOPE_MISMATCH',
@@ -217,7 +223,12 @@ const googleBadRequest = {
   },
 };
 test('Google’s INVALID_ARGUMENT answer carries provider_message and the BadRequest field, for every Google API profile', () => {
-  for (const g of ['ga4_native_action', 'google_search_console_native_action', 'gtm_native_action', 'dv360_native_action']) {
+  for (const g of [
+    'ga4_native_action',
+    'google_search_console_native_action',
+    'gtm_native_action',
+    'dv360_native_action',
+  ]) {
     const r = providerRefusal(g, googleBadRequest);
     assert.equal(r.text, 'Synthetic: dimension is not valid.', g);
     assert.deepEqual(r.errors, [{field_path: 'dimensions[0].name'}], g);
@@ -252,7 +263,7 @@ test('a provider sentence is marked untrusted, and the request remedy points onl
     provider_message: 'Synthetic cause.',
   });
   assert.ok(errorResult(withSentence, 'request', 0).meta.untrusted_paths.includes('error.details.provider_message'));
-  assert.match(errorRemedy(withSentence).action, /details\.provider_message holds the provider’s own sentence/);
+  assert.match(errorRemedy(withSentence).action, /details\.provider_message holds the provider.s own sentence/);
   const bare = new MirrorError('UPSTREAM_ERROR', 'Synthetic.', {layer: 'request', upstream: {}, http_status: 400});
   assert.doesNotMatch(errorRemedy(bare).action, /details\.provider_message/);
   assert.match(errorRemedy(bare).action, /the provider gave no sentence of its own/);

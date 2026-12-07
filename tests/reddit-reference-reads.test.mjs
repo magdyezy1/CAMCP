@@ -30,6 +30,8 @@ const asset = {
 };
 /** What the fixture's Reddit answers, by path. */
 const answers = {
+  // r25-g58-live-fixes: the account record the business reads now look at first; it names no business here, so the profile gate below is the proof.
+  '/api/v3/ad_accounts/t2_allowed': {data: {id: 't2_allowed', name: 'Synthetic account'}},
   '/api/v3/industries': {data: [{id: 'RETAIL_AND_ECOMMERCE', display: 'Retail & eCommerce'}]},
   '/api/v3/targeting/carriers': {data: [{id: 'VERIZON_US', name: 'Verizon', country_code: 'US'}], pagination: none},
   '/api/v3/targeting/communities': {
@@ -318,7 +320,8 @@ test('a business’s pixels open only through a profile of the account that name
   );
   for (const action of ['GET_BUSINESS', 'LIST_AD_ACCOUNTS_BY_BUSINESS', 'LIST_PROFILES_BY_BUSINESS'])
     assertRefused(await f.read(action, {...account, params: {business_id: business}}), 'RESOURCE_SCOPE_REQUIRED');
-  assert.equal(f.requests.length, 2);
+  // The profile list and the pixels read, plus the account record read before each business read that is sent (r25-g58-live-fixes).
+  assert.equal(f.requests.length, 5);
 });
 
 test('creative assets and uploads are readable only through a profile of the account and the IDs its lists showed', async t => {

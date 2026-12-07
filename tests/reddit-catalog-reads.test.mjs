@@ -445,7 +445,9 @@ test('a refused catalog, feed or set read names the whole chain of lists and its
   }
   // A business the account's record does not name (r25-g58-live-fixes: the record is read first, so this is a record with none) keeps the one-step hint.
   f.respond(url =>
-    url.pathname === '/api/v3/ad_accounts/t2_allowed' ? {data: {id: 't2_allowed', name: 'Account'}} : answers[url.pathname],
+    url.pathname === '/api/v3/ad_accounts/t2_allowed'
+      ? {data: {id: 't2_allowed', name: 'Account'}}
+      : answers[url.pathname],
   );
   const pixels = await f.read('LIST_PIXELS_BY_BUSINESS', {...account, params: {business_id: business}});
   assertRefused(pixels, 'RESOURCE_SCOPE_REQUIRED');
