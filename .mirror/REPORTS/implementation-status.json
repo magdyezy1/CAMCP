@@ -13,7 +13,7 @@
     },
     {
       "gateway": "reddit_native_action",
-      "actions": 55,
+      "actions": 76,
       "independent_routes": 2,
       "reviewed_mutation_actions": 13,
       "write_scope": "Classic campaigns, ad groups, existing-post ads and saved Reddit targeting audiences",

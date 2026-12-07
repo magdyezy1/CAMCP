@@ -23,18 +23,61 @@ const redditReads = [
   ['LIST_KEYWORD_SUGGESTIONS', 'List Keyword Suggestions', '/targeting/keyword_suggestions'],
 ] as const;
 export const redditReadActions = redditReads.map(([action]) => action);
+/**
+ * r25-m8-reddit-reads (round 2.5 M8, wave 1): the reads of the pinned v3 OpenAPI the captured registry never carried,
+ * [action, vendor operationId, method, path]. All run under adsread. Account-agnostic reference reads (the first nine
+ * and the two validations) run under any bound account; the rest name the account, a profile, an app, a pixel, a custom
+ * audience, a creative asset or a business that the account's own lists or record show (src/reddit-adapter.ts).
+ * Left out on purpose, with their reasons in docs/implementation/VENDOR-METHOD-COVERAGE.json: Get Me (the login's own
+ * e-mail, name and phone are personal data), Get Data Deletion Job Status (adsdatadeletion, a scope the connection
+ * never holds, and no job of AMCP's to show), the two business-wide Query reads (they name sibling ad accounts and
+ * billing the login may not hold) and the catalog family (the next package).
+ */
+const redditReferenceReads = [
+  ['LIST_INDUSTRIES', 'List Industries', 'get', '/industries'],
+  ['LIST_CARRIERS', 'List Carriers', 'get', '/targeting/carriers'],
+  ['LIST_COMMUNITIES', 'List Communities', 'get', '/targeting/communities'],
+  ['LIST_COMMUNITY_SUGGESTIONS', 'List Communities Suggestions', 'get', '/targeting/communities/suggestions'],
+  ['LIST_DEVICES', 'List Devices', 'get', '/targeting/devices'],
+  ['LIST_LANGUAGES', 'List Languages', 'get', '/targeting/languages'],
+  ['LIST_THIRD_PARTY_AUDIENCES', 'List 3rd Party Audiences', 'get', '/targeting/third_party_audiences'],
+  ['GET_THIRD_PARTY_TRACKERS', 'Get Third Party Trackers', 'get', '/third_party_trackers'],
+  ['GET_CHANNEL_PLANNING_REACH', 'Get Channel Planning Reach', 'get', '/channel_planning/reach'],
+  ['VALIDATE_GEOLOCATIONS', 'Do Geolocation Validations', 'post', '/targeting/geolocations_validations'],
+  ['VALIDATE_KEYWORDS', 'Do Keyword Validations', 'post', '/targeting/keyword_validations'],
+  ['LIST_APPS_BY_AD_ACCOUNT', 'List Apps By Ad Account', 'get', '/ad_accounts/{ad_account_id}/apps'],
+  ['GET_APP_LAST_FIRED_AT', 'Get App Last Fired At', 'get', '/apps/{app_id}/last_fired_at_report'],
+  ['GET_SKAN_AVAILABILITY', 'Get SKAdNetwork Availability', 'get', '/apps/{app_id}/skan_availability'],
+  ['GET_PIXEL_LAST_FIRED_AT', 'Get Last Fired At', 'get', '/pixels/{pixel_id}/last_fired_at'],
+  ['LIST_PIXELS_BY_BUSINESS', 'List Pixels By Business', 'get', '/businesses/{business_id}/pixels'],
+  ['GET_CUSTOM_AUDIENCE', 'Get Custom Audience', 'get', '/custom_audiences/{audience_id}'],
+  ['LIST_CREATIVE_ASSETS', 'List Creative Assets', 'get', '/profiles/{profile_id}/creative_assets'],
+  ['GET_CREATIVE_ASSET', 'Get Creative Asset', 'get', '/creative_assets/{creative_asset_id}'],
+  [
+    'LIST_CREATIVE_ASSET_UPLOADS',
+    'List Creative Asset Uploads',
+    'get',
+    '/profiles/{profile_id}/creative_assets/uploads',
+  ],
+  ['GET_CREATIVE_ASSET_UPLOAD', 'Get Creative Asset Upload', 'get', '/creative_assets/uploads/{id}'],
+] as const;
+export const redditReferenceReadActions = redditReferenceReads.map(([action]) => action);
 export function extendRedditTool(original: ToolDefinition): ToolDefinition {
   const tool = structuredClone(original),
     op = tool.operations?.find(o => o.operation === 'reddit_account_ops');
   if (op) {
-    op.argumentsSchema.properties.action.enum.push(...redditAudienceActions, ...redditReadActions);
+    op.argumentsSchema.properties.action.enum.push(
+      ...redditAudienceActions,
+      ...redditReadActions,
+      ...redditReferenceReadActions,
+    );
     op.argumentsSchema.properties.action.description =
-      'Captured account actions plus independent AMCP saved-audience create/update and planning/history read extensions.';
+      'Captured account actions plus independent AMCP saved-audience create/update and planning/history/reference read extensions.';
   }
   return tool;
 }
 let readRoutes: VendorRoute[] | undefined;
-/** The four read routes, built once from the pinned document's own request, response and parameter definitions. */
+/** The read routes, built once from the pinned document's own request, response and parameter definitions. */
 export function redditReadRoutes(): VendorRoute[] {
   if (readRoutes) return readRoutes;
   const pinned = pinnedJson('.mirror/VENDOR/reddit-v3.json'),
@@ -46,11 +89,16 @@ export function redditReadRoutes(): VendorRoute[] {
             .split('/')
             .reduce((o: JsonObject, key: string) => o[key.replaceAll('~1', '/').replaceAll('~0', '~')], document)
         : value;
-  readRoutes = redditReads.map(([action, vendorMethod, path]) => {
+  const all: readonly (readonly [string, string, string, string])[] = [
+    ...redditReads.map(([action, vendorMethod, path]) => [action, vendorMethod, 'post', path] as const),
+    ...redditReferenceReads,
+  ];
+  readRoutes = all.map(([action, vendorMethod, method, path]) => {
     const item = document.paths[path],
-      op = item?.post;
+      op = item?.[method];
     if (op?.operationId !== vendorMethod) throw new Error('Pinned Reddit read route changed: ' + action);
-    const server = new URL(document.servers[0].url);
+    const server = new URL(document.servers[0].url),
+      body = op.requestBody ? resolve(op.requestBody).content['application/json'].schema : undefined;
     return {
       gateway: 'reddit_native_action',
       operation: 'reddit_account_ops',
@@ -60,16 +108,17 @@ export function redditReadRoutes(): VendorRoute[] {
       sourceFile: 'reddit-v3',
       origin: server.origin,
       path: server.pathname + path,
-      method: 'POST',
+      method: method.toUpperCase(),
       readOnly: true,
       parameters: Object.fromEntries(
         [...(item.parameters ?? []), ...(op.parameters ?? [])]
           .map(resolve)
           .map((p: JsonObject) => [p.name, {...p, ...resolve(p.schema), location: p.in}]),
       ),
-      requestSchema: resolve(op.requestBody).content['application/json'].schema,
+      ...(body ? {requestSchema: body} : {}),
       responseSchemas: {'200': resolve(op.responses['200']).content['application/json'].schema},
-      bodyRequired: true,
+      bodyRequired: !!body,
+      // List Communities Suggestions pins no security of its own; its siblings all say adsread.
       scopes: ['adsread'],
       evidence:
         'Independent AMCP read extension, official Reddit v3 schema; locally qualified, live verification pending.',
@@ -77,7 +126,13 @@ export function redditReadRoutes(): VendorRoute[] {
   });
   return readRoutes;
 }
-const unscopedReads = new Set(['/api/v3/forecasting/bid_suggestions', '/api/v3/targeting/keyword_suggestions']);
+// The two validations take no account reference either (keywords, geolocation IDs and city names).
+const unscopedReads = new Set([
+  '/api/v3/forecasting/bid_suggestions',
+  '/api/v3/targeting/keyword_suggestions',
+  '/api/v3/targeting/keyword_validations',
+  '/api/v3/targeting/geolocations_validations',
+]);
 /**
  * Bid and keyword suggestions have no account in their path. Bid suggestions name the selected ad account in
  * data.ad_account_id (the scope guard compares it); keyword suggestions are account-agnostic and run under a selected

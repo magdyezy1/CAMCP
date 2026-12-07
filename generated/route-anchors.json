@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "b747b7141c36f365ea76894f6d7d4ae5f033dfb35e9f682418c1ec0b3e3a3752",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
+    "tools/route-anchor-documents.json": "2c655c99436cc9085c2aa7640586f483ff41246b867907888d683edc12d96959"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -176,6 +176,10 @@
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/create-an-asynchronous-copy-task-for-an-upgraded-smart-campaign/v1.3"
     },
+    "https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3"
+    },
     "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3"
@@ -191,6 +195,10 @@
     "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3": {
       "kind": "documented_url",
@@ -235,6 +243,10 @@
     "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/update-products/v1.3": {
       "kind": "documented_url",
@@ -560,18 +572,18 @@
     },
     {
       "gateway": "reddit_native_action",
-      "routes": 55,
-      "executable": 55,
-      "anchored_executable": 55,
+      "routes": 76,
+      "executable": 76,
+      "anchored_executable": 76,
       "read_unanchored": 0,
       "by_anchor_status": {
-        "vendor_spec": 55
+        "vendor_spec": 76
       },
       "executable_by_anchor_status": {
-        "vendor_spec": 55
+        "vendor_spec": 76
       },
       "target": {
-        "anchored_executable": 55,
+        "anchored_executable": 76,
         "met": true
       }
     },
@@ -596,19 +608,19 @@
     {
       "gateway": "tiktok_native_action",
       "routes": 562,
-      "executable": 412,
-      "anchored_executable": 29,
+      "executable": 415,
+      "anchored_executable": 32,
       "read_unanchored": 312,
       "by_anchor_status": {
-        "captured_only": 533,
-        "documented_url": 29
+        "captured_only": 530,
+        "documented_url": 32
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 29
+        "documented_url": 32
       },
       "target": {
-        "anchored_executable": 412,
+        "anchored_executable": 415,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -2576,24 +2588,45 @@
     "reddit_native_action/reddit_account_ops/CREATE_SAVED_AUDIENCE": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Saved Audience"}},
     "reddit_native_action/reddit_account_ops/GET_ACCOUNT_HISTORY": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Ad Account History"}},
     "reddit_native_action/reddit_account_ops/GET_AD_ACCOUNT": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Ad Account"}},
+    "reddit_native_action/reddit_account_ops/GET_APP_LAST_FIRED_AT": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get App Last Fired At"}},
     "reddit_native_action/reddit_account_ops/GET_BID_SUGGESTIONS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Generate Bid Suggestion"}},
     "reddit_native_action/reddit_account_ops/GET_BUSINESS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Business"}},
+    "reddit_native_action/reddit_account_ops/GET_CHANNEL_PLANNING_REACH": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Channel Planning Reach"}},
+    "reddit_native_action/reddit_account_ops/GET_CREATIVE_ASSET": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Creative Asset"}},
+    "reddit_native_action/reddit_account_ops/GET_CREATIVE_ASSET_UPLOAD": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Creative Asset Upload"}},
+    "reddit_native_action/reddit_account_ops/GET_CUSTOM_AUDIENCE": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Custom Audience"}},
     "reddit_native_action/reddit_account_ops/GET_DELIVERY_ESTIMATES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Audience and Delivery Estimates"}},
+    "reddit_native_action/reddit_account_ops/GET_PIXEL_LAST_FIRED_AT": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Last Fired At"}},
     "reddit_native_action/reddit_account_ops/GET_PROFILE": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Profile"}},
     "reddit_native_action/reddit_account_ops/GET_SAVED_AUDIENCE": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Saved Audience"}},
+    "reddit_native_action/reddit_account_ops/GET_SKAN_AVAILABILITY": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get SKAdNetwork Availability"}},
+    "reddit_native_action/reddit_account_ops/GET_THIRD_PARTY_TRACKERS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Third Party Trackers"}},
     "reddit_native_action/reddit_account_ops/LIST_AD_ACCOUNTS_BY_BUSINESS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Ad Accounts By Business"}},
+    "reddit_native_action/reddit_account_ops/LIST_APPS_BY_AD_ACCOUNT": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Apps By Ad Account"}},
+    "reddit_native_action/reddit_account_ops/LIST_CARRIERS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Carriers"}},
+    "reddit_native_action/reddit_account_ops/LIST_COMMUNITIES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Communities"}},
+    "reddit_native_action/reddit_account_ops/LIST_COMMUNITY_SUGGESTIONS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Communities Suggestions"}},
+    "reddit_native_action/reddit_account_ops/LIST_CREATIVE_ASSET_UPLOADS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Creative Asset Uploads"}},
+    "reddit_native_action/reddit_account_ops/LIST_CREATIVE_ASSETS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Creative Assets"}},
     "reddit_native_action/reddit_account_ops/LIST_CUSTOM_AUDIENCES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List User Custom Audiences"}},
+    "reddit_native_action/reddit_account_ops/LIST_DEVICES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Devices"}},
     "reddit_native_action/reddit_account_ops/LIST_GEOLOCATIONS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Geolocations"}},
+    "reddit_native_action/reddit_account_ops/LIST_INDUSTRIES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Industries"}},
     "reddit_native_action/reddit_account_ops/LIST_INTERESTS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Interests"}},
     "reddit_native_action/reddit_account_ops/LIST_KEYWORD_SUGGESTIONS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Keyword Suggestions"}},
+    "reddit_native_action/reddit_account_ops/LIST_LANGUAGES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Languages"}},
     "reddit_native_action/reddit_account_ops/LIST_MY_BUSINESSES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"list_my_businesses"}},
     "reddit_native_action/reddit_account_ops/LIST_PIXELS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Pixels By Ad Account"}},
+    "reddit_native_action/reddit_account_ops/LIST_PIXELS_BY_BUSINESS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Pixels By Business"}},
     "reddit_native_action/reddit_account_ops/LIST_PROFILES_BY_AD_ACCOUNT": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Profiles By Ad Account"}},
     "reddit_native_action/reddit_account_ops/LIST_PROFILES_BY_BUSINESS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Profiles By Business"}},
     "reddit_native_action/reddit_account_ops/LIST_SAVED_AUDIENCES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Saved Audiences"}},
+    "reddit_native_action/reddit_account_ops/LIST_THIRD_PARTY_AUDIENCES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List 3rd Party Audiences"}},
     "reddit_native_action/reddit_account_ops/LIST_TIME_ZONES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Time Zones"}},
     "reddit_native_action/reddit_account_ops/SEARCH_COMMUNITIES": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Search Communities"}},
     "reddit_native_action/reddit_account_ops/UPDATE_SAVED_AUDIENCE": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Saved Audience"}},
+    "reddit_native_action/reddit_account_ops/VALIDATE_GEOLOCATIONS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Do Geolocation Validations"}},
+    "reddit_native_action/reddit_account_ops/VALIDATE_KEYWORDS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Do Keyword Validations"}},
     "reddit_native_action/reddit_billing_ops/GET_CHILD_FUNDING_INSTRUMENTS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Child Funding Instruments"}},
     "reddit_native_action/reddit_billing_ops/LIST_FUNDING_INSTRUMENTS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Funding Instruments"}},
     "reddit_native_action/reddit_campaign_ops/CREATE_AD": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Ad"}},
@@ -3404,11 +3437,11 @@
     "tiktok_native_action//tiktok_oauth2_access_token_tip_sdk_renew": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0009.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_oauth2_access_token_tip_sdk_validate": {"status":"unqualified_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0009.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_offline_batch": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_offline_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_offline_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_offline_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-an-offline-event-set/v1.3","checked_at":"2026-12-07"}},
+    "tiktok_native_action//tiktok_offline_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-an-offline-event-set/v1.3","checked_at":"2026-12-07"}},
     "tiktok_native_action//tiktok_offline_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_offline_track": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_offline_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_offline_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-an-offline-event-set/v1.3","checked_at":"2026-12-07"}},
     "tiktok_native_action//tiktok_optimizer_rule_batch_bind_get": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_optimizer_rule_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_optimizer_rule_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0004.json","reason":"captured_catalog_only"}},

@@ -178,6 +178,14 @@
       }
     },
     {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_offline_create",
+        "account_id": "123",
+        "payload": {"name":"in_store_purchases","auto_tracking":false}
+      }
+    },
+    {
       "gateway": "x_ads_native_action",
       "arguments": {
         "action": "x_stats_jobs_accounts_account_id_post",
