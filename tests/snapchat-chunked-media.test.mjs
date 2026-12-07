@@ -6,6 +6,8 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {ReportingOverview} from '../dist/src/reporting-overview.js';
+import {ReportWorker} from '../dist/src/worker.js';
 
 /**
  * Snapchat chunked media upload, Ads API "Media" (Upload large media files, checked 2026-09-27): files over 32 MB are sent with
@@ -337,6 +339,61 @@ test('an existing_media_id review runs at minute 20 after its observation lapsed
     const refused = await f.service.call(gone.data.next_call.tool, gone.data.next_call.arguments, actor);
     assert.equal(refused.error?.code, 'RESOURCE_SCOPE_REQUIRED', JSON.stringify(refused).slice(0, 400));
     assert.equal(posts(), sent, 'nothing was sent for the expired or the moved review');
+  } finally {
+    Date.now = real;
+    f.close();
+  }
+});
+
+// A review the worker executes (execute_async) is renewed like a direct execute: the worker calls amcp_media through the service, which carries the renewer.
+test('a queued existing_media_id review run by the worker at minute 20 after its observation lapsed completes; an unlisted media is still refused', async () => {
+  const real = Date.now,
+    f = fixture(mp4(33_000_000)),
+    worker = new ReportWorker(
+      f.store,
+      async () => ({}),
+      (t, k, i) => new ReportingOverview(f.service).work(t, k, i),
+    );
+  const queue = async () => {
+    const p = ok(
+      await f.service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway,
+          arguments: {
+            action: 'snapchat_media_multipart_upload_init',
+            account_id: '123',
+            params: {media_id: 'm-9'},
+            payload: {url: link, name: 'Reviewed video'},
+          },
+        },
+        actor,
+      ),
+    );
+    ok(await f.call({action: 'execute_async', review_id: p.data.review_id, idempotency_key: p.data.idempotency_key, confirmed: true}));
+    return p;
+  };
+  const run = async () => {
+    f.store.db.prepare("UPDATE jobs SET available_at=0 WHERE state='queued'").run();
+    await worker.once();
+    return f.store.db.prepare('SELECT state FROM jobs ORDER BY rowid DESC LIMIT 1').get().state;
+  };
+  try {
+    f.own('m-9');
+    await queue();
+    f.lapse();
+    Date.now = () => real() + 20 * 60000;
+    assert.equal(await run(), 'complete');
+    assert.equal(f.media.get('m-9').status, 'READY');
+    Date.now = real;
+    f.media.get('m-9').status = 'PENDING_UPLOAD';
+    await queue();
+    const sent = f.calls.filter(c => c.method === 'POST').length;
+    f.lapse();
+    f.unlisted.add('m-9');
+    assert.notEqual(await run(), 'complete');
+    assert.equal(f.calls.filter(c => c.method === 'POST').length, sent, 'nothing was sent for the unlisted media');
   } finally {
     Date.now = real;
     f.close();
