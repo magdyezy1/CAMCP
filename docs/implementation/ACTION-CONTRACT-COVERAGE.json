@@ -10,7 +10,7 @@
       "generated/apple-platform-v1-models.json": "47933c604b2a34950effbdab18b2ac709046b390a42153adb8d9171590edd65c",
       "generated/microsoft-summary.json": "e04f1b1b116921d36c5f93edf97afb54b85abbefff611b5576c512eaa4d98cb5",
       "generated/registry.json": "cf5c03c51e57d9a80c18ac83ca0ead24f2fd4ddb674779d99869a33b31119e09",
-      "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
+      "generated/vendor-routes.json": "b747b7141c36f365ea76894f6d7d4ae5f033dfb35e9f682418c1ec0b3e3a3752",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
       "tools/route-anchor-documents.json": "deae279013ef9ac0aef190b50d1de99bc8aa65ed0178e071854de39aae1b312a"
@@ -109,10 +109,10 @@
     },
     {
       "gateway": "ga4_native_action",
-      "actions": 24,
+      "actions": 46,
       "counts": {
         "local_workflow": 3,
-        "native_read": 16,
+        "native_read": 38,
         "reviewed_write_family": 2,
         "unmapped": 3
       },
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3270,
-    "pinned": 3168,
-    "locally_qualified": 2666,
+    "catalog": 3292,
+    "pinned": 3190,
+    "locally_qualified": 2688,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -12098,6 +12098,512 @@
       "anchor": {
         "source": "ga4-admin-v1beta",
         "method": "analyticsadmin.accountSummaries.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_account",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.accounts.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_conversion_event",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.conversionEvents.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_custom_dimension",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customDimensions.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_custom_metric",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customMetrics.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_data_retention_settings",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.getDataRetentionSettings"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_data_sharing_settings",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.accounts.getDataSharingSettings"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_data_stream",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.dataStreams.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_key_event",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.keyEvents.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_measurement_protocol_secret",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.dataStreams.measurementProtocolSecrets.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_property",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.get"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_conversion_events",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/conversionEvents",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.conversionEvents.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_custom_dimensions",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/customDimensions",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customDimensions.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_custom_metrics",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/customMetrics",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customMetrics.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_data_streams",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/dataStreams",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.dataStreams.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_firebase_links",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/firebaseLinks",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.firebaseLinks.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_google_ads_links",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/googleAdsLinks",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.googleAdsLinks.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_key_events",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/keyEvents",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.keyEvents.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_measurement_protocol_secrets",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/{+parent}/measurementProtocolSecrets",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.dataStreams.measurementProtocolSecrets.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_properties",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1beta/properties",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.list"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_run_access_report_account",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+entity}:runAccessReport",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.accounts.runAccessReport"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_run_access_report_property",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+entity}:runAccessReport",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.runAccessReport"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_search_change_history_events",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+account}:searchChangeHistoryEvents",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-campaign-report.test.ts",
+        "tests/measurement-writes.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.accounts.searchChangeHistoryEvents"
       }
     },
     {

@@ -37,7 +37,8 @@ test('all generated delegated routes retain their official discovery method and 
     assert.equal(r.evidence, 'VENDOR_DOCUMENTED_INDEPENDENT_MAPPING');
     covered++;
   }
-  assert.equal(covered, 342); // Three exact 2026.01 Criteo DSP report mappings.
+  // Three exact 2026.01 Criteo DSP report mappings; r25-m7-ga4-reads adds the 22 GA4 Admin reads (342 -> 364).
+  assert.equal(covered, 364);
   const names = new Set(compiler.data.routes.map(r => r.gateway + '/' + r.operation + '/' + r.action));
   assert.equal(names.size, covered);
 });
@@ -101,7 +102,8 @@ test('every JSON-capable route compiles an official path fixture without a netwo
     assert.equal(p.readOnly, r.readOnly);
     count++;
   }
-  assert.equal(count, 341);
+  // r25-m7-ga4-reads: +22 GA4 Admin v1beta reads (341 -> 363); the property checked is unchanged, every route still compiles.
+  assert.equal(count, 363);
 });
 
 // Minimal schema fixtures exercise template expansion only; focused tests below

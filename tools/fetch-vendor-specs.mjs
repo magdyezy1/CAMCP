@@ -228,6 +228,32 @@ for (const [operation, action, file, method, readOnly] of [
 ])
   add(ga4, operation, action, file, data + method, readOnly);
 add(ga4, 'ga4_list_properties', '', 'ga4-admin-v1beta', 'analyticsadmin.accountSummaries.list', true);
+// R2.5 M7 wave 1: the property-scoped Admin API v1beta reads (src/ga4-admin-reads.ts says which methods stay unmapped and why).
+for (const [action, method] of [
+  ['admin_get_property', 'properties.get'],
+  ['admin_get_data_retention_settings', 'properties.getDataRetentionSettings'],
+  ['admin_list_key_events', 'properties.keyEvents.list'],
+  ['admin_get_key_event', 'properties.keyEvents.get'],
+  ['admin_list_conversion_events', 'properties.conversionEvents.list'],
+  ['admin_get_conversion_event', 'properties.conversionEvents.get'],
+  ['admin_list_custom_dimensions', 'properties.customDimensions.list'],
+  ['admin_get_custom_dimension', 'properties.customDimensions.get'],
+  ['admin_list_custom_metrics', 'properties.customMetrics.list'],
+  ['admin_get_custom_metric', 'properties.customMetrics.get'],
+  ['admin_list_data_streams', 'properties.dataStreams.list'],
+  ['admin_get_data_stream', 'properties.dataStreams.get'],
+  ['admin_list_measurement_protocol_secrets', 'properties.dataStreams.measurementProtocolSecrets.list'],
+  ['admin_get_measurement_protocol_secret', 'properties.dataStreams.measurementProtocolSecrets.get'],
+  ['admin_list_firebase_links', 'properties.firebaseLinks.list'],
+  ['admin_list_google_ads_links', 'properties.googleAdsLinks.list'],
+  ['admin_get_account', 'accounts.get'],
+  ['admin_get_data_sharing_settings', 'accounts.getDataSharingSettings'],
+  ['admin_list_properties', 'properties.list'],
+  ['admin_search_change_history_events', 'accounts.searchChangeHistoryEvents'],
+  ['admin_run_access_report_account', 'accounts.runAccessReport'],
+  ['admin_run_access_report_property', 'properties.runAccessReport'],
+])
+  add(ga4, 'ga4_metadata_ops', action, 'ga4-admin-v1beta', 'analyticsadmin.' + method, true);
 
 const gsc = 'google_search_console_native_action';
 for (const [action, method] of Object.entries({
