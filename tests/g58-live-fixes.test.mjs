@@ -9,6 +9,7 @@ import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {Introspection} from '../dist/src/introspection.js';
 import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
+import {providerHooks} from '../dist/src/provider-hooks.js';
 import {providerRefusal} from '../dist/src/provider-error-taxonomy.js';
 import {redditReadPage} from '../dist/src/reddit-extensions.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
@@ -169,6 +170,7 @@ test('List My Businesses shows nothing no account proves, and an unknown envelop
   const shown = redditReadPage(plan, page, {accounts: ['t2_allowed'], owns: () => false});
   assert.deepEqual(shown.data.data, []);
   assert.equal(shown.data.withheld.businesses, 2);
+  assert.match(shown.data.how_to_show, /Read GET_AD_ACCOUNT/);
   const one = redditReadPage(plan, page, {
     accounts: ['t2_allowed'],
     owns: (a, r) => a === 't2_allowed' && r === 'businesses/b2',
@@ -177,6 +179,7 @@ test('List My Businesses shows nothing no account proves, and an unknown envelop
     one.data.data.map(b => b.id),
     ['b2'],
   );
+  assert.equal(one.data.how_to_show, undefined);
   assert.throws(() => redditReadPage(plan, {data: {}}, {accounts: [], owns: () => false}), MirrorError);
 });
 
@@ -257,8 +260,10 @@ test('a provider sentence is marked untrusted, and the request remedy points onl
 
 // ---- Item 5: GA4 help ---------------------------------------------------------------------------------------------------------
 
-test('the GA4 metadata operation says the Measurement Protocol secret reads need a higher property role', () => {
-  const tool = new Registry().tools.get('ga4_native_action'),
-    description = JSON.stringify(tool);
-  assert.match(description, /Measurement Protocol secret reads need a higher property role than read access/);
+test('the Measurement Protocol role note is in operation help only, never in the tool definition tools/list carries', () => {
+  const tool = JSON.stringify(new Registry().tools.get('ga4_native_action'));
+  assert.doesNotMatch(tool, /higher GA4 property role/);
+  const notes = providerHooks('ga4_native_action').listing.operationNotes;
+  assert.match(notes('ga4_metadata_ops').join(' '), /higher GA4 property role than read access/);
+  assert.equal(notes('ga4_report_ops'), undefined);
 });

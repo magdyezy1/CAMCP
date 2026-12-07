@@ -36,6 +36,10 @@ export const ga4AdminReads = [
   ['admin_run_access_report_property', 'properties.runAccessReport'],
 ] as const;
 export const ga4AdminReadActions: readonly string[] = ga4AdminReads.map(([action]) => action);
+/** Operation help only (amcp_tool_help), not tools/list: a note every client would pay for on every connection is too costly for a one-read note (lead, 2026-12-07). */
+export const ga4OperationNotes: readonly string[] = Object.freeze([
+  'The Measurement Protocol secret reads (admin_list_measurement_protocol_secrets, admin_get_measurement_protocol_secret) need a higher GA4 property role than read access. Google answers 403 "caller does not have permission" otherwise; AMCP gives the generic 403 advice because a bare 403 is never guessed.',
+]);
 
 /** The operation's schema with the Admin reads: the captured schema stays as it is, a copy is extended. */
 export function extendGa4Tool(original: ToolDefinition): ToolDefinition {
@@ -66,7 +70,7 @@ export function extendGa4Tool(original: ToolDefinition): ToolDefinition {
     };
     op.description =
       op.description +
-      ' admin_* actions read the Admin API: one property (properties, data retention, key and conversion events, custom dimensions and metrics, data streams, Measurement Protocol secrets, Firebase and Google Ads links, access report) or an account the login lists (admin_get_account, admin_get_data_sharing_settings, admin_list_properties with request:{filter:"parent:accounts/{account}"}, change history, access report); property is always required. Lists take request:{pageSize,pageToken}. Measurement Protocol secret values, Google Ads link creator e-mail addresses, and every e-mail address or IP address in change history and access reports are never returned. The Measurement Protocol secret reads need a higher property role than read access (Google answers 403 otherwise).';
+      ' admin_* actions read the Admin API: one property (properties, data retention, key and conversion events, custom dimensions and metrics, data streams, Measurement Protocol secrets, Firebase and Google Ads links, access report) or an account the login lists (admin_get_account, admin_get_data_sharing_settings, admin_list_properties with request:{filter:"parent:accounts/{account}"}, change history, access report); property is always required. Lists take request:{pageSize,pageToken}. Measurement Protocol secret values, Google Ads link creator e-mail addresses, and every e-mail address or IP address in change history and access reports are never returned.';
   }
   return tool;
 }

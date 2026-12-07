@@ -434,6 +434,13 @@ export function redditReadPage(
           businesses: rows.length - mine.length,
           reason: 'not_the_business_of_an_ad_account_you_can_see_in_amcp',
         },
+        // Every account this actor sees on the login counts (viewer.accounts); none has had its business observed yet (lead, 2026-12-07).
+        ...(rows.length && !mine.length
+          ? {
+              how_to_show:
+                'No business of an ad account you can see has been observed yet. Read GET_AD_ACCOUNT (reddit_account_ops) for an ad account, then list again: its business appears.',
+            }
+          : {}),
         personal_data: {member_identity: 'removed'},
       },
     };

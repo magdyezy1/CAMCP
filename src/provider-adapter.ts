@@ -2427,6 +2427,8 @@ export interface CatalogListing {
   describe?(action: Action): JsonObject | undefined;
   /** Lines DESCRIBE_ACTION adds to any answer for an action (`amcp_notes`); the captured description itself stays as captured. */
   notes?(action: Action): readonly string[] | undefined;
+  /** Lines amcp_tool_help adds to the help of one operation of the gateway (`amcp_notes`); never in tools/list. */
+  operationNotes?(operation: string): readonly string[] | undefined;
   /** LIST_ACTIONS' page size when neither the call nor the schema names one (50 without). */
   readonly defaultLimit?: number;
   /**

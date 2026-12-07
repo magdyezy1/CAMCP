@@ -12,7 +12,7 @@ import {measurementVerificationPhase} from './measurement-writes.js';
 import {ga4TestProperties, saveGa4TestProperty} from './measurement-test-properties.js';
 import {usageNotExposed} from './provider-usage.js';
 import {googleInvalidArgument, googleRpcTokens} from './google-rpc-errors.js';
-import {extendGa4Tool, ga4AccessReportGuard, ga4AccountScope} from './ga4-admin-reads.js';
+import {extendGa4Tool, ga4AccessReportGuard, ga4AccountScope, ga4OperationNotes} from './ga4-admin-reads.js';
 
 /**
  * Wave 4c (transport and catalog): GA4's part of the delegated compiler (src/delegated-native.ts). Its body is the
@@ -176,6 +176,10 @@ export const ga4Hooks: ProviderHooks = Object.freeze({
       'Google Analytics 4 gateway for properties, metadata, reports, asynchronous report tasks and audience exports.',
     connectedOnWebsite: true as const,
     delegatedWrites: true as const,
+  }),
+  // The Measurement Protocol secret reads' role note, in operation help only (r25-g58-live-fixes; never in tools/list).
+  listing: Object.freeze({
+    operationNotes: (operation: string) => (operation === 'ga4_metadata_ops' ? ga4OperationNotes : undefined),
   }),
   ownerSetting: Object.freeze({
     field: 'ga4_test_properties',
