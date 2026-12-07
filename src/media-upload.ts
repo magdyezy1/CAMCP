@@ -5,7 +5,7 @@ import {MirrorError} from './errors.js';
 import {askModeFill, reviewApprovalPolicy, unlistedFlagRefusal} from './write-approval.js';
 import {fail} from './family-kit.js';
 import {violationSet} from './violation-set.js';
-import {reviewWindowMs, singleReviewWindowMs} from './review-window.js';
+import {groupRenewer, reviewWindowMs, singleReviewWindowMs} from './review-window.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
 import {Store, MEDIA_LEASE_MS} from './store.js';
@@ -1876,14 +1876,8 @@ export class MediaUploadService {
     const c = this.access(actor, input.platform, account, input.connection_id),
       reviewId = randomUUID();
     // A member of prepare_batch is a group's part: it gets the group window (src/review-window.ts), a single upload review the single window (both 30
-    // minutes since 2026-12-07). A review that reuses a media ID already in the provider is checked at execute against that ID's five-minute ownership
-    // observation, which nothing renews here, so it stays at five minutes, the observation's life (r25-review-window, review S3-1).
-    let expires =
-      Date.now() +
-      Math.min(
-        reviewWindowMs(undefined, this.batchRun.getStore() === true),
-        input.existing_media_id === undefined ? Infinity : 300000,
-      );
+    // minutes since 2026-12-07, owner: every review, existing_media_id included; its execute renews a lapsed ownership observation, see `send`).
+    let expires = Date.now() + reviewWindowMs(undefined, this.batchRun.getStore() === true);
     if (
       input.platform === 'linkedin' &&
       typeof input.owner_urn === 'string' &&
@@ -2411,7 +2405,26 @@ export class MediaUploadService {
       auth = await this.credentials.get(c),
       current = this.access(actor, p.platform, p.account_id, p.connection_id);
     this.ownerScope(p, current);
-    if (p.existing_media_id) new ScopeGuard(this.registry, this.store).authorize(p.read, current);
+    if (p.existing_media_id) {
+      // A review lasts 30 minutes, longer than the five-minute ownership observation of the media: a lapse is renewed from the account's own
+      // list, read-only, as for a write (src/review-window.ts); a media ID the account no longer lists stays refused.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          new ScopeGuard(this.registry, this.store).authorize(p.read, current);
+          break;
+        } catch (e) {
+          const renew = groupRenewer();
+          if (
+            !renew ||
+            attempt >= 1 ||
+            !(e instanceof MirrorError) ||
+            e.code !== 'RESOURCE_SCOPE_REQUIRED' ||
+            !(await renew(e.details as JsonObject, p.connection_id))
+          )
+            throw e;
+        }
+      }
+    }
     if (
       !options.readOnly &&
       this.executionContext.getStore() !== undefined &&

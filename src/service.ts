@@ -736,7 +736,10 @@ export class MirrorService {
           mediaNext(
             input.action === 'asset_usage'
               ? await this.assetUsage(input, actor, call)
-              : await this.media().call(input, actor),
+              : await duringGroupPart(
+                  (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+                  () => this.media().call(input, actor),
+                ),
           ),
           requestId,
           start,
@@ -1626,7 +1629,12 @@ export class MirrorService {
         input.spend_change_confirmed !== undefined
       )
         throw new MirrorError('INVALID_ARGUMENT', 'Media execution uses only its frozen review and confirmation.');
-      return this.media_(await this.media().call(input, actor));
+      return this.media_(
+        await duringGroupPart(
+          (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+          () => this.media().call(input, actor),
+        ),
+      );
     }
     // One approval for a list longer than one native call takes: parts of 25, each an ordinary review (owner item 4).
     const groups = this.writeGroups();
