@@ -10100,7 +10100,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10184,7 +10184,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10232,7 +10232,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10396,7 +10396,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10481,7 +10481,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10529,7 +10529,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10720,7 +10720,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10807,7 +10807,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -10855,7 +10855,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11050,7 +11050,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11133,7 +11133,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11181,7 +11181,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11345,7 +11345,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11428,7 +11428,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11476,7 +11476,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11554,7 +11554,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11637,7 +11637,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11685,7 +11685,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11760,7 +11760,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11843,7 +11843,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11891,7 +11891,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -11943,7 +11943,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12145,7 +12145,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12228,7 +12228,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12297,7 +12297,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12345,7 +12345,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/pollgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12488,7 +12488,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12571,7 +12571,7 @@
         "method": "POST",
         "url": "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit",
         "page": "https://learn.microsoft.com/en-us/advertising/reporting-service/submitgeneratereport?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
@@ -12620,7 +12620,7 @@
         "method": "POST",
         "url": "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Account/Query",
         "page": "https://learn.microsoft.com/en-us/advertising/customer-management-service/getaccount?view=bingads-13",
-        "source_sha256": "be1aa0e3e2e75181761a8f968266bb6c070516ae799fd425a5ab34f1f1f25eed"
+        "source_sha256": "4cbd89b94f081ed70b575f7fdfe800e238eb4385b16a75c58d4e49ba79884435"
        },
        "validation": "REST (JSON) method, URL and top-level fields match Microsoft Learn; WSDL types and fields correspond. JSON arrays and polymorphism require independent adapter tests",
        "live_qualification": "unverified"
