@@ -129,7 +129,9 @@ export function collectViolations(
       violations_omitted: _o,
       ...rest
     } = e.details;
-    const deep = ruleFieldOf.get(e);
+    let deep = ruleFieldOf.get(e);
+    // A rule named relative to an element of a list (GTM's `changeStatus` under `changes[0]`) keeps the element's index in front.
+    if (deep !== undefined && field?.endsWith(']') && !deep.startsWith(field)) deep = field + '.' + deep;
     found.push({
       // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field); a nested
       // set's lone refusal brings the deepest rule name it knew.

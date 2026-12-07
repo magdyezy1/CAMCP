@@ -37,6 +37,17 @@ for (const loneAsOld of [true, false])
     assert.equal(e.details.field, 'items[0].leaf');
   });
 
+test('a nested rule named relative to a list element keeps the element index (Tag Manager changeStatus under changes[0])', () => {
+  const outer = violationSet('INVALID_X');
+  outer.rule('changes[0]', nestedLone(true, 'changeStatus'));
+  outer.rule('changes[1]', refuse);
+  const e = caught(() => outer.done());
+  assert.deepEqual(
+    e.details.violations.map(v => v.field),
+    ['changes[0].changeStatus', 'changes[1]'],
+  );
+});
+
 test('a nested lone refusal folded alone by an outer loneAsOld set still answers without a field', () => {
   const outer = violationSet('INVALID_X', [], true);
   outer.rule('items[0]', nestedLone(true, 'items[0].leaf'));
