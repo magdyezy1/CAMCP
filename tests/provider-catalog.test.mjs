@@ -75,6 +75,8 @@ test('the providers’ catalog hooks: frozen, of the contract, and each tool ext
     adjust_native_action: 'adjust_native_action',
     amcp_native_action: 'meta_native_action',
     dv360_native_action: 'dv360_native_action',
+    // r25-m7-ga4-reads: GA4 extends ga4_metadata_ops with the Admin API reads.
+    ga4_native_action: 'ga4_native_action',
     google_business_native_action: 'google_business_native_action',
     reddit_native_action: 'reddit_native_action',
     x_ads_native_action: 'x_ads_native_action',

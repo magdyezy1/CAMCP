@@ -58,6 +58,7 @@ import {linkedInConversionEvidence} from './linkedin-conversion-evidence.js';
 import {measurementGoogleGoals} from './measurement-google-goals.js';
 import {googleChangeHistory} from './google-change-history.js';
 import {ga4AdminConfig} from './ga4-admin-config.js';
+import {ga4AdminPage} from './ga4-admin-reads.js';
 import {measurementLedger} from './measurement-ledger.js';
 import {trackingGaps} from './measurement-tracking-gaps.js';
 import {wooCommerceSource, type WooCommerceRequest} from './woocommerce-source.js';
@@ -437,6 +438,9 @@ export const nativeReadSteps = Object.freeze({
     if (redditAccountHistoryRead(p)) return {data: projectRedditAccountHistory(result.data)};
     // The same for Meta's account activity: who made a change is personal data (r25-fr-meta-reads A5).
     if (metaActivitiesRead(p)) return {data: projectMetaActivities(result.data)};
+    // R2.5 M7: a GA4 Measurement Protocol secret's value and a Google Ads link's creator e-mail address never leave it.
+    const ga4Admin = ga4AdminPage(p, result.data);
+    if (ga4Admin) return ga4Admin;
     if (p.gateway === microsoftGateway) validateMicrosoftResponse(p, result);
     if (placeActionReadKind(p)) return {data: placeActionReadResult(p, result.data, result.status)};
     return undefined;

@@ -5712,6 +5712,2589 @@
     {
       "gateway": "ga4_native_action",
       "operation": "ga4_metadata_ops",
+      "action": "admin_get_account",
+      "vendorMethod": "analyticsadmin.accounts.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "description": "Required. The name of the account to lookup. Format: accounts/{account} Example: \"accounts/100\"",
+          "location": "path",
+          "required": true,
+          "type": "string",
+          "pattern": "^accounts/[^/]+$"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_conversion_event",
+      "vendorMethod": "analyticsadmin.properties.conversionEvents.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "type": "string",
+          "description": "Required. The resource name of the conversion event to retrieve. Format: properties/{property}/conversionEvents/{conversion_event} Example: \"properties/123/conversionEvents/456\"",
+          "pattern": "^properties/[^/]+/conversionEvents/[^/]+$",
+          "required": true,
+          "location": "path"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_custom_dimension",
+      "vendorMethod": "analyticsadmin.properties.customDimensions.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "type": "string",
+          "required": true,
+          "description": "Required. The name of the CustomDimension to get. Example format: properties/1234/customDimensions/5678",
+          "pattern": "^properties/[^/]+/customDimensions/[^/]+$"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_custom_metric",
+      "vendorMethod": "analyticsadmin.properties.customMetrics.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "description": "Required. The name of the CustomMetric to get. Example format: properties/1234/customMetrics/5678",
+          "type": "string",
+          "required": true,
+          "pattern": "^properties/[^/]+/customMetrics/[^/]+$"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_data_retention_settings",
+      "vendorMethod": "analyticsadmin.properties.getDataRetentionSettings",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "type": "string",
+          "description": "Required. The name of the settings to lookup. Format: properties/{property}/dataRetentionSettings Example: \"properties/1000/dataRetentionSettings\"",
+          "location": "path",
+          "pattern": "^properties/[^/]+/dataRetentionSettings$",
+          "required": true
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_data_sharing_settings",
+      "vendorMethod": "analyticsadmin.accounts.getDataSharingSettings",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "required": true,
+          "description": "Required. The name of the settings to lookup. Format: accounts/{account}/dataSharingSettings Example: `accounts/1000/dataSharingSettings`",
+          "type": "string",
+          "pattern": "^accounts/[^/]+/dataSharingSettings$"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_data_stream",
+      "vendorMethod": "analyticsadmin.properties.dataStreams.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "type": "string",
+          "required": true,
+          "description": "Required. The name of the DataStream to get. Example format: properties/1234/dataStreams/5678",
+          "pattern": "^properties/[^/]+/dataStreams/[^/]+$"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_key_event",
+      "vendorMethod": "analyticsadmin.properties.keyEvents.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "description": "Required. The resource name of the Key Event to retrieve. Format: properties/{property}/keyEvents/{key_event} Example: \"properties/123/keyEvents/456\"",
+          "type": "string",
+          "required": true,
+          "pattern": "^properties/[^/]+/keyEvents/[^/]+$"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_measurement_protocol_secret",
+      "vendorMethod": "analyticsadmin.properties.dataStreams.measurementProtocolSecrets.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^properties/[^/]+/dataStreams/[^/]+/measurementProtocolSecrets/[^/]+$",
+          "required": true,
+          "location": "path",
+          "description": "Required. The name of the measurement protocol secret to lookup. Format: properties/{property}/dataStreams/{dataStream}/measurementProtocolSecrets/{measurementProtocolSecret}"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_get_property",
+      "vendorMethod": "analyticsadmin.properties.get",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "description": "Required. The name of the property to lookup. Format: properties/{property_id} Example: \"properties/1000\"",
+          "required": true,
+          "pattern": "^properties/[^/]+$",
+          "type": "string"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_conversion_events",
+      "vendorMethod": "analyticsadmin.properties.conversionEvents.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/conversionEvents",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "location": "path",
+          "required": true,
+          "type": "string",
+          "description": "Required. The resource name of the parent property. Example: 'properties/123'",
+          "pattern": "^properties/[^/]+$"
+        },
+        "pageSize": {
+          "location": "query",
+          "format": "int32",
+          "type": "integer",
+          "description": "Optional. The maximum number of resources to return. If unspecified, at most 50 resources will be returned. The maximum value is 200; (higher values will be coerced to the maximum)"
+        },
+        "pageToken": {
+          "description": "Optional. A page token, received from a previous `ListConversionEvents` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListConversionEvents` must match the call that provided the page token.",
+          "type": "string",
+          "location": "query"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_custom_dimensions",
+      "vendorMethod": "analyticsadmin.properties.customDimensions.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/customDimensions",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "pattern": "^properties/[^/]+$",
+          "required": true,
+          "description": "Required. Example format: properties/1234",
+          "type": "string",
+          "location": "path"
+        },
+        "pageToken": {
+          "location": "query",
+          "type": "string",
+          "description": "Optional. A page token, received from a previous `ListCustomDimensions` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListCustomDimensions` must match the call that provided the page token."
+        },
+        "pageSize": {
+          "format": "int32",
+          "description": "Optional. The maximum number of resources to return. If unspecified, at most 50 resources will be returned. The maximum value is 200 (higher values will be coerced to the maximum).",
+          "location": "query",
+          "type": "integer"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_custom_metrics",
+      "vendorMethod": "analyticsadmin.properties.customMetrics.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/customMetrics",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "description": "Required. Example format: properties/1234",
+          "location": "path",
+          "required": true,
+          "pattern": "^properties/[^/]+$",
+          "type": "string"
+        },
+        "pageToken": {
+          "description": "A page token, received from a previous `ListCustomMetrics` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListCustomMetrics` must match the call that provided the page token.",
+          "location": "query",
+          "type": "string"
+        },
+        "pageSize": {
+          "location": "query",
+          "format": "int32",
+          "description": "The maximum number of resources to return. If unspecified, at most 50 resources will be returned. The maximum value is 200 (higher values will be coerced to the maximum).",
+          "type": "integer"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_data_streams",
+      "vendorMethod": "analyticsadmin.properties.dataStreams.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/dataStreams",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "pageToken": {
+          "type": "string",
+          "description": "A page token, received from a previous `ListDataStreams` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListDataStreams` must match the call that provided the page token.",
+          "location": "query"
+        },
+        "pageSize": {
+          "format": "int32",
+          "description": "The maximum number of resources to return. If unspecified, at most 50 resources will be returned. The maximum value is 200 (higher values will be coerced to the maximum).",
+          "location": "query",
+          "type": "integer"
+        },
+        "parent": {
+          "description": "Required. Example format: properties/1234",
+          "type": "string",
+          "pattern": "^properties/[^/]+$",
+          "required": true,
+          "location": "path"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_firebase_links",
+      "vendorMethod": "analyticsadmin.properties.firebaseLinks.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/firebaseLinks",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "pageSize": {
+          "description": "Optional. The maximum number of resources to return. The service may return fewer than this value, even if there are additional pages. If unspecified, at most 50 resources will be returned. The maximum value is 200; (higher values will be coerced to the maximum)",
+          "location": "query",
+          "format": "int32",
+          "type": "integer"
+        },
+        "parent": {
+          "pattern": "^properties/[^/]+$",
+          "location": "path",
+          "description": "Required. Format: properties/{property_id} Example: `properties/1234`",
+          "required": true,
+          "type": "string"
+        },
+        "pageToken": {
+          "description": "Optional. A page token, received from a previous `ListFirebaseLinks` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListFirebaseLinks` must match the call that provided the page token.",
+          "location": "query",
+          "type": "string"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_google_ads_links",
+      "vendorMethod": "analyticsadmin.properties.googleAdsLinks.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/googleAdsLinks",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "pageSize": {
+          "location": "query",
+          "description": "Optional. The maximum number of resources to return. If unspecified, at most 50 resources will be returned. The maximum value is 200 (higher values will be coerced to the maximum).",
+          "type": "integer",
+          "format": "int32"
+        },
+        "pageToken": {
+          "description": "Optional. A page token, received from a previous `ListGoogleAdsLinks` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListGoogleAdsLinks` must match the call that provided the page token.",
+          "location": "query",
+          "type": "string"
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^properties/[^/]+$",
+          "location": "path",
+          "description": "Required. Example format: properties/1234",
+          "required": true
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_key_events",
+      "vendorMethod": "analyticsadmin.properties.keyEvents.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/keyEvents",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Optional. The maximum number of resources to return. If unspecified, at most 50 resources will be returned. The maximum value is 200; (higher values will be coerced to the maximum)",
+          "location": "query"
+        },
+        "parent": {
+          "description": "Required. The resource name of the parent property. Example: 'properties/123'",
+          "type": "string",
+          "pattern": "^properties/[^/]+$",
+          "required": true,
+          "location": "path"
+        },
+        "pageToken": {
+          "location": "query",
+          "description": "Optional. A page token, received from a previous `ListKeyEvents` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListKeyEvents` must match the call that provided the page token.",
+          "type": "string"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_measurement_protocol_secrets",
+      "vendorMethod": "analyticsadmin.properties.dataStreams.measurementProtocolSecrets.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/measurementProtocolSecrets",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "pageSize": {
+          "description": "Optional. The maximum number of resources to return. If unspecified, at most 10 resources will be returned. The maximum value is 10. Higher values will be coerced to the maximum.",
+          "location": "query",
+          "type": "integer",
+          "format": "int32"
+        },
+        "parent": {
+          "required": true,
+          "description": "Required. The resource name of the parent stream. Format: properties/{property}/dataStreams/{dataStream}/measurementProtocolSecrets",
+          "location": "path",
+          "pattern": "^properties/[^/]+/dataStreams/[^/]+$",
+          "type": "string"
+        },
+        "pageToken": {
+          "type": "string",
+          "description": "Optional. A page token, received from a previous `ListMeasurementProtocolSecrets` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListMeasurementProtocolSecrets` must match the call that provided the page token.",
+          "location": "query"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_list_properties",
+      "vendorMethod": "analyticsadmin.properties.list",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/properties",
+      "method": "GET",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "pageToken": {
+          "description": "Optional. A page token, received from a previous `ListProperties` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `ListProperties` must match the call that provided the page token.",
+          "location": "query",
+          "type": "string"
+        },
+        "showDeleted": {
+          "description": "Whether to include soft-deleted (ie: \"trashed\") Properties in the results. Properties can be inspected to determine whether they are deleted or not.",
+          "location": "query",
+          "type": "boolean"
+        },
+        "pageSize": {
+          "description": "Optional. The maximum number of resources to return. The service may return fewer than this value, even if there are additional pages. If unspecified, at most 50 resources will be returned. The maximum value is 200; (higher values will be coerced to the maximum)",
+          "location": "query",
+          "type": "integer",
+          "format": "int32"
+        },
+        "filter": {
+          "description": "Required. An expression for filtering the results of the request. Fields eligible for filtering are: `parent:`(The resource name of the parent account/property) or `ancestor:`(The resource name of the parent account) or `firebase_project:`(The id or number of the linked firebase project). Some examples of filters: ``` | Filter | Description | |-----------------------------|-------------------------------------------| | parent:accounts/123 | The account with account id: 123. | | parent:properties/123 | The property with property id: 123. | | ancestor:accounts/123 | The account with account id: 123. | | firebase_project:project-id | The firebase project with id: project-id. | | firebase_project:123 | The firebase project with number: 123. | ```",
+          "type": "string",
+          "location": "query"
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_run_access_report_account",
+      "vendorMethod": "analyticsadmin.accounts.runAccessReport",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+entity}:runAccessReport",
+      "method": "POST",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "entity": {
+          "description": "The Data Access Report supports requesting at the property level or account level. If requested at the account level, Data Access Reports include all access for all properties under that account. To request at the property level, entity should be for example 'properties/123' if \"123\" is your Google Analytics property ID. To request at the account level, entity should be for example 'accounts/1234' if \"1234\" is your Google Analytics Account ID.",
+          "location": "path",
+          "type": "string",
+          "required": true,
+          "pattern": "^accounts/[^/]+$"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "description": "The request for a Data Access Record Report.",
+        "properties": {
+          "expandGroups": {
+            "description": "Optional. Decides whether to return the users within user groups. This field works only when include_all_users is set to true. If true, it will return all users with access to the specified property or account. If false, only the users with direct access will be returned.",
+            "type": "boolean"
+          },
+          "dimensionFilter": {
+            "description": "Dimension filters let you restrict report response to specific dimension values which match the filter. For example, filtering on access records of a single user. To learn more, see [Fundamentals of Dimension Filters](https://developers.google.com/analytics/devguides/reporting/data/v1/basics#dimension_filters) for examples. Metrics cannot be used in this filter.",
+            "$ref": "GoogleAnalyticsAdminV1betaAccessFilterExpression"
+          },
+          "offset": {
+            "description": "The row count of the start row. The first row is counted as row 0. If offset is unspecified, it is treated as 0. If offset is zero, then this method will return the first page of results with `limit` entries. To learn more about this pagination parameter, see [Pagination](https://developers.google.com/analytics/devguides/reporting/data/v1/basics#pagination).",
+            "format": "int64",
+            "type": "string"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "string",
+            "description": "The number of rows to return. If unspecified, 10,000 rows are returned. The API returns a maximum of 100,000 rows per request, no matter how many you ask for. `limit` must be positive. The API may return fewer rows than the requested `limit`, if there aren't as many remaining rows as the `limit`. For instance, there are fewer than 300 possible values for the dimension `country`, so when reporting on only `country`, you can't get more than 300 rows, even if you set `limit` to a higher value. To learn more about this pagination parameter, see [Pagination](https://developers.google.com/analytics/devguides/reporting/data/v1/basics#pagination)."
+          },
+          "timeZone": {
+            "description": "This request's time zone if specified. If unspecified, the property's time zone is used. The request's time zone is used to interpret the start & end dates of the report. Formatted as strings from the IANA Time Zone database (https://www.iana.org/time-zones); for example \"America/New_York\" or \"Asia/Tokyo\".",
+            "type": "string"
+          },
+          "dateRanges": {
+            "description": "Date ranges of access records to read. If multiple date ranges are requested, each response row will contain a zero based date range index. If two date ranges overlap, the access records for the overlapping days is included in the response rows for both date ranges. Requests are allowed up to 2 date ranges.",
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessDateRange"
+            }
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessMetric"
+            },
+            "description": "The metrics requested and displayed in the response. Requests are allowed up to 10 metrics."
+          },
+          "metricFilter": {
+            "$ref": "GoogleAnalyticsAdminV1betaAccessFilterExpression",
+            "description": "Metric filters allow you to restrict report response to specific metric values which match the filter. Metric filters are applied after aggregating the report's rows, similar to SQL having-clause. Dimensions cannot be used in this filter."
+          },
+          "returnEntityQuota": {
+            "description": "Toggles whether to return the current state of this Analytics Property's quota. Quota is returned in [AccessQuota](#AccessQuota). For account-level requests, this field must be false.",
+            "type": "boolean"
+          },
+          "orderBys": {
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessOrderBy"
+            },
+            "description": "Specifies how rows are ordered in the response."
+          },
+          "dimensions": {
+            "description": "The dimensions requested and displayed in the response. Requests are allowed up to 9 dimensions.",
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessDimension"
+            }
+          },
+          "includeAllUsers": {
+            "description": "Optional. Determines whether to include users who have never made an API call in the response. If true, all users with access to the specified property or account are included in the response, regardless of whether they have made an API call or not. If false, only the users who have made an API call will be included.",
+            "type": "boolean"
+          }
+        },
+        "id": "GoogleAnalyticsAdminV1betaRunAccessReportRequest"
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaRunAccessReportRequest",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_run_access_report_property",
+      "vendorMethod": "analyticsadmin.properties.runAccessReport",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+entity}:runAccessReport",
+      "method": "POST",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "entity": {
+          "type": "string",
+          "description": "The Data Access Report supports requesting at the property level or account level. If requested at the account level, Data Access Reports include all access for all properties under that account. To request at the property level, entity should be for example 'properties/123' if \"123\" is your Google Analytics property ID. To request at the account level, entity should be for example 'accounts/1234' if \"1234\" is your Google Analytics Account ID.",
+          "location": "path",
+          "required": true,
+          "pattern": "^properties/[^/]+$"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "description": "The request for a Data Access Record Report.",
+        "properties": {
+          "expandGroups": {
+            "description": "Optional. Decides whether to return the users within user groups. This field works only when include_all_users is set to true. If true, it will return all users with access to the specified property or account. If false, only the users with direct access will be returned.",
+            "type": "boolean"
+          },
+          "dimensionFilter": {
+            "description": "Dimension filters let you restrict report response to specific dimension values which match the filter. For example, filtering on access records of a single user. To learn more, see [Fundamentals of Dimension Filters](https://developers.google.com/analytics/devguides/reporting/data/v1/basics#dimension_filters) for examples. Metrics cannot be used in this filter.",
+            "$ref": "GoogleAnalyticsAdminV1betaAccessFilterExpression"
+          },
+          "offset": {
+            "description": "The row count of the start row. The first row is counted as row 0. If offset is unspecified, it is treated as 0. If offset is zero, then this method will return the first page of results with `limit` entries. To learn more about this pagination parameter, see [Pagination](https://developers.google.com/analytics/devguides/reporting/data/v1/basics#pagination).",
+            "format": "int64",
+            "type": "string"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "string",
+            "description": "The number of rows to return. If unspecified, 10,000 rows are returned. The API returns a maximum of 100,000 rows per request, no matter how many you ask for. `limit` must be positive. The API may return fewer rows than the requested `limit`, if there aren't as many remaining rows as the `limit`. For instance, there are fewer than 300 possible values for the dimension `country`, so when reporting on only `country`, you can't get more than 300 rows, even if you set `limit` to a higher value. To learn more about this pagination parameter, see [Pagination](https://developers.google.com/analytics/devguides/reporting/data/v1/basics#pagination)."
+          },
+          "timeZone": {
+            "description": "This request's time zone if specified. If unspecified, the property's time zone is used. The request's time zone is used to interpret the start & end dates of the report. Formatted as strings from the IANA Time Zone database (https://www.iana.org/time-zones); for example \"America/New_York\" or \"Asia/Tokyo\".",
+            "type": "string"
+          },
+          "dateRanges": {
+            "description": "Date ranges of access records to read. If multiple date ranges are requested, each response row will contain a zero based date range index. If two date ranges overlap, the access records for the overlapping days is included in the response rows for both date ranges. Requests are allowed up to 2 date ranges.",
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessDateRange"
+            }
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessMetric"
+            },
+            "description": "The metrics requested and displayed in the response. Requests are allowed up to 10 metrics."
+          },
+          "metricFilter": {
+            "$ref": "GoogleAnalyticsAdminV1betaAccessFilterExpression",
+            "description": "Metric filters allow you to restrict report response to specific metric values which match the filter. Metric filters are applied after aggregating the report's rows, similar to SQL having-clause. Dimensions cannot be used in this filter."
+          },
+          "returnEntityQuota": {
+            "description": "Toggles whether to return the current state of this Analytics Property's quota. Quota is returned in [AccessQuota](#AccessQuota). For account-level requests, this field must be false.",
+            "type": "boolean"
+          },
+          "orderBys": {
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessOrderBy"
+            },
+            "description": "Specifies how rows are ordered in the response."
+          },
+          "dimensions": {
+            "description": "The dimensions requested and displayed in the response. Requests are allowed up to 9 dimensions.",
+            "type": "array",
+            "items": {
+              "$ref": "GoogleAnalyticsAdminV1betaAccessDimension"
+            }
+          },
+          "includeAllUsers": {
+            "description": "Optional. Determines whether to include users who have never made an API call in the response. If true, all users with access to the specified property or account are included in the response, regardless of whether they have made an API call or not. If false, only the users who have made an API call will be included.",
+            "type": "boolean"
+          }
+        },
+        "id": "GoogleAnalyticsAdminV1betaRunAccessReportRequest"
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaRunAccessReportRequest",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit",
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_search_change_history_events",
+      "vendorMethod": "analyticsadmin.accounts.searchChangeHistoryEvents",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+account}:searchChangeHistoryEvents",
+      "method": "POST",
+      "readOnly": true,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "account": {
+          "pattern": "^accounts/[^/]+$",
+          "description": "Required. The account resource for which to return change history resources. Format: accounts/{account} Example: `accounts/100`",
+          "type": "string",
+          "required": true,
+          "location": "path"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "id": "GoogleAnalyticsAdminV1betaSearchChangeHistoryEventsRequest",
+        "description": "Request message for SearchChangeHistoryEvents RPC.",
+        "properties": {
+          "latestChangeTime": {
+            "format": "google-datetime",
+            "description": "Optional. If set, only return changes made before this time (inclusive).",
+            "type": "string"
+          },
+          "property": {
+            "type": "string",
+            "description": "Optional. Resource name for a child property. If set, only return changes made to this property or its child resources. Format: properties/{propertyId} Example: `properties/100`"
+          },
+          "pageToken": {
+            "description": "Optional. A page token, received from a previous `SearchChangeHistoryEvents` call. Provide this to retrieve the subsequent page. When paginating, all other parameters provided to `SearchChangeHistoryEvents` must match the call that provided the page token.",
+            "type": "string"
+          },
+          "resourceType": {
+            "description": "Optional. If set, only return changes if they are for a resource that matches at least one of these types.",
+            "items": {
+              "enum": [
+                "CHANGE_HISTORY_RESOURCE_TYPE_UNSPECIFIED",
+                "ACCOUNT",
+                "PROPERTY",
+                "FIREBASE_LINK",
+                "GOOGLE_ADS_LINK",
+                "GOOGLE_SIGNALS_SETTINGS",
+                "CONVERSION_EVENT",
+                "MEASUREMENT_PROTOCOL_SECRET",
+                "CUSTOM_DIMENSION",
+                "CUSTOM_METRIC",
+                "DATA_RETENTION_SETTINGS",
+                "DISPLAY_VIDEO_360_ADVERTISER_LINK",
+                "DISPLAY_VIDEO_360_ADVERTISER_LINK_PROPOSAL",
+                "DATA_STREAM",
+                "ATTRIBUTION_SETTINGS"
+              ],
+              "enumDescriptions": [
+                "Resource type unknown or not specified.",
+                "Account resource",
+                "Property resource",
+                "FirebaseLink resource",
+                "GoogleAdsLink resource",
+                "GoogleSignalsSettings resource",
+                "ConversionEvent resource",
+                "MeasurementProtocolSecret resource",
+                "CustomDimension resource",
+                "CustomMetric resource",
+                "DataRetentionSettings resource",
+                "DisplayVideo360AdvertiserLink resource",
+                "DisplayVideo360AdvertiserLinkProposal resource",
+                "DataStream resource",
+                "AttributionSettings resource"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "action": {
+            "description": "Optional. If set, only return changes that match one or more of these types of actions.",
+            "type": "array",
+            "items": {
+              "enum": [
+                "ACTION_TYPE_UNSPECIFIED",
+                "CREATED",
+                "UPDATED",
+                "DELETED"
+              ],
+              "enumDescriptions": [
+                "Action type unknown or not specified.",
+                "Resource was created in this change.",
+                "Resource was updated in this change.",
+                "Resource was deleted in this change."
+              ],
+              "type": "string"
+            }
+          },
+          "pageSize": {
+            "format": "int32",
+            "description": "Optional. The maximum number of ChangeHistoryEvent items to return. If unspecified, at most 50 items will be returned. The maximum value is 200 (higher values will be coerced to the maximum). Note that the service may return a page with fewer items than this value specifies (potentially even zero), and that there still may be additional pages. If you want a particular number of items, you'll need to continue requesting additional pages using `page_token` until you get the needed number.",
+            "type": "integer"
+          },
+          "earliestChangeTime": {
+            "description": "Optional. If set, only return changes made after this time (inclusive).",
+            "type": "string",
+            "format": "google-datetime"
+          },
+          "actorEmail": {
+            "type": "array",
+            "description": "Optional. If set, only return changes if they are made by a user in this list.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaSearchChangeHistoryEventsRequest",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
       "action": "check_compatibility",
       "vendorMethod": "analyticsdata.properties.checkCompatibility",
       "source": "https://analyticsdata.googleapis.com/$discovery/rest?version=v1beta",
