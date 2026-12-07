@@ -101,6 +101,15 @@ function fixture({readBack} = {}) {
     type: 'CRM_BASED',
     readOnly: false,
   });
+  // r25-small-fixes 3: a list of a type no contract edits, and a list whose read says no type.
+  records.set(name('80'), {
+    resourceName: name('80'),
+    name: 'Logical',
+    membershipStatus: 'OPEN',
+    type: 'LOGICAL',
+    readOnly: false,
+  });
+  records.set(name('81'), {resourceName: name('81'), name: 'Typeless', membershipStatus: 'OPEN', readOnly: false});
   const transport = new NativeTransport(
     async (raw, init) => {
       const path = new URL(String(raw)).pathname,
@@ -360,11 +369,50 @@ test('renaming needs no confirmation; closing a list needs spending confirmation
     assert.equal(close.data.creative_impact.may_affect_serving, true);
     assert.equal((await f.execute(close)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
     assert.equal((await f.execute(close, {spend_change_confirmed: true})).success, true);
-    for (const id of ['78', '79']) {
+    // 78 is read-only, 80 is of a type no contract edits; 79 (Customer Match) is editable since r25-small-fixes 3.
+    for (const id of ['78', '80']) {
       const r = await f.prepare([{update: {resourceName: name(id), name: 'Renamed'}, updateMask: 'name'}]);
       assert.equal(r.error?.code, 'INVALID_GOOGLE_USER_LIST', id + ' ' + JSON.stringify(r.error));
     }
+    assert.equal(
+      (await f.prepare([{update: {resourceName: name('79'), name: 'Renamed'}, updateMask: 'name'}])).success,
+      true,
+    );
     assert.equal(f.writes.length, 2);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-small-fixes 3: an update carries no list type, so membershipLifeSpan is judged by the type the review read, as a create of that type is.
+test('membershipLifeSpan on an update follows the type of the list the review read', async () => {
+  const f = fixture();
+  try {
+    const life = (id, days) =>
+      f.prepare([{update: {resourceName: name(id), membershipLifeSpan: days}, updateMask: 'membershipLifeSpan'}]);
+    // Customer Match: 0 to 540 as on a create; 541, 10000 and -1 are refused, 0 and 540 are accepted.
+    for (const days of [0, 30, 540]) assert.equal((await life('79', days)).success, true, 'crm ' + days);
+    for (const days of [541, 10000, -1]) {
+      const r = await life('79', days);
+      assert.equal(r.error?.code, 'INVALID_GOOGLE_USER_LIST', 'crm ' + days);
+      assert.match(r.error.message, /0 to 540/);
+    }
+    // A rule-based list ignores it, as on a create.
+    const rule = await life('77', 30);
+    assert.equal(rule.error?.code, 'INVALID_GOOGLE_USER_LIST');
+    assert.match(rule.error.message, /ignored for rule-based lists/);
+    // A read that says no type: not refused, and the review says Google decides.
+    const unknown = await life('81', 541);
+    assert.equal(unknown.success, true, JSON.stringify(unknown).slice(0, 400));
+    assert.match(JSON.stringify(unknown.data.creative_impact.lists), /did not say its type.*Google decides/);
+    // The CRM update is sent and read back.
+    const p = await life('79', 90);
+    assert.equal((await f.execute(p)).success, true);
+    assert.equal(f.records.get(name('79')).membershipLifeSpan, 90);
+    assert.equal((await f.verify(p)).data.status, 'verified');
+    // A create still needs the Customer Match record to carry it.
+    const create = await f.prepare([{create: list({membershipLifeSpan: 30})}]);
+    assert.match(create.error.message, /membershipLifeSpan is ignored/);
   } finally {
     f.store.close();
   }

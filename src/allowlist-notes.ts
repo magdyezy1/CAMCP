@@ -48,8 +48,8 @@ export function opaqueRejection(check: {provider_errors?: unknown}): boolean {
 export function allowlistMeaning(check: {provider_errors?: unknown}, ...parts: unknown[]): string | undefined {
   const notes = allowlistNotes(...parts);
   return notes.length && opaqueRejection(check)
-    ? 'The provider rejected this request at its check, without applying it, and nothing was sent. Its answer names no field and no rule, which for this request is most likely the platform’s allowlist answer for this account, not a mistake of the request (' +
+    ? 'The provider rejected this request at its check, without applying it, and nothing was sent. Its answer names no field and no rule, which for this request is most likely the platform’s allowlist answer for this account, not a mistake of the request. The review’s note says: "' +
         notes.join(' ') +
-        ') A corrected request is not what it asks for: the review cannot be executed here. Ask the platform to enable this for the account, or use an action it offers without allowlisting.'
+        '" A corrected request is not what it asks for: the review cannot be executed here. Ask the platform to enable this for the account, or use an action it offers without allowlisting.'
     : undefined;
 }

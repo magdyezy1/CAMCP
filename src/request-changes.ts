@@ -44,7 +44,11 @@ export interface ChangeContext {
   names?: (id: string) => string | undefined;
   /** The value an object has now, by its id and field, where the plan or a review holds it. */
   before?: (id: string, field: string) => ChangeValue | undefined;
+  /** Set by `requestChanges` for a create on a copy or duplicate route: its body's own `<entity>_id` is the source, not a field. */
+  copying?: boolean;
 }
+/** A route that copies or duplicates (TikTok /campaign/copy/task/create/ and /smart_plus/campaign/copy/task/create/), by its path or action. */
+const copyRoute = /(?:^|[/_:-])(?:copy|duplicate)(?:[/_:-]|$)/i;
 
 const isObj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 /** A value as the display of a review shows it: credential shapes hidden, the opaque ones and a person's phone number in a phone-named field too. */
@@ -123,6 +127,8 @@ interface Written {
   entries: [string, unknown][];
   /** Where a created record goes, from an id of another entity beside its list (Microsoft's `CampaignId` over its `AdGroups`): `campaign 100`. */
   parent?: string;
+  /** The ids of the existing objects a create copies, named by the request's own `<entity>_id` (the source of a copy, not a field of the new object). */
+  source?: string[];
 }
 /**
  * The keys that name the account a request is made on (`advertiser_id`, `account_id`, `customer_id`): only a value under one of them that equals the
@@ -197,15 +203,21 @@ function flatRecord(
 ): Written {
   const keys = targetKeys(ctx.entity),
     taken: string[] = [],
+    source: string[] = [],
     entries = entriesOf(o).filter(([k, v]) => {
       if (controlKeys.has(flat(k)) || account(k, v)) return false;
       if (!created && keys.has(flat(k))) {
         taken.push(...listOf(v, ctx));
         return false;
       }
+      // A create that names an existing object of its own kind (TikTok's campaign copy: campaign_id of the source) is a copy of it, not a field of the new one.
+      if (created && ctx.copying && flat(k) !== 'id' && flat(k) !== 'ids' && keys.has(flat(k))) {
+        source.push(...listOf(v, ctx));
+        return false;
+      }
       return true;
     });
-  return {created, ids: [...ids, ...taken], entries};
+  return {created, ids: [...ids, ...taken], entries, ...(source.length ? {source} : {})};
 }
 /** A Google operation (`create`, `update` under its mask, `remove`), or the same under a combined `mutate`'s `<entity>_operation`. */
 function googleOperation(op: JsonObject, ctx: ChangeContext, entity?: string): Written {
@@ -459,7 +471,8 @@ export function requestChanges(plan: CompiledRequest, ctx: ChangeContext): Reque
         query: JsonObject;
       };
     const rows: RequestChange[] = [];
-    for (const record of recordsOf(plan, clean.body, isObj(clean.query) ? clean.query : {}, ctx)) {
+    const copying = created && copyRoute.test(plan.path.split('?')[0]! + ' ' + plan.action);
+    for (const record of recordsOf(plan, clean.body, isObj(clean.query) ? clean.query : {}, {...ctx, copying})) {
       const entity = record.entity ?? ctx.entity,
         targets: (string | undefined)[] = record.ids.length ? record.ids : [undefined],
         made: RequestChange[] = [];
@@ -480,6 +493,16 @@ export function requestChanges(plan: CompiledRequest, ctx: ChangeContext): Reque
               made.push({object, ...lead, field, new: valueOf(leaf, ctx)});
         }
         if (record.deleted) made.push({object, ...lead, field: 'object', new: 'deleted'});
+        // The source of a copy says so, with the name where a review read it: "copy of campaign Name (123)".
+        for (const from of record.source ?? []) {
+          const sourceName = ctx.names?.(from);
+          made.push({
+            object,
+            ...lead,
+            field: 'copy of ' + entity,
+            new: sourceName ? clip(sourceName, nameLimit) + ' (' + from + ')' : from,
+          });
+        }
       }
       rows.push(...made);
     }
