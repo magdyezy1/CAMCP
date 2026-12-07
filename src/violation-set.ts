@@ -135,7 +135,14 @@ export function collectViolations(
     let deep = ruleFieldOf.get(e);
     // A rule named relative to its outer rule (GTM's `changeStatus` under `changes[0]`, Criteo's `name` under `data.attributes`) keeps the outer
     // path in front; the root labels that name a whole request part ("body", "query"...) are no path.
-    if (deep !== undefined && field && !rootLabels.has(field) && !deep.startsWith(field)) deep = field + '.' + deep;
+    // The deep name is already under the outer one only at a path boundary: `pageSize` is a sibling of `page`, not inside it (r25-creative-leftovers).
+    if (
+      deep !== undefined &&
+      field &&
+      !rootLabels.has(field) &&
+      !(deep === field || deep.startsWith(field + '.') || deep.startsWith(field + '['))
+    )
+      deep = field + '.' + deep;
     found.push({
       // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field); a nested
       // set's lone refusal brings the deepest rule name it knew.

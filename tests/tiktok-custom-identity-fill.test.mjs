@@ -171,6 +171,11 @@ test('an identity list that cannot be read, or cannot prove exactly one, refuses
   );
   assertRefused(fails, 'RESOURCE_SCOPE_REQUIRED');
   assert.match(fails.message, /could not be read just now.*\/v1\.3\/identity\/get\/.*identity_id yourself/);
+  // r25-creative-leftovers: TikTok's code is in the sentence, its own sentence in details only.
+  assert.match(fails.message, /TikTok answered with code 50002/);
+  assert.equal(fails.details.provider_code, 50002);
+  assert.equal(fails.details.provider_message, 'synthetic');
+  assert.doesNotMatch(fails.message, /synthetic/);
   const shape = await run(smartPlan(custom()), {answer: {code: 0, data: {identity_list: 'none'}}}).then(
     () => assert.fail('a refusal was expected'),
     e => e,
@@ -329,9 +334,16 @@ test('prepare with several custom identities, none, or a failed list is refused 
     f.behaviour.customIdentities = [];
     assertRefused(await f.prepare(custom()), 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
     f.behaviour.identityListFails = true;
-    assertRefused(await f.prepare(custom()), 'RESOURCE_SCOPE_REQUIRED', {
-      writes: () => f.writes.length,
-    });
+    const failed = await f.prepare(custom());
+    assertRefused(failed, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
+    // r25-creative-leftovers: TikTok's own code and sentence ride with the refusal (the sentence in details only, as third-party text).
+    assert.equal(failed.error.details.provider_code, 50002);
+    assert.equal(failed.error.details.provider_message, 'The identity list is not available');
+    assert.match(failed.error.message, /code 50002/);
+    assert.ok(
+      !failed.error.message.includes('The identity list is not available'),
+      'the sentence stays out of the message',
+    );
     // a typed identity needs no list: the list may be unavailable
     const before = f.requests.filter(r => r === 'GET /v1.3/identity/get/').length;
     const typed = await f.prepared(custom({identity_id: 'custom-1'}));
