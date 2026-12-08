@@ -256,6 +256,9 @@ function metaWorld({rows = metaPixels, mode = '', more = false} = {}) {
         objective: 'OUTCOME_SALES',
       });
     if (method === 'POST' && path === metaPrefix + 'act_' + account + '/adsets') return Response.json({id: '9001'});
+    // The created ad set reads back as it was sent (execute's own confirmation read, as in tests/paused-child-creation-platforms.test.mjs).
+    if (method === 'GET' && path === metaPrefix + '9001')
+      return Response.json({...Object.fromEntries(new URLSearchParams(String(w.writes().at(-1)?.body))), id: '9001'});
     throw new Error('Unexpected Meta request ' + method + ' ' + path);
   });
   w.remember('111');
@@ -274,7 +277,7 @@ function metaWorld({rows = metaPixels, mode = '', more = false} = {}) {
     planPixel: () =>
       w.step('pixel', {
         action: 'meta_ad_account_id_adspixels_create',
-        params: {ad_account_id: account},
+        params: {ad_account_id: 'act_' + account},
         payload: {name: 'Synthetic new pixel'},
       }),
     pixelRef: {$ref: 'pixel#/data/id'},
