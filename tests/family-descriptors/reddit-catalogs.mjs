@@ -37,22 +37,29 @@ export default {
     if (method === 'GET') {
       if (path === '/api/v3/ad_accounts/a2_111') return {json: {data: {id: 'a2_111', name: 'Account', business_id: business}}};
       const list = lists(state)[path];
-      if (list) return {json: {data: structuredClone(list), request_id: 'r', pagination: {next_url: null}}};
+      // Another page: Reddit names it with pagination.next_url (the same one every time here, which the list read refuses as a repeated cursor).
+      if (list)
+        return {
+          json: {
+            data: structuredClone(list),
+            pagination: {next_url: mode.paginate ? 'https://ads-api.reddit.com' + path + '?page.token=x' : null},
+          },
+        };
       if (!state[path]) return undefined;
       return {
         json: {
           data: structuredClone(state[path]),
-          request_id: 'r',
           ...(mode.paginate ? {pagination: {next_url: 'https://ads-api.reddit.com' + path + '?page.token=x'}} : {}),
         },
       };
     }
     if (method === 'PATCH' && state[path]) {
-      // A partial answer: the receipt names another catalog.
-      if (mode.partial) return {json: {data: {...state[path], ...body.data, catalog_id: 'cat9'}}};
+      // A partial answer: the receipt does not show the name that was sent.
+      if (mode.partial) return {json: {data: {...state[path], ...body.data, name: 'Other'}}};
       state[path] = {...state[path], ...body.data};
       return {json: {data: structuredClone(state[path])}};
     }
   },
+  paginatedCodes: ['STATE_READ_FAILED'],
   decisive: {change: state => (state['/api/v3/product_sets/set1'].name = 'Sandals'), field: /name/},
 };

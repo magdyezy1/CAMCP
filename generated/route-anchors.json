@@ -572,18 +572,18 @@
     },
     {
       "gateway": "reddit_native_action",
-      "routes": 89,
-      "executable": 89,
-      "anchored_executable": 89,
+      "routes": 100,
+      "executable": 100,
+      "anchored_executable": 100,
       "read_unanchored": 0,
       "by_anchor_status": {
-        "vendor_spec": 89
+        "vendor_spec": 100
       },
       "executable_by_anchor_status": {
-        "vendor_spec": 89
+        "vendor_spec": 100
       },
       "target": {
-        "anchored_executable": 89,
+        "anchored_executable": 100,
         "met": true
       }
     },
@@ -2714,6 +2714,14 @@
     "reddit_native_action/reddit_campaign_ops/UPDATE_AD": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Ad"}},
     "reddit_native_action/reddit_campaign_ops/UPDATE_AD_GROUP": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Ad Group"}},
     "reddit_native_action/reddit_campaign_ops/UPDATE_CAMPAIGN": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Campaign"}},
+    "reddit_native_action/reddit_catalog_ops/BATCH_DELETE_PRODUCTS": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Batch Delete Products"}},
+    "reddit_native_action/reddit_catalog_ops/BATCH_UPSERT_PRODUCTS": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Batch Create Products"}},
+    "reddit_native_action/reddit_catalog_ops/CREATE_PRODUCT_CATALOG": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Product Catalog"}},
+    "reddit_native_action/reddit_catalog_ops/CREATE_PRODUCT_FEED": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Product Feed"}},
+    "reddit_native_action/reddit_catalog_ops/CREATE_PRODUCT_SET": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Product Set"}},
+    "reddit_native_action/reddit_catalog_ops/DELETE_PRODUCT_CATALOG": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Delete Product Catalog"}},
+    "reddit_native_action/reddit_catalog_ops/DELETE_PRODUCT_FEED": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Delete Product Feed"}},
+    "reddit_native_action/reddit_catalog_ops/DELETE_PRODUCT_SET": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Delete Product Set"}},
     "reddit_native_action/reddit_catalog_ops/GET_CATALOG_IMPORT_REPORT": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Catalog Import Report"}},
     "reddit_native_action/reddit_catalog_ops/GET_PRODUCT_CATALOG": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Product Catalog"}},
     "reddit_native_action/reddit_catalog_ops/GET_PRODUCT_FEED": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Product Feed"}},
@@ -2725,6 +2733,9 @@
     "reddit_native_action/reddit_catalog_ops/LIST_PRODUCT_SETS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Product Sets"}},
     "reddit_native_action/reddit_catalog_ops/LIST_PRODUCTS_IN_CATALOG": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Products In Product Catalog"}},
     "reddit_native_action/reddit_catalog_ops/LIST_PRODUCTS_IN_PRODUCT_SET": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Products In Product Set"}},
+    "reddit_native_action/reddit_catalog_ops/UPDATE_PRODUCT_CATALOG": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Product Catalog"}},
+    "reddit_native_action/reddit_catalog_ops/UPDATE_PRODUCT_FEED": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Product Feed"}},
+    "reddit_native_action/reddit_catalog_ops/UPDATE_PRODUCT_SET": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Update Product Set"}},
     "reddit_native_action/reddit_leadgen_ops/CREATE_LEAD_GEN_FORM": {"status":"reviewed_write_family","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Create Lead Gen Form"}},
     "reddit_native_action/reddit_leadgen_ops/GET_LEAD_GEN_FORM": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"Get Lead Gen Form"}},
     "reddit_native_action/reddit_leadgen_ops/LIST_LEAD_GEN_FORMS": {"status":"native_read","anchor_status":"vendor_spec","anchor":{"source":"reddit-v3","method":"List Lead Gen Forms"}},

@@ -18,7 +18,6 @@ import type {CompiledRequest, JsonObject} from './types.js';
 // Wave 4c round 6 (w4c-arc6-tables): the retired actions' facts and their freezing.
 import type {RetiredActions} from './provider-adapter.js';
 import {deepFrozen} from './frozen-facts.js';
-import {redditCatalogKind} from './reddit-catalog-writes.js';
 
 /**
  * The provider adapter registry (ARC-01): one adapter per provider gateway, each with its lifecycle status. This module
@@ -327,9 +326,12 @@ function googlePausedCreation(plan: CompiledRequest): boolean {
  * or shared list and can start no spend, so it needs no spend confirmation (r25-snap-shapes item 1, owner 2026-12-02). The request shape is the proof;
  * any other field, status or route keeps everyWriteConfirmsSpend.
  */
+const redditCatalogRoutes =
+  /^\/api\/v3\/(?:businesses\/[^/]+\/product_catalogs|product_catalogs\/[^/]+(?:\/(?:product_feeds|product_sets|products\/batch_(?:upsert|delete)))?|product_feeds\/[^/]+|product_sets\/[^/]+)$/;
 function redditPauseOrRenameOnly(plan: CompiledRequest): boolean {
   // r25-m8-reddit-catalog-writes (lead rule 5, 2026-12-08): a product catalog, feed, set or product write spends nothing and starts no delivery.
-  if (redditCatalogKind(plan)) return true;
+  // The registry is a leaf (it imports no module), so the eleven routes are named here; src/reddit-catalog-writes.ts holds the same routes.
+  if (plan.method !== 'GET' && redditCatalogRoutes.test(plan.path)) return true;
   const data = parentRecord(plan.body) ? plan.body.data : undefined,
     keys = parentRecord(data) ? Object.keys(data) : [];
   return (

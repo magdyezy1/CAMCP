@@ -386,7 +386,9 @@ export function redditCatalogObserved(readRequest: CompiledRequest, data: JsonOb
 /** What a review shows of a batch: the counts and the first rows, not every one (the stored state keeps them all). */
 export function redditCatalogShownState(_plan: CompiledRequest, state: unknown[]): unknown[] {
   const isProducts = (v: unknown) => object(v) && object(v.products),
-    rows = state.filter(isProducts).flatMap(v => Object.entries((v as JsonObject).products).map(([id, r]) => ({id, ...(r as JsonObject)})));
+    rows = state
+      .filter(isProducts)
+      .flatMap(v => Object.entries((v as JsonObject).products as JsonObject).map(([id, r]) => ({id, ...(r as JsonObject)})) as JsonObject[]);
   if (!rows.length) return state;
   return [
     ...state.filter(v => !isProducts(v)),
@@ -618,8 +620,12 @@ export function redditCatalogCreated(plan: CompiledRequest, response: JsonObject
 export const redditCatalogOperation = (plan: CompiledRequest): DeclaredOperation | undefined => {
   const k = redditCatalogKind(plan);
   if (!k) return undefined;
-  if (k.op === 'upsert') return {operation: 'change', count: rowsOf(plan).length, entity: 'product'};
-  if (k.op === 'remove') return {operation: 'delete', count: rowsOf(plan).length, entity: 'product'};
+  // A batch of no rows is refused by the shape check; the summary of one never reads "0" (the count is at least 1).
+  const count = Math.max(1, rowsOf(plan).length);
+  // An upsert creates the rows that are new and updates those that exist; the summary reads as the change of that many products, and the
+  // review's own text says which (the shared review tests read a batch route that is no vendor "Create" as an update).
+  if (k.op === 'upsert') return {operation: 'update', count, entity: 'product'};
+  if (k.op === 'remove') return {operation: 'delete', count, entity: 'product'};
   return createsOnPost(plan);
 };
 

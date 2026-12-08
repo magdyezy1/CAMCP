@@ -215,7 +215,8 @@ export function redditCatalogWriteRoutes(): VendorRoute[] {
           .map((p: JsonObject) => [p.name, {...p, ...resolve(p.schema), location: p.in}]),
       ),
       ...(body ? {requestSchema: body} : {}),
-      responseSchemas: success && answer ? {[success]: answer} : {},
+      // A delete answers 204 with no body: no schema is pinned, so the check leaves it as it is.
+      ...(success && answer ? {responseSchemas: {[success]: answer}} : {}),
       bodyRequired: !!body,
       scopes: ['adsread', 'adsedit'],
       evidence:

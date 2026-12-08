@@ -279,7 +279,7 @@ review accepts against the vendor's own name for it, so a new route that creates
 
 ## Outside the registry
 
-Every reviewed family is registered: <!-- fact:reviewed_families -->185<!-- /fact --> today, listed by provider under
+Every reviewed family is registered: <!-- fact:reviewed_families -->186<!-- /fact --> today, listed by provider under
 [registered families](#registered-families). What stays in the lifecycle modules is gateway logic, which serves every
 request of a gateway rather than one family:
 
@@ -331,7 +331,7 @@ out until `AMCP_PROVIDERS` offers it.
 | X | active | 17 | `x_catalog_products`, `x_conversation_cards`, `x_creatives`, `x_curated_categories`, `x_custom_audiences`, `x_drafts`, `x_entity_batches`, `x_line_item_associations`, `x_media_library`, `x_preroll_ctas`, `x_product_catalogs`, `x_product_sets`, `x_report_jobs`, `x_scheduled_feeds`, `x_scheduled_tweets`, `x_targeting_batch`, `x_tracking_tags` |
 | Microsoft Advertising | active | 3 | `microsoft_asset_links`, `microsoft_location_targets`, `microsoft_search` |
 | Apple Ads | active | 2 | `apple_campaigns`, `apple_entities` |
-| Reddit | active | 2 | `reddit_classic`, `reddit_creatives` |
+| Reddit | active | 3 | `reddit_classic`, `reddit_creatives`, `reddit_catalogs` |
 | Display & Video 360 | active | 15 | `dv360_ad_assets`, `dv360_ad_group_targeting`, `dv360_advertiser_settings`, `dv360_advertiser_targeting`, `dv360_audience_edits`, `dv360_custom_bidding`, `dv360_custom_bidding_files`, `dv360_demand_gen_ad_groups`, `dv360_demand_gen_ads`, `dv360_inventory_source_groups`, `dv360_line_item_bulk_update`, `dv360_line_item_duplicate`, `dv360_line_item_targeting`, `dv360_lists`, `dv360_sdf_downloads` |
 | Google Analytics 4 | active | 1 | `ga4_export_jobs` |
 | Google Tag Manager | active | 3 | `gtm_entities`, `gtm_workflows`, `gtm_workspace` |

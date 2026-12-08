@@ -34,6 +34,9 @@ const sites = [
     routes: ['GET /ad_accounts/{ad_account_id}/ad_groups', 'GET /ad_accounts/{ad_account_id}/campaigns'],
   },
   {file: 'src/reddit-writes.ts', size: 1000, routes: ['GET /ad_accounts/{ad_account_id}/pixels']},
+  // r25-m8-reddit-catalog-writes: the review's reads of a catalog's product sets and of its products by ID (100 IDs a read), each up to the route's maximum.
+  {file: 'src/reddit-catalog-writes.ts', size: 1000, routes: ['GET /product_catalogs/{catalog_id}/product_sets']},
+  {file: 'src/reddit-catalog-writes.ts', size: 1000, routes: ['GET /product_catalogs/{catalog_id}/products']},
 ];
 const byFile = (a, b) => a.file.localeCompare(b.file) || a.size - b.size;
 
