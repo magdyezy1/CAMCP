@@ -126,7 +126,8 @@ export function metaTargetingAsSent(sent: unknown, read: unknown): unknown {
 }
 
 /** ISO 8601 date, time and a UTC offset (`Z`, `+04`, `+0400` or `+04:00`); a space may stand for the `T`. */
-const datetime = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?(?:Z|([+-])(\d{2})(?::?(\d{2}))?)$/;
+const datetime =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?(?:Z|([+-])(\d{2})(?::?(\d{2}))?)$/;
 /** The moment a datetime with an offset names, in milliseconds; undefined for any other text or a date the calendar does not have. */
 function instantOf(v: unknown): number | undefined {
   const m = typeof v === 'string' ? datetime.exec(v) : null;
@@ -134,7 +135,13 @@ function instantOf(v: unknown): number | undefined {
   const n = (i: number) => Number(m[i] ?? 0),
     day = new Date(Date.UTC(n(1), n(2) - 1, n(3), n(4), n(5), n(6), Number((m[7] ?? '').padEnd(3, '0')))),
     offset = (m[8] === '-' ? -1 : 1) * (n(9) * 60 + n(10));
-  return n(4) < 24 && n(5) < 60 && n(6) < 60 && n(9) < 24 && n(10) < 60 && day.getUTCMonth() === n(2) - 1 && day.getUTCDate() === n(3)
+  return n(4) < 24 &&
+    n(5) < 60 &&
+    n(6) < 60 &&
+    n(9) < 24 &&
+    n(10) < 60 &&
+    day.getUTCMonth() === n(2) - 1 &&
+    day.getUTCDate() === n(3)
     ? day.getTime() - offset * 60000
     : undefined;
 }

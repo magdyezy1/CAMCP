@@ -663,7 +663,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
     // An ad set's targeting_patch, merged onto the review's read (src/meta-targeting-patch.ts), a creative's shop destination and creative
     // feature choices (src/write-impact.ts).
     impact: (plan: CompiledRequest, state: unknown[]) =>
-      metaTargetingPatchImpact(plan, state) ?? metaCreativeImpact(plan, state) ?? servingChildImpact('meta', plan, state),
+      metaTargetingPatchImpact(plan, state) ??
+      metaCreativeImpact(plan, state) ??
+      servingChildImpact('meta', plan, state),
     // r25-snap-shapes item 4 (owner 2026-12-02): an ad set or ad created ACTIVE under parents the review reads ACTIVE asks for the spend flag.
     activatesUnderServingParent: activeUnderServingParent,
     // An uncertain write's reconciliation (src/write-reconciliation.ts): a campaign, ad set or ad create found by name

@@ -259,11 +259,7 @@ test('one patch of every kind: the merged targeting, and a diff of the keys the 
   assert.deepEqual(merged, {
     age_min: 21,
     audience_network_positions: ['classic'],
-    custom_audiences: [
-      {id: '111', name: 'Visitors'},
-      {id: '222', name: 'Buyers'},
-      {id: '444'},
-    ],
+    custom_audiences: [{id: '111', name: 'Visitors'}, {id: '222', name: 'Buyers'}, {id: '444'}],
     device_platforms: ['desktop'],
     excluded_custom_audiences: [{id: '333', name: 'Customers'}],
     facebook_positions: ['feed', 'video_feeds'],
@@ -355,11 +351,7 @@ test('values named twice in one patch count once, and a key the patch does not n
     remove: {facebook_positions: ['story', 'story']},
   });
   assert.deepEqual(merged.publisher_platforms, ['facebook', 'instagram', 'messenger']);
-  assert.deepEqual(merged.custom_audiences, [
-    {id: '111', name: 'Visitors'},
-    {id: '222', name: 'Buyers'},
-    {id: '444'},
-  ]);
+  assert.deepEqual(merged.custom_audiences, [{id: '111', name: 'Visitors'}, {id: '222', name: 'Buyers'}, {id: '444'}]);
   assert.deepEqual(merged.facebook_positions, ['feed']);
   // Two flexible_spec groups are no obstacle to a patch that does not name the interests.
   const two = {age_min: 25, flexible_spec: [{interests: [{id: '1'}]}, {behaviors: [{id: '2'}]}]};
@@ -391,10 +383,10 @@ test('interests live in the ad set’s one flexible_spec group: beside other det
     {flexible_spec: [{behaviors: [behaviors], interests: [{id: '6003'}]}]},
   );
   // An ad set with no flexible_spec gets one group; taking out interests it never had changes nothing.
-  assert.deepEqual(
-    mergeMetaTargetingPatch({geo_locations: {countries: ['DE']}}, {add: {interests: ['6003']}}).merged,
-    {geo_locations: {countries: ['DE']}, flexible_spec: [{interests: [{id: '6003'}]}]},
-  );
+  assert.deepEqual(mergeMetaTargetingPatch({geo_locations: {countries: ['DE']}}, {add: {interests: ['6003']}}).merged, {
+    geo_locations: {countries: ['DE']},
+    flexible_spec: [{interests: [{id: '6003'}]}],
+  });
   assert.deepEqual(
     mergeMetaTargetingPatch({geo_locations: {countries: ['DE']}}, {unset: ['interests']}).diff.interests.no_op,
     {unset: true},
@@ -475,7 +467,11 @@ test('a patch that breaks one rule is refused with the field and the rule', () =
     ],
     [{add: {custom_audiences: ['abc']}}, 'targeting_patch.add.custom_audiences', /holds "abc"/],
     [{add: {interests: [6003]}}, 'targeting_patch.add.interests', /holds 6003, which it does not take: IDs/],
-    [{add: {excluded_custom_audiences: [{id: '1'}]}}, 'targeting_patch.add.excluded_custom_audiences', /holds \{"id":"1"\}/],
+    [
+      {add: {excluded_custom_audiences: [{id: '1'}]}},
+      'targeting_patch.add.excluded_custom_audiences',
+      /holds \{"id":"1"\}/,
+    ],
     [{add: {publisher_platforms: ['Facebook']}}, 'targeting_patch.add.publisher_platforms', /holds "Facebook"/],
     [{add: {publisher_platforms: []}}, 'targeting_patch.add.publisher_platforms', /takes a non-empty list/],
     [{add: {publisher_platforms: 'facebook'}}, 'targeting_patch.add.publisher_platforms', /takes a non-empty list/],
@@ -556,7 +552,10 @@ test('only an ad set update may carry a patch', () => {
   for (const [label, plan] of [
     [
       'an ad set create',
-      from({action: 'meta_ad_account_id_adsets_create', path: '/v26.0/act_123/adsets'}, {name: 'S', targeting_patch: patch}),
+      from(
+        {action: 'meta_ad_account_id_adsets_create', path: '/v26.0/act_123/adsets'},
+        {name: 'S', targeting_patch: patch},
+      ),
     ],
     ['a campaign update', from({action: 'meta_campaign_id_update', path: '/v26.0/777'})],
     ['an ad update', from({action: 'meta_ad_id_update', path: '/v26.0/888'})],
@@ -601,7 +600,9 @@ test('the keys are one list, the notes name each, and the example in the notes i
 
 // ---- The impact: merge onto the read, check the result, replace the patch in the request -----------------------------------------
 
-const state = (t = targeting(), over = {}) => [{id: adSetId, name: 'Spring set', status: 'ACTIVE', targeting: t, ...over}];
+const state = (t = targeting(), over = {}) => [
+  {id: adSetId, name: 'Spring set', status: 'ACTIVE', targeting: t, ...over},
+];
 const planOf = (patch, extra = {}) => updatePlan({targeting_patch: patch, ...extra});
 
 test('the impact merges the patch onto the read, replaces it in the request and says what changed', () => {
@@ -649,7 +650,11 @@ test('a request without a patch is none of the impact’s business', () => {
 test('a merged targeting v26 refuses, or with age_min above age_max, is refused whole, and the plan stays as it was', () => {
   const refusedFor = [
     ['the Instagram Explore Feed placement', {add: {instagram_positions: ['explore']}}, 'META_PLACEMENT_UNAVAILABLE'],
-    ['the Instagram Explore Feed by set', {set: {instagram_positions: ['stream', 'explore']}}, 'META_PLACEMENT_UNAVAILABLE'],
+    [
+      'the Instagram Explore Feed by set',
+      {set: {instagram_positions: ['stream', 'explore']}},
+      'META_PLACEMENT_UNAVAILABLE',
+    ],
     ['the Messenger Stories placement', {add: {messenger_positions: ['story']}}, 'META_PLACEMENT_UNAVAILABLE'],
     ['age_min above the age_max it has', {set: {age_min: 50}}, code],
     ['age_max below the age_min it has', {set: {age_max: 20}}, code],
@@ -662,7 +667,11 @@ test('a merged targeting v26 refuses, or with age_min above age_max, is refused 
       e => assertRefused(e, expected),
       label,
     );
-    assert.deepEqual(plan.body, snapshot, label + ': the patch is still the plan’s body, so nothing goes out half merged');
+    assert.deepEqual(
+      plan.body,
+      snapshot,
+      label + ': the patch is still the plan’s body, so nothing goes out half merged',
+    );
   }
   // The age rule is the merged targeting’s: a patch that moves both ends together is fine, and one that leaves one end unset too.
   assert.doesNotThrow(() => metaTargetingPatchImpact(planOf({set: {age_min: 50, age_max: 60}}), state()));
@@ -887,7 +896,8 @@ test('placement, device, gender and locale lists read back as sets: another orde
     assert.deepEqual(verifyBody({targeting: {[key]: sent}}, {targeting: {}}), [path], key + ': left out');
   }
   const countries = ['DE', 'FR', 'IT'],
-    geo = read => verifyBody({targeting: {geo_locations: {countries}}}, {targeting: {geo_locations: {countries: read}}});
+    geo = read =>
+      verifyBody({targeting: {geo_locations: {countries}}}, {targeting: {geo_locations: {countries: read}}});
   assert.deepEqual(geo(['IT', 'DE', 'FR']), []);
   assert.deepEqual(geo(['DE', 'FR']), ['/targeting/geo_locations/countries']);
   assert.deepEqual(geo(['DE', 'FR', 'ES']), ['/targeting/geo_locations/countries']);
@@ -1034,8 +1044,16 @@ function world(t, {targeting: held = stored(), extra = {}, askMode} = {}) {
     writes: () => writes,
     /** The ad sets of the account, listed as an agent does first: the review acts on what the account listed. */
     list: async () =>
-      ok(await call(gateway, {action: 'meta_adset_list', account_id: account, connection_id: login, query: {fields: 'id'}})),
-    inspect: payload => call('amcp_write', {action: 'inspect', gateway, connection_id: login, arguments: args(payload)}),
+      ok(
+        await call(gateway, {
+          action: 'meta_adset_list',
+          account_id: account,
+          connection_id: login,
+          query: {fields: 'id'},
+        }),
+      ),
+    inspect: payload =>
+      call('amcp_write', {action: 'inspect', gateway, connection_id: login, arguments: args(payload)}),
     prepare: (payload, extra = {}) =>
       call('amcp_write', {action: 'prepare', gateway, connection_id: login, ...extra, arguments: args(payload)}),
     execute: (review, extra = {}) =>
@@ -1097,7 +1115,13 @@ test('prepare merges the patch onto the targeting it reads, freezes the whole me
   assert.equal(impact.scope, 'ad_set_targeting');
   assert.equal(impact.may_affect_serving, true);
   assert.deepEqual(impact.target, {id: adSetId, name: 'Ad set'});
-  assert.deepEqual(impact.changed_keys, ['publisher_platforms', 'instagram_positions', 'age_min', 'genders', 'custom_audiences']);
+  assert.deepEqual(impact.changed_keys, [
+    'publisher_platforms',
+    'instagram_positions',
+    'age_min',
+    'genders',
+    'custom_audiences',
+  ]);
   assert.deepEqual(impact.targeting_diff, {
     publisher_platforms: {
       before: ['facebook', 'instagram'],
@@ -1133,7 +1157,11 @@ test('prepare merges the patch onto the targeting it reads, freezes the whole me
 
 test('a patch of no-ops prepares the targeting as it is, and the diff lists each no-op', async t => {
   const f = await ready(t),
-    review = ok(await f.prepare({targeting_patch: {add: {facebook_positions: ['feed']}, remove: {publisher_platforms: ['messenger']}}})),
+    review = ok(
+      await f.prepare({
+        targeting_patch: {add: {facebook_positions: ['feed']}, remove: {publisher_platforms: ['messenger']}},
+      }),
+    ),
     impact = review.data.creative_impact;
   assert.deepEqual(review.data.request.body, {targeting: stored()});
   assert.deepEqual(impact.changed_keys, []);
@@ -1220,12 +1248,24 @@ test('a read without the ad set’s targeting refuses the prepare: INCOMPLETE_ST
   assert.equal(refused.error.details.ad_set_id, adSetId);
 });
 
+/** An inspect that finds the request contract-unsupported still answers: the refusal sits in data.error, and nothing was sent. */
+function inspectRefusal(answer, expected) {
+  ok(answer);
+  assert.equal(answer.data.review_contract_supported, false, JSON.stringify(answer.data));
+  assert.equal(answer.data.network_requests, 0);
+  assertRefused({success: false, error: answer.data.error}, expected);
+  return answer.data.error;
+}
 test('inspect judges the shape of a patch before any read, and a good patch sends nothing', async t => {
   const f = await ready(t),
     before = f.requests.length;
-  assertRefused(await f.inspect({targeting_patch: {set: {budget: 1}}}), code);
-  assertRefused(await f.inspect({targeting: {age_min: 21}, targeting_patch: {set: {age_min: 22}}}), code);
-  ok(await f.inspect({targeting_patch: patch}));
+  assert.equal(
+    inspectRefusal(await f.inspect({targeting_patch: {set: {budget: 1}}}), code).details.field,
+    'targeting_patch.set.budget',
+  );
+  inspectRefusal(await f.inspect({targeting: {age_min: 21}, targeting_patch: {set: {age_min: 22}}}), code);
+  const good = ok(await f.inspect({targeting_patch: patch}));
+  assert.equal(good.data.review_contract_supported, true, JSON.stringify(good.data.error));
   assert.equal(f.requests.length, before, 'inspect sent no request');
   // Prepare refuses a broken patch before it reads or sends anything of the ad set.
   assertRefused(await f.prepare({targeting_patch: {add: {age_min: [30]}}}), code, {writes: () => f.writes()});
@@ -1325,7 +1365,13 @@ test('amcp_write help and the ad set update’s notes describe the patch; tools/
     help = ok(await f.call('amcp_write', {action: 'help', topic: 'prepare'})),
     through = ok(await f.call('amcp_tool_help', {gateway: 'amcp_write', operation: 'prepare'}));
   assert.equal(typeof help.data.targeting_patch, 'string');
-  for (const word of ['targeting_patch', 'targeting_diff', 'spend_change_confirmed', 'geo_locations.countries', 'interests'])
+  for (const word of [
+    'targeting_patch',
+    'targeting_diff',
+    'spend_change_confirmed',
+    'geo_locations.countries',
+    'interests',
+  ])
     assert.ok(help.data.targeting_patch.includes(word), word);
   assert.equal(through.data.targeting_patch, help.data.targeting_patch);
   assert.equal(typeof help.data.other_tool_shape, 'string', 'the line prepare’s help already said stays');
@@ -1333,7 +1379,11 @@ test('amcp_write help and the ad set update’s notes describe the patch; tools/
   // DESCRIBE_ACTION and amcp_tool_help of the ad set update carry the notes, by the action and by its alias; no other action does.
   const introspection = new Introspection(registry);
   for (const name of ['meta_ad_set_id_update', 'meta_adset_update'])
-    assert.deepEqual(introspection.describe(gateway, {target_action: name}).amcp_notes, [...metaTargetingPatchNotes], name);
+    assert.deepEqual(
+      introspection.describe(gateway, {target_action: name}).amcp_notes,
+      [...metaTargetingPatchNotes],
+      name,
+    );
   for (const name of ['meta_campaign_id_update', 'meta_ad_id_update'])
     assert.equal(introspection.describe(gateway, {target_action: name}).amcp_notes, undefined, name);
   const operation = ok(await f.call('amcp_tool_help', {gateway, operation: 'meta_ad_set_id_update'}));

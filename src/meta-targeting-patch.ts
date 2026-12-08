@@ -106,12 +106,28 @@ function assertValue(op: string, key: string, value: unknown): void {
   }
   if (!Array.isArray(value) || !value.length)
     invalid(
-      op + ' ' + key + ' takes a non-empty list of ' + spec.takes + (op === 'set' ? '; to clear the key, unset it' : '') + '.',
+      op +
+        ' ' +
+        key +
+        ' takes a non-empty list of ' +
+        spec.takes +
+        (op === 'set' ? '; to clear the key, unset it' : '') +
+        '.',
     );
   const bad = value.filter(v => !spec.ok(v));
   if (bad.length)
     invalid(
-      op + ' ' + key + ' holds ' + bad.slice(0, 5).map(v => JSON.stringify(v)).join(', ') + ', which it does not take: ' + spec.takes + '.',
+      op +
+        ' ' +
+        key +
+        ' holds ' +
+        bad
+          .slice(0, 5)
+          .map(v => JSON.stringify(v))
+          .join(', ') +
+        ', which it does not take: ' +
+        spec.takes +
+        '.',
     );
 }
 
@@ -173,7 +189,12 @@ export function validateMetaTargetingPatch(plan: CompiledRequest): void {
   set.rule('targeting_patch', () => {
     for (const [key, ops] of used)
       if (ops.size > 1 && (ops.has('set') || ops.has('unset')))
-        invalid(key + ' is named in ' + [...ops].join(' and ') + ': set and unset take a key alone, add and remove may share one.');
+        invalid(
+          key +
+            ' is named in ' +
+            [...ops].join(' and ') +
+            ': set and unset take a key alone, add and remove may share one.',
+        );
     const added = asObject(patch.add),
       removed = asObject(patch.remove);
     for (const key of Object.keys(added)) {
@@ -190,7 +211,8 @@ export function validateMetaTargetingPatch(plan: CompiledRequest): void {
 const idOf = (item: unknown) => String(isObject(item) ? item.id : item);
 /** What a diff shows of an item: an audience or an interest by its ID, any other value as it is. */
 const shown = (items: readonly unknown[]) => items.map(item => (isObject(item) ? String(item.id) : item));
-const unique = (values: readonly unknown[]) => values.filter((v, i) => values.findIndex(w => idOf(w) === idOf(v)) === i);
+const unique = (values: readonly unknown[]) =>
+  values.filter((v, i) => values.findIndex(w => idOf(w) === idOf(v)) === i);
 const sameMembers = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every(x => b.some(y => idOf(y) === idOf(x)));
 
@@ -321,7 +343,9 @@ function assertMergedTargeting(plan: CompiledRequest, rest: JsonObject, merged: 
   set.rule('targeting.age_min', () => {
     const {age_min: low, age_max: high} = merged;
     if (typeof low === 'number' && typeof high === 'number' && low > high)
-      invalid('The merged targeting has age_min ' + low + ' above age_max ' + high + ': change one of them in the patch.');
+      invalid(
+        'The merged targeting has age_min ' + low + ' above age_max ' + high + ': change one of them in the patch.',
+      );
   });
   set.rule('targeting', () => validateMetaV26({...plan, body: {...rest, targeting: merged}}));
   set.done();
@@ -341,7 +365,9 @@ export function metaTargetingPatchImpact(plan: CompiledRequest, state: unknown[]
   if (!row || !isObject(row.targeting))
     return fail(
       'INCOMPLETE_STATE',
-      'The live read of ad set ' + id + ' did not return its targeting, which a targeting_patch is merged onto. Nothing was sent.',
+      'The live read of ad set ' +
+        id +
+        ' did not return its targeting, which a targeting_patch is merged onto. Nothing was sent.',
       {ad_set_id: id},
       502,
     );
