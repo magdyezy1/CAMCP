@@ -760,10 +760,16 @@
       "raised": [
         "reference_words 169265 → 169283"
       ]
+    },
+    {
+      "reason": "Package r25-live63-fixes: +46 reference words (169283 -> 169329) in docs/REPORTING-OVERVIEW.md, section Provider error layers and throttles: the new layer account_state and the refusals that are PROVIDER_ACCOUNT_NOT_WRITABLE (Meta code 200 subcodes 2490592 and 4841021, Google Ads and Microsoft account-state errors); without them the page's rule for Meta codes 200-299 would be wrong. No page added.",
+      "raised": [
+        "reference_words 169283 → 169329"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 169283
+    "reference_words": 169329
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
