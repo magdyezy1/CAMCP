@@ -1545,6 +1545,24 @@
       }
     },
     {
+      "gateway": "reddit_native_action",
+      "arguments": {
+        "operation": "reddit_catalog_ops",
+        "arguments": {
+          "action": "UPDATE_PRODUCT_CATALOG",
+          "account_id": "a2_123",
+          "params": {
+            "catalog_id": "cat-1"
+          },
+          "payload": {
+            "data": {
+              "name": "Renamed catalog"
+            }
+          }
+        }
+      }
+    },
+    {
       "gateway": "microsoft_ads_native_action",
       "arguments": {
         "action": "AddCampaigns",
