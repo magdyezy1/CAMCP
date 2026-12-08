@@ -37,6 +37,7 @@ import {snapchatAssetUsage} from './snapchat-asset-usage.js';
 import {checkSnapchatByIdsResult, validateSnapchatByIds} from './snapchat-by-ids.js';
 import {keepResultIds, snapchatResultIds, type ResultIds} from './snapchat-result-ids.js';
 import {googleGenerationKind, googleGenerationResult, validateGoogleGeneration} from './google-generation.js';
+import {googleGaqlPreview, googleGaqlSafeError, validateGoogleGaql} from './google-gaql.js';
 import {
   dv360TargetingSearchRoute,
   runDV360TargetingSearch,
@@ -400,6 +401,7 @@ export const nativeReadSteps = Object.freeze({
     validateMetaActivityEdge(plan);
     plan = validateMetaActivities(plan, input);
     validateGoogleGeneration(plan);
+    validateGoogleGaql(plan, input);
     validateDV360TargetingSearch(plan);
     validateSnapchatByIds(plan);
     validateXAudienceEstimate(plan);
@@ -414,6 +416,8 @@ export const nativeReadSteps = Object.freeze({
     validatePlaceActionRead(plan, input);
     return plan;
   },
+  /** What a dry run shows beside the request it does not send: the Google query's local findings (R2.5 M12). */
+  previewed: (plan: CompiledRequest): JsonObject | undefined => googleGaqlPreview(plan),
   /** After a report job admitted the read: a request no aggregation may page (Google's draft generation). */
   admitted(plan: CompiledRequest, input: JsonObject): void {
     if (googleGenerationKind(plan) && aggregated(input))
@@ -501,10 +505,13 @@ export const nativeReadSteps = Object.freeze({
   produced: (plan: CompiledRequest, data: unknown): JsonObject | undefined => googleGenerationResult(plan, data),
   /**
    * A failed read's refusal as it may be kept and returned (Business Profile's private place-action links; Meta's ad
-   * identity probe, whose two refusals are one, NF-2).
+   * identity probe, whose two refusals are one, NF-2; a Google query error with the local pass's findings, R2.5 M12).
    */
   safeError: (plan: CompiledRequest, error: unknown): unknown =>
-    placeActionReadKind(plan) ? placeActionSafeError(error) : metaAdIdentityRefusal(plan, error),
+    googleGaqlSafeError(
+      plan,
+      placeActionReadKind(plan) ? placeActionSafeError(error) : metaAdIdentityRefusal(plan, error),
+    ),
 });
 
 /** A tool call the service makes on the person's behalf (a nested call). */
