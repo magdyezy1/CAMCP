@@ -93,7 +93,9 @@ test('the paused-parent rule reads each platform’s child creates from its adap
   assertNamesNoProvider('src/paused-parents.ts');
   assert.deepEqual(
     providerAdapters.filter(a => a.pausedParents).map(a => a.id),
-    ['meta', 'tiktok', 'snapchat', 'reddit'], // r25-snap-shapes (owner 2026-12-02): Reddit's ad group and ad are levels
+    // r25-snap-shapes (owner 2026-12-02): Reddit's ad group and ad are levels. r25-m13-x-linkedin (L4-10, L4-25): LinkedIn's campaign and creative and X's
+    // line item are too, so the registry order (src/provider-adapters.ts) now reads meta, tiktok, snapchat, linkedin, x, reddit.
+    ['meta', 'tiktok', 'snapchat', 'linkedin', 'x', 'reddit'],
   );
   for (const [gateway, path, statuses] of [
     ['snapchat_native_action', '/v1/campaigns/c1/adsquads', ['PAUSED', 'ACTIVE']],
