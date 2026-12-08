@@ -136,6 +136,26 @@ const redditMoreReads = [
   ],
 ] as const;
 export const redditMoreReadActions = redditMoreReads.map(([action]) => action);
+/**
+ * r25-m8-reddit-catalog-writes (M8, lead rules 2026-12-08): the eleven catalog writes of the pinned v3 OpenAPI, [action, vendor operationId,
+ * method, path], all of reddit_catalog_ops and all under adsedit. They are reviewed writes (src/reddit-catalog-writes.ts); the native action only
+ * previews them. Left out on purpose: creative assets, custom audiences, account and business updates (the next Reddit package), Post Conversion
+ * Events and Update Custom Audience Users (owner decision Q31: no hashed-identifier contract for Reddit yet) and the data deletion jobs.
+ */
+const redditCatalogWrites = [
+  ['CREATE_PRODUCT_CATALOG', 'Create Product Catalog', 'post', '/businesses/{business_id}/product_catalogs'],
+  ['UPDATE_PRODUCT_CATALOG', 'Update Product Catalog', 'patch', '/product_catalogs/{catalog_id}'],
+  ['DELETE_PRODUCT_CATALOG', 'Delete Product Catalog', 'delete', '/product_catalogs/{catalog_id}'],
+  ['CREATE_PRODUCT_FEED', 'Create Product Feed', 'post', '/product_catalogs/{catalog_id}/product_feeds'],
+  ['UPDATE_PRODUCT_FEED', 'Update Product Feed', 'patch', '/product_feeds/{feed_id}'],
+  ['DELETE_PRODUCT_FEED', 'Delete Product Feed', 'delete', '/product_feeds/{feed_id}'],
+  ['CREATE_PRODUCT_SET', 'Create Product Set', 'post', '/product_catalogs/{catalog_id}/product_sets'],
+  ['UPDATE_PRODUCT_SET', 'Update Product Set', 'patch', '/product_sets/{product_set_id}'],
+  ['DELETE_PRODUCT_SET', 'Delete Product Set', 'delete', '/product_sets/{product_set_id}'],
+  ['BATCH_UPSERT_PRODUCTS', 'Batch Create Products', 'post', '/product_catalogs/{catalog_id}/products/batch_upsert'],
+  ['BATCH_DELETE_PRODUCTS', 'Batch Delete Products', 'post', '/product_catalogs/{catalog_id}/products/batch_delete'],
+] as const;
+export const redditCatalogWriteActions = redditCatalogWrites.map(([action]) => action);
 export function extendRedditTool(original: ToolDefinition): ToolDefinition {
   const tool = structuredClone(original),
     op = tool.operations?.find(o => o.operation === 'reddit_account_ops');
@@ -153,8 +173,57 @@ export function extendRedditTool(original: ToolDefinition): ToolDefinition {
   if (catalog)
     catalog.argumentsSchema.properties.action.enum.push(
       ...redditMoreReads.filter(r => r[4] === 'reddit_catalog_ops').map(([action]) => action),
+      ...redditCatalogWriteActions,
     );
   return tool;
+}
+let writeRoutes: VendorRoute[] | undefined;
+/** The catalog write routes, built once from the pinned document's own request, response and parameter definitions (as the read routes are). */
+export function redditCatalogWriteRoutes(): VendorRoute[] {
+  if (writeRoutes) return writeRoutes;
+  const pinned = pinnedJson('.mirror/VENDOR/reddit-v3.json'),
+    document = pinned.document,
+    resolve = (value: JsonObject) =>
+      value?.$ref
+        ? (value.$ref as string)
+            .slice(2)
+            .split('/')
+            .reduce((o: JsonObject, key: string) => o[key.replaceAll('~1', '/').replaceAll('~0', '~')], document)
+        : value;
+  writeRoutes = redditCatalogWrites.map(([action, vendorMethod, method, path]) => {
+    const item = document.paths[path],
+      op = item?.[method];
+    if (op?.operationId !== vendorMethod) throw new Error('Pinned Reddit write route changed: ' + action);
+    const server = new URL(document.servers[0].url),
+      body = op.requestBody ? resolve(op.requestBody).content['application/json'].schema : undefined,
+      success = ['200', '201', '204'].find(code => op.responses[code]),
+      answer = success ? resolve(op.responses[success]).content?.['application/json']?.schema : undefined;
+    return {
+      gateway: 'reddit_native_action',
+      operation: 'reddit_catalog_ops',
+      action,
+      vendorMethod,
+      source: pinned.source,
+      sourceFile: 'reddit-v3',
+      origin: server.origin,
+      path: server.pathname + path,
+      method: method.toUpperCase(),
+      readOnly: false,
+      parameters: Object.fromEntries(
+        [...(item.parameters ?? []), ...(op.parameters ?? [])]
+          .map(resolve)
+          .map((p: JsonObject) => [p.name, {...p, ...resolve(p.schema), location: p.in}]),
+      ),
+      ...(body ? {requestSchema: body} : {}),
+      // A delete answers 204 with no body: no schema is pinned, so the check leaves it as it is.
+      ...(success && answer ? {responseSchemas: {[success]: answer}} : {}),
+      bodyRequired: !!body,
+      scopes: ['adsread', 'adsedit'],
+      evidence:
+        'Independent AMCP write extension, official Reddit v3 schema; locally qualified, live verification pending.',
+    };
+  });
+  return writeRoutes;
 }
 let readRoutes: VendorRoute[] | undefined;
 /** The read routes, built once from the pinned document's own request, response and parameter definitions. */

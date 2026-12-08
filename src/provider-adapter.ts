@@ -1277,6 +1277,12 @@ export interface ArgumentsStage {
    * nothing attached.
    */
   attached(account: string, kind: string): AttachedLookup;
+  /**
+   * One read-only GET of the provider's own record through the review's authority (the actor, the account's write grant and the login are checked as for
+   * every state read; the scope guard learns what the page names, as from a native read). `call` is the tool's input of the read, as `{operation,
+   * arguments}`. For a hook that needs the record to fill a path parameter (Reddit's catalog business, r25-m8-reddit-catalog-writes).
+   */
+  read?(call: JsonObject): Promise<TransportResult>;
 }
 /**
  * What a request leaves out that the provider's own lists settle, for a provider with no administrator binding to put it with (Reddit's, X's and Google
@@ -1295,7 +1301,18 @@ export interface AutomaticHooks {
    * a refusal, from the stored attachments alone. Asked at a prepare of a reviewed write only (never an inspect), before the compile; undefined for a
    * call it does not claim. `arguments` is the tool's input (`{operation, arguments: {action, params, payload}}`), never changed in place.
    */
-  completeArguments?(args: JsonObject, stage: ArgumentsStage): {arguments: JsonObject; found: JsonObject} | undefined;
+  completeArguments?(
+    args: JsonObject,
+    stage: ArgumentsStage,
+  ):
+    | {arguments: JsonObject; found: JsonObject}
+    | undefined
+    | Promise<{arguments: JsonObject; found: JsonObject} | undefined>;
+  /**
+   * An INSPECT makes no lookup, so a call that leaves out what `completeArguments` finds at prepare gets a plain sentence instead of the compiler's
+   * generic one (r25-m8-reddit-catalog-writes). Returns the refusal (the caller adds next_call: prepare), or undefined for a call it does not claim.
+   */
+  inspectRefusal?(args: JsonObject): MirrorError | undefined;
   /**
    * What a NATIVE READ of a delegated call leaves out that the provider's own record settles (Reddit's business_id; r25-g58-live-fixes, owner 2026-12-01:
    * nobody types what the API proves). Asked before the call is compiled, with the call as `{operation, arguments}`; it may read through `stage.read`

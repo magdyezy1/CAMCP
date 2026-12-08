@@ -365,7 +365,14 @@ function copiedSpendConfirmationError(plan) {
       'SPEND_CONFIRMATION_REQUIRED',
       typeof spend.message === 'function' ? spend.message(plan) : spend.message,
     );
-  if (plan.gateway === 'reddit_native_action')
+  // r25-m8-reddit-catalog-writes (lead rule 5, 2026-12-08): the eleven catalog, feed, set and product writes spend nothing, so Reddit's blanket
+  // spend flag does not apply to them (redditPauseOrRenameOnly). The one deliberate difference from the code before the move.
+  const redditCatalogWrite =
+    plan.method !== 'GET' &&
+    /^\/api\/v3\/(?:businesses\/[^/]+\/product_catalogs|product_catalogs\/[^/]+(?:\/(?:product_feeds|product_sets|products\/batch_(?:upsert|delete)))?|product_feeds\/[^/]+|product_sets\/[^/]+)$/.test(
+      plan.path,
+    );
+  if (plan.gateway === 'reddit_native_action' && !redditCatalogWrite)
     return new MirrorError(
       'SPEND_CONFIRMATION_REQUIRED',
       'Targeting, serving and shared-list changes require spend_change_confirmed=true.',

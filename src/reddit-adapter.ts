@@ -20,6 +20,7 @@ import {
   authorizeRedditPlanningRead,
   extendRedditTool,
   redditAudienceRoutes,
+  redditCatalogWriteRoutes,
   redditReadRoutes,
 } from './reddit-extensions.js';
 import {assertRedditReportRules} from './reddit-report-rules.js';
@@ -27,7 +28,12 @@ import {redditAdPreviews} from './reddit-ad-previews.js';
 import {fieldsObject} from './plain-update.js';
 import type {VendorRoute} from './delegated-native.js';
 import {redditAccountState, redditFundingInstrumentState} from './reddit-account-state.js';
-import {completeRedditArguments, completeRedditRead, resolveRedditAttached} from './reddit-attached.js';
+import {
+  completeRedditArguments,
+  completeRedditRead,
+  redditInspectRefusal,
+  resolveRedditAttached,
+} from './reddit-attached.js';
 import {redditBulk} from './reddit-bulk-edits.js';
 
 /** The other names Reddit's tool arguments give its native parameters. */
@@ -46,7 +52,10 @@ const redditAliases: Record<string, string[]> = {
  * name the account under /ad_accounts/.
  */
 const redditDelegated: DelegatedHooks = Object.freeze({
-  routes: Object.freeze({components: 'reddit-v3', list: () => [...redditAudienceRoutes, ...redditReadRoutes()]}),
+  routes: Object.freeze({
+    components: 'reddit-v3',
+    list: () => [...redditAudienceRoutes, ...redditReadRoutes(), ...redditCatalogWriteRoutes()],
+  }),
   aliases: (parameter: string) => redditAliases[parameter],
   joinedArrays: true as const,
   // An update sent as the fields it changes is the native `{data: fields}` body (r25-update-shapes); a body that holds `data` is the caller's own.
@@ -138,8 +147,9 @@ function redditResourceScope(
   const business = businessReads.exec(decoded);
   if (business)
     return (
-      plan.readOnly &&
-      plan.method === (business[2]!.endsWith('query') ? 'POST' : 'GET') &&
+      // r25-m8-reddit-catalog-writes: the one business write is a catalog create, made under a business the account's own record or profile list proved.
+      ((plan.readOnly && plan.method === (business[2]!.endsWith('query') ? 'POST' : 'GET')) ||
+        (!plan.readOnly && plan.method === 'POST' && business[2] === 'product_catalogs')) &&
       store.ownsResource(connection, id, 'businesses/' + business[1])
     );
   const entity = ownedEntity.exec(decoded);
@@ -449,6 +459,7 @@ export const redditHooks: ProviderHooks = Object.freeze({
   automatic: Object.freeze({
     resolve: resolveRedditAttached,
     completeArguments: completeRedditArguments,
+    inspectRefusal: redditInspectRefusal,
     // The business of a business read (r25-g58-live-fixes).
     completeRead: completeRedditRead,
   }),

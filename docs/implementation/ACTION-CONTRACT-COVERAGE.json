@@ -215,10 +215,10 @@
     },
     {
       "gateway": "reddit_native_action",
-      "actions": 89,
+      "actions": 100,
       "counts": {
         "native_read": 76,
-        "reviewed_write_family": 13
+        "reviewed_write_family": 24
       },
       "captured_catalog_complete": true,
       "provider_api_coverage": "unknown",
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3405,
-    "pinned": 3303,
-    "locally_qualified": 2804,
+    "catalog": 3416,
+    "pinned": 3314,
+    "locally_qualified": 2815,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -66156,6 +66156,190 @@
     {
       "gateway": "reddit_native_action",
       "operation": "reddit_catalog_ops",
+      "action": "BATCH_DELETE_PRODUCTS",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/product_catalogs/{catalog_id}/products/batch_delete",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Batch Delete Products"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "BATCH_UPSERT_PRODUCTS",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/product_catalogs/{catalog_id}/products/batch_upsert",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Batch Create Products"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "CREATE_PRODUCT_CATALOG",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/businesses/{business_id}/product_catalogs",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Create Product Catalog"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "CREATE_PRODUCT_FEED",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/product_catalogs/{catalog_id}/product_feeds",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Create Product Feed"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "CREATE_PRODUCT_SET",
+      "aliases": [],
+      "method": "POST",
+      "path": "/api/v3/product_catalogs/{catalog_id}/product_sets",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Create Product Set"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "DELETE_PRODUCT_CATALOG",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "/api/v3/product_catalogs/{catalog_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Delete Product Catalog"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "DELETE_PRODUCT_FEED",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "/api/v3/product_feeds/{feed_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Delete Product Feed"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "DELETE_PRODUCT_SET",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "/api/v3/product_sets/{product_set_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Delete Product Set"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
       "action": "GET_CATALOG_IMPORT_REPORT",
       "aliases": [],
       "method": "GET",
@@ -66415,6 +66599,75 @@
       "anchor": {
         "source": "reddit-v3",
         "method": "List Products In Product Set"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "UPDATE_PRODUCT_CATALOG",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/api/v3/product_catalogs/{catalog_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Update Product Catalog"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "UPDATE_PRODUCT_FEED",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/api/v3/product_feeds/{feed_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Update Product Feed"
+      }
+    },
+    {
+      "gateway": "reddit_native_action",
+      "operation": "reddit_catalog_ops",
+      "action": "UPDATE_PRODUCT_SET",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/api/v3/product_sets/{product_set_id}",
+      "origin": "https://ads-api.reddit.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/reddit-catalog-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://ads-api.reddit.com/api/v3/openapi.json",
+      "tests": [
+        "tests/reddit-catalog-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "reddit_catalogs",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "reddit-v3",
+        "method": "Update Product Set"
       }
     },
     {

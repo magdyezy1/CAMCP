@@ -240,8 +240,8 @@
       "captured_at": "2026-09-05T21:40:44.959Z",
       "sha256": "3f9718b4b9fea49a08f28acb43d6b840f3e6c0cc0211dfc17c1dfcba11421b6c",
       "methods": 105,
-      "mapped": 83,
-      "no_mapped_action": 22,
+      "mapped": 94,
+      "no_mapped_action": 11,
       "meaning": "Complete for this pinned document, not all provider APIs or account access."
     },
     {
@@ -26809,8 +26809,15 @@
       "method": "POST",
       "path": "/api/v3/businesses/{business_id}/product_catalogs",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "CREATE_PRODUCT_CATALOG",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27280,8 +27287,15 @@
       "method": "PATCH",
       "path": "/api/v3/product_catalogs/{catalog_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "UPDATE_PRODUCT_CATALOG",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27293,8 +27307,15 @@
       "method": "DELETE",
       "path": "/api/v3/product_catalogs/{catalog_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "DELETE_PRODUCT_CATALOG",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27346,8 +27367,15 @@
       "method": "POST",
       "path": "/api/v3/product_catalogs/{catalog_id}/product_feeds",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "CREATE_PRODUCT_FEED",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27379,8 +27407,15 @@
       "method": "POST",
       "path": "/api/v3/product_catalogs/{catalog_id}/product_sets",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "CREATE_PRODUCT_SET",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27412,8 +27447,15 @@
       "method": "POST",
       "path": "/api/v3/product_catalogs/{catalog_id}/products/batch_delete",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "BATCH_DELETE_PRODUCTS",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27425,8 +27467,15 @@
       "method": "POST",
       "path": "/api/v3/product_catalogs/{catalog_id}/products/batch_upsert",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "BATCH_UPSERT_PRODUCTS",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27458,8 +27507,15 @@
       "method": "PATCH",
       "path": "/api/v3/product_feeds/{feed_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "UPDATE_PRODUCT_FEED",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27471,8 +27527,15 @@
       "method": "DELETE",
       "path": "/api/v3/product_feeds/{feed_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "DELETE_PRODUCT_FEED",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27504,8 +27567,15 @@
       "method": "PATCH",
       "path": "/api/v3/product_sets/{product_set_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "UPDATE_PRODUCT_SET",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -27517,8 +27587,15 @@
       "method": "DELETE",
       "path": "/api/v3/product_sets/{product_set_id}",
       "origin": "https://ads-api.reddit.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "reddit_catalog_ops",
+          "action": "DELETE_PRODUCT_SET",
+          "status": "reviewed_write_family",
+          "family": "reddit_catalogs"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
