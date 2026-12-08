@@ -127,6 +127,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): the shared paused-parent cover, so an ad set or ad created ACTIVE under a parent the
       // review reads PAUSED asks no spend flag (src/paused-parents.ts); a moved pin, as Snapchat's and Reddit's below.
       'pausedChildCreation',
+      // r25-pixel-ownership (2026-12-08; a moved pin, as TikTok's): the pixel an ad set names, read from the ad account's list before the review is stored (src/meta-pixel-ownership.ts).
+      'prerequisiteLookups',
       // The rejected outcome (r25-fr-meta-fix B): a closed set of Graph error codes in a 4xx answer, src/meta-write-rejection.ts.
       'rejectionIsNonApplied',
       'snapshots',
