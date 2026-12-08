@@ -173,7 +173,14 @@ function absent(clause: GaqlClause, path: string, w: Extract<Walk, {kind: 'absen
     field: show(path),
     message: near
       ? show(path) + ' differs from the Google Ads ' + v + ' field ' + close[0] + ' only in letters or underscores.'
-      : show(path) + ' is not a Google Ads ' + v + ' field: ' + show(w.at) + ' has no field ' + show(w.name) + '. Google answers UNRECOGNIZED_FIELD.',
+      : show(path) +
+        ' is not a Google Ads ' +
+        v +
+        ' field: ' +
+        show(w.at) +
+        ' has no field ' +
+        show(w.name) +
+        '. Google answers UNRECOGNIZED_FIELD.',
     fix: close.length
       ? 'Use ' + close.join(' or ') + '.'
       : 'Check the Google Ads ' + v + ' reference for the fields of ' + show(w.at) + '.',
@@ -246,7 +253,10 @@ export function checkGaql(query: string): GaqlCheck {
           'EXPECTED_REFERENCED_FIELD_IN_SELECT_CLAUSE',
           clause,
           path,
-          clause + ' uses ' + show(path) + ', which SELECT does not name. Google can refuse this as EXPECTED_REFERENCED_FIELD_IN_SELECT_CLAUSE.',
+          clause +
+            ' uses ' +
+            show(path) +
+            ', which SELECT does not name. Google can refuse this as EXPECTED_REFERENCED_FIELD_IN_SELECT_CLAUSE.',
           'Add ' + show(path) + ' to SELECT.',
         );
   for (const p of prohibitedSelects) {
@@ -256,8 +266,23 @@ export function checkGaql(query: string): GaqlCheck {
         'PROHIBITED_RESOURCE_TYPE_IN_SELECT_CLAUSE',
         'SELECT',
         path,
-        show(path) + ' comes from ' + p.resource + ', which Google does not allow in a query FROM ' + p.from + ' (PROHIBITED_RESOURCE_TYPE_IN_SELECT_CLAUSE).',
-        'Query FROM ' + p.instead + ' to read ' + p.resource + ' fields, or select ' + p.instead + '.' + p.resource + ' here and read the ' + p.resource + ' in a second query.',
+        show(path) +
+          ' comes from ' +
+          p.resource +
+          ', which Google does not allow in a query FROM ' +
+          p.from +
+          ' (PROHIBITED_RESOURCE_TYPE_IN_SELECT_CLAUSE).',
+        'Query FROM ' +
+          p.instead +
+          ' to read ' +
+          p.resource +
+          ' fields, or select ' +
+          p.instead +
+          '.' +
+          p.resource +
+          ' here and read the ' +
+          p.resource +
+          ' in a second query.',
       );
   }
   if (parsed.from === 'shopping_product' && !parsed.equal.has('shopping_product.campaign')) {
@@ -269,7 +294,9 @@ export function checkGaql(query: string): GaqlCheck {
         'MISSING_CAMPAIGN_FILTER',
         'WHERE',
         'shopping_product.campaign',
-        'A query FROM shopping_product that selects ' + show(path) + ' needs an equality filter on shopping_product.campaign; Google answers MISSING_CAMPAIGN_FILTER without it.',
+        'A query FROM shopping_product that selects ' +
+          show(path) +
+          ' needs an equality filter on shopping_product.campaign; Google answers MISSING_CAMPAIGN_FILTER without it.',
         "Add WHERE shopping_product.campaign = 'customers/<customer_id>/campaigns/<campaign_id>', or select only fields of the whole account's products.",
       );
   }

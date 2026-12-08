@@ -28,6 +28,8 @@ const lowerFirst = name => name.replace(/^[A-Z]/, c => c.toLowerCase());
  * field `google_analytics_4_settings` (src/google-ads-login.ts reads it). Generation fails when the document no longer has one.
  */
 const underscoreBeforeDigit = {google_analytics4_settings: 'google_analytics_4_settings'};
+/** The resources GAQL spells differently from the message: the message is YouTubeVideoUpload, the resource youtube_video_upload. */
+const resourceSpelling = {you_tube_video_upload: 'youtube_video_upload'};
 /** The roots that are not resources: no query selects FROM them. */
 export const sharedRoots = {metrics: 'Common__Metrics', segments: 'Common__Segments'};
 
@@ -38,8 +40,10 @@ export function gaqlFieldTable(document, version) {
   if (!schemas || typeof schemas !== 'object') throw Error('The Discovery document has no schemas.');
   const found = [];
   for (const name of Object.keys(schemas))
-    if (name.startsWith(prefix + 'Resources__'))
-      found.push([snake(lowerFirst(name.slice((prefix + 'Resources__').length))), name]);
+    if (name.startsWith(prefix + 'Resources__')) {
+      const plain = snake(lowerFirst(name.slice((prefix + 'Resources__').length)));
+      found.push([resourceSpelling[plain] ?? plain, name]);
+    }
   if (found.length < 100) throw Error('The Discovery document lists ' + found.length + ' Google Ads resources.');
   for (const [root, schema] of Object.entries(sharedRoots)) {
     if (!schemas[prefix + schema]) throw Error('The Discovery document has no ' + schema + ' schema.');

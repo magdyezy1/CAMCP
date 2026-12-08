@@ -102,7 +102,10 @@ test('a finding says what Google answers and the fix, and a field with a close n
   // No close name: none is offered, and the fix points at the reference of the message that lacks the field.
   const [lead] = checkGaql(leadFormOnly.query).issues;
   assert.equal(Object.hasOwn(lead, 'did_you_mean'), false);
-  assert.match(lead.message, /^ad_group_ad\.ad\.demand_gen_multi_asset_ad\.lead_form_only is not a Google Ads v25 field: /);
+  assert.match(
+    lead.message,
+    /^ad_group_ad\.ad\.demand_gen_multi_asset_ad\.lead_form_only is not a Google Ads v25 field: /,
+  );
   assert.equal(
     lead.fix,
     'Check the Google Ads v25 reference for the fields of ad_group_ad.ad.demand_gen_multi_asset_ad.',
@@ -110,12 +113,21 @@ test('a finding says what Google answers and the fix, and a field with a close n
   // The three rules each name Google's error and carry a fix; they are warnings, never issues.
   const [filter] = checkGaql(unselectedFilter.query).warnings;
   assert.equal(filter.severity, 'warning');
-  assert.match(filter.message, /^WHERE uses campaign\.status, which SELECT does not name\. .*EXPECTED_REFERENCED_FIELD_IN_SELECT_CLAUSE/);
+  assert.match(
+    filter.message,
+    /^WHERE uses campaign\.status, which SELECT does not name\. .*EXPECTED_REFERENCED_FIELD_IN_SELECT_CLAUSE/,
+  );
   assert.equal(filter.fix, 'Add campaign.status to SELECT.');
   const [campaign] = checkGaql(shopping.query).warnings;
   assert.equal(campaign.severity, 'warning');
-  assert.match(campaign.message, /needs an equality filter on shopping_product\.campaign; Google answers MISSING_CAMPAIGN_FILTER/);
-  assert.match(campaign.fix, /^Add WHERE shopping_product\.campaign = 'customers\/<customer_id>\/campaigns\/<campaign_id>'/);
+  assert.match(
+    campaign.message,
+    /needs an equality filter on shopping_product\.campaign; Google answers MISSING_CAMPAIGN_FILTER/,
+  );
+  assert.match(
+    campaign.fix,
+    /^Add WHERE shopping_product\.campaign = 'customers\/<customer_id>\/campaigns\/<campaign_id>'/,
+  );
   const [prohibited] = checkGaql(budget.query).warnings;
   assert.equal(prohibited.severity, 'warning');
   assert.match(prohibited.message, /campaign_budget.* FROM ad_group .*PROHIBITED_RESOURCE_TYPE_IN_SELECT_CLAUSE/);
@@ -138,7 +150,10 @@ const valid = [
     'nested fields',
     'SELECT ad_group_ad.ad.id, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, asset.text_asset.text FROM ad_group_ad',
   ],
-  ['a field-like text in a string is no field', "SELECT campaign.id FROM campaign WHERE campaign.name = 'campaign.start_date'"],
+  [
+    'a field-like text in a string is no field',
+    "SELECT campaign.id FROM campaign WHERE campaign.name = 'campaign.start_date'",
+  ],
   [
     'an escaped quote does not end the string',
     "SELECT campaign.id FROM campaign WHERE campaign.name = 'it\\'s ad_group.nope FROM x ORDER BY y'",
@@ -158,14 +173,26 @@ const valid = [
     'lowercase keywords and line breaks',
     "select campaign.id\nfrom campaign\nwhere campaign.status = 'ENABLED'\norder by campaign.id\nlimit 5",
   ],
-  ['decimals and negatives', 'SELECT campaign.id FROM campaign WHERE metrics.average_cpc > 1.5 AND metrics.cost_micros >= -1'],
+  [
+    'decimals and negatives',
+    'SELECT campaign.id FROM campaign WHERE metrics.average_cpc > 1.5 AND metrics.cost_micros >= -1',
+  ],
   [
     'CONTAINS ANY and IS NOT NULL',
     "SELECT ad_group_ad.ad.id FROM ad_group_ad WHERE ad_group_ad.ad.final_urls CONTAINS ANY ('https://a.example/') AND ad_group_ad.ad.id IS NOT NULL",
   ],
-  ['the field with an underscore before a digit', 'SELECT conversion_action.google_analytics_4_settings.event_name FROM conversion_action'],
-  ['the same field without that underscore', 'SELECT conversion_action.google_analytics4_settings.event_name FROM conversion_action'],
-  ['fields with a digit in their name', 'SELECT ad_group_ad.ad.expanded_text_ad.headline_part1, ad_group_ad.ad.expanded_text_ad.path2 FROM ad_group_ad'],
+  [
+    'the field with an underscore before a digit',
+    'SELECT conversion_action.google_analytics_4_settings.event_name FROM conversion_action',
+  ],
+  [
+    'the same field without that underscore',
+    'SELECT conversion_action.google_analytics4_settings.event_name FROM conversion_action',
+  ],
+  [
+    'fields with a digit in their name',
+    'SELECT ad_group_ad.ad.expanded_text_ad.headline_part1, ad_group_ad.ad.expanded_text_ad.path2 FROM ad_group_ad',
+  ],
   ['the account read', 'SELECT customer.id, customer.currency_code, customer.time_zone FROM customer LIMIT 1'],
   [
     'shopping_product with its campaign filter',
@@ -173,7 +200,10 @@ const valid = [
   ],
   ['shopping_product fields only', 'SELECT shopping_product.item_id, shopping_product.title FROM shopping_product'],
   ['a reference field of the campaign FROM ad_group', 'SELECT ad_group.id, campaign.campaign_budget FROM ad_group'],
-  ['campaign_budget FROM campaign', 'SELECT campaign.id, campaign_budget.id, campaign_budget.amount_micros FROM campaign'],
+  [
+    'campaign_budget FROM campaign',
+    'SELECT campaign.id, campaign_budget.id, campaign_budget.amount_micros FROM campaign',
+  ],
 ];
 test('valid queries are left alone', () => {
   for (const [name, query] of valid) assert.deepEqual(found(query), {issues: [], warnings: []}, name);
@@ -187,7 +217,12 @@ test('a name that is not in a string is read even when the same text is in one',
 
 // What is refused, by clause and by shape.
 const refusedCases = [
-  ['a field of the WHERE clause', "SELECT campaign.id FROM campaign WHERE campaign.end_date > '2026-01-01'", [[BAD, 'WHERE', 'campaign.end_date']], []],
+  [
+    'a field of the WHERE clause',
+    "SELECT campaign.id FROM campaign WHERE campaign.end_date > '2026-01-01'",
+    [[BAD, 'WHERE', 'campaign.end_date']],
+    [],
+  ],
   [
     'a field of ORDER BY, which SELECT does not name (also warned)',
     'SELECT campaign.id FROM campaign ORDER BY campaign.start_date',
@@ -197,21 +232,31 @@ const refusedCases = [
   ['a metric v25 lacks', 'SELECT metrics.video_views FROM campaign', [[BAD, 'SELECT', 'metrics.video_views']], []],
   [
     'SELECT before WHERE, each once',
-    "SELECT campaign.start_date FROM campaign WHERE campaign.end_date IS NOT NULL",
+    'SELECT campaign.start_date FROM campaign WHERE campaign.end_date IS NOT NULL',
     [
       [BAD, 'SELECT', 'campaign.start_date'],
       [BAD, 'WHERE', 'campaign.end_date'],
     ],
     [],
   ],
-  ['a plain value has no fields', 'SELECT campaign.status.foo FROM campaign', [[BAD, 'SELECT', 'campaign.status.foo']], []],
+  [
+    'a plain value has no fields',
+    'SELECT campaign.status.foo FROM campaign',
+    [[BAD, 'SELECT', 'campaign.status.foo']],
+    [],
+  ],
   [
     'a field a related resource lacks',
     'SELECT campaign.start_date FROM ad_group',
     [[BAD, 'SELECT', 'campaign.start_date']],
     [],
   ],
-  ['one name twice is one issue', 'SELECT campaign.start_date, campaign.start_date FROM campaign', [[BAD, 'SELECT', 'campaign.start_date']], []],
+  [
+    'one name twice is one issue',
+    'SELECT campaign.start_date, campaign.start_date FROM campaign',
+    [[BAD, 'SELECT', 'campaign.start_date']],
+    [],
+  ],
   ['lowercase keywords', 'select campaign.start_date from campaign', [[BAD, 'SELECT', 'campaign.start_date']], []],
   [
     'a nested field v25 lacks',
@@ -245,9 +290,24 @@ const warnedCases = [
     [[BAD, 'SELECT', 'campaign.startDateTime']],
     'differs from the Google Ads v25 field campaign.start_date_time only in letters or underscores',
   ],
-  ['capital letters of a field', 'SELECT campaign.NAME FROM campaign', [[BAD, 'SELECT', 'campaign.NAME']], 'campaign.name only in letters or underscores'],
-  ['a resource v25 does not list', 'SELECT widget.name, widget.id FROM widget', [[UNMAPPED, 'FROM', 'widget']], 'no resource named widget'],
-  ['an unknown resource in SELECT', 'SELECT campaign.id, widget.name FROM campaign', [[UNMAPPED, 'SELECT', 'widget']], 'no resource named widget'],
+  [
+    'capital letters of a field',
+    'SELECT campaign.NAME FROM campaign',
+    [[BAD, 'SELECT', 'campaign.NAME']],
+    'campaign.name only in letters or underscores',
+  ],
+  [
+    'a resource v25 does not list',
+    'SELECT widget.name, widget.id FROM widget',
+    [[UNMAPPED, 'FROM', 'widget']],
+    'no resource named widget',
+  ],
+  [
+    'an unknown resource in SELECT',
+    'SELECT campaign.id, widget.name FROM campaign',
+    [[UNMAPPED, 'SELECT', 'widget']],
+    'no resource named widget',
+  ],
   [
     'an unknown resource in WHERE is also a filter SELECT does not name',
     'SELECT campaign.id FROM campaign WHERE widget.size > 1',
@@ -257,7 +317,12 @@ const warnedCases = [
     ],
     'no resource named widget',
   ],
-  ['a resource in capital letters', 'SELECT CAMPAIGN.ID FROM CAMPAIGN', [[UNMAPPED, 'FROM', 'CAMPAIGN']], 'no resource named CAMPAIGN'],
+  [
+    'a resource in capital letters',
+    'SELECT CAMPAIGN.ID FROM CAMPAIGN',
+    [[UNMAPPED, 'FROM', 'CAMPAIGN']],
+    'no resource named CAMPAIGN',
+  ],
 ];
 test('an unknown resource, and a name that differs only in letters or underscores, warn and never refuse', () => {
   for (const [name, query, warnings, text] of warnedCases) {
@@ -283,10 +348,9 @@ test('a rule needs its condition: the same filters are fine when SELECT names th
   );
   assert.deepEqual(found("SELECT ad_group.id FROM ad_group WHERE ad_group.status = 'ENABLED'"), none);
   // shopping_product: selecting its campaign without an equality filter on it still warns.
-  assert.deepEqual(
-    found('SELECT shopping_product.item_id, shopping_product.campaign FROM shopping_product').warnings.map(triple),
-    [[R3, 'WHERE', 'shopping_product.campaign']],
-  );
+  assert.deepEqual(found('SELECT shopping_product.item_id, shopping_product.campaign FROM shopping_product').warnings, [
+    [R3, 'WHERE', 'shopping_product.campaign'],
+  ]);
   // The campaign's own fields in the SELECT of a query FROM ad_group are fine; only campaign_budget fields are not.
   assert.deepEqual(found('SELECT ad_group.id, campaign.id, campaign.name FROM ad_group'), none);
 });
@@ -404,7 +468,8 @@ test('validateGoogleGaql refuses with INVALID_ARGUMENT, the first issue, the clo
 
 test('validateGoogleGaql lets through a dry run, a warned query, a clean query and any other request', () => {
   assert.doesNotThrow(() => validateGoogleGaql(plan(startDate.query), {dry_run: true}));
-  for (const c of [unselectedFilter, shopping, budget]) assert.doesNotThrow(() => validateGoogleGaql(plan(c.query), {}), c.name);
+  for (const c of [unselectedFilter, shopping, budget])
+    assert.doesNotThrow(() => validateGoogleGaql(plan(c.query), {}), c.name);
   assert.doesNotThrow(() => validateGoogleGaql(plan('SELECT campaign.id FROM campaign'), {}));
   assert.doesNotThrow(() =>
     validateGoogleGaql(plan(startDate.query, {path: '/v25/customers/1234567890/googleAds:mutate'}), {}),
@@ -418,7 +483,10 @@ test('googleGaqlPreview shows the findings of a search request and nothing of an
   assert.deepEqual(shown.gaql_warnings.map(triple), unselectedFilter.warnings);
   assert.deepEqual(googleGaqlPreview(plan(startDate.query)).gaql_issues.map(triple), startDate.issues);
   assert.equal(googleGaqlPreview(plan(startDate.query, {method: 'GET'})), undefined);
-  assert.equal(googleGaqlPreview(plan(startDate.query, {path: '/v25/customers/1234567890/googleAds:mutate'})), undefined);
+  assert.equal(
+    googleGaqlPreview(plan(startDate.query, {path: '/v25/customers/1234567890/googleAds:mutate'})),
+    undefined,
+  );
 });
 
 test('googleGaqlSafeError adds the local findings to a Google queryError and to nothing else', () => {
@@ -441,7 +509,12 @@ test('googleGaqlSafeError adds the local findings to a Google queryError and to 
     ['error', 'warning'],
   );
   // Not a query error, not a search, not a MirrorError, a query with no finding: the error is returned as it was.
-  const other = new MirrorError('UPSTREAM_ERROR', 'x', {provider_errors: [{code: 'REQUEST_ERROR', enum: 'UNKNOWN'}]}, 400);
+  const other = new MirrorError(
+    'UPSTREAM_ERROR',
+    'x',
+    {provider_errors: [{code: 'REQUEST_ERROR', enum: 'UNKNOWN'}]},
+    400,
+  );
   const bare = new MirrorError('UPSTREAM_ERROR', 'x', {}, 400);
   for (const [name, error, p] of [
     ['another family', other, plan(startDate.query)],
@@ -607,7 +680,10 @@ test('a warned query is sent as written, and a read that succeeds is not annotat
   assert.equal(x.sent.length, 4);
   const stream = setup(() => Response.json([{results: rows}]));
   t.after(() => stream.store.close());
-  await call(stream, {action: 'google_ads_v23_google_ads_search_stream', payload: {query: 'SELECT campaign.id FROM campaign'}});
+  await call(stream, {
+    action: 'google_ads_v23_google_ads_search_stream',
+    payload: {query: 'SELECT campaign.id FROM campaign'},
+  });
   assert.equal(stream.urls.length, 1);
   assert.match(new URL(stream.urls[0]).pathname, /googleAds:searchStream$/);
 });
@@ -642,6 +718,8 @@ const pinned = JSON.parse(fs.readFileSync('.mirror/VENDOR/google-ads-v25.json', 
 const prefix = 'GoogleAdsGoogleadsV25';
 const snake = name => name.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const lowerFirst = name => name.replace(/^[A-Z]/, c => c.toLowerCase());
+// Google names the message YouTubeVideoUpload and the GAQL resource youtube_video_upload (the legacy adapter queries it).
+const gaqlName = name => (name === 'you_tube_video_upload' ? 'youtube_video_upload' : name);
 
 test('the checked-in field table is what the generator makes of the pinned document', () => {
   assert.equal(fs.readFileSync(tablePath, 'utf8'), googleGaqlFieldsArtifact());
@@ -650,6 +728,8 @@ test('the checked-in field table is what the generator makes of the pinned docum
   assert.equal(table.source, '.mirror/VENDOR/google-ads-v25.json');
   assert.ok(Object.keys(table.roots).length >= 200, 'resources, metrics and segments');
   assert.ok(Object.hasOwn(table.roots, 'metrics') && Object.hasOwn(table.roots, 'segments'));
+  assert.ok(Object.hasOwn(table.roots, 'youtube_video_upload'), 'the resource is spelled as GAQL spells it');
+  assert.ok(!Object.hasOwn(table.roots, 'you_tube_video_upload'));
 });
 
 test('the five owner examples agree with the pinned document itself, not only with the table', () => {
@@ -666,8 +746,11 @@ test('the five owner examples agree with the pinned document itself, not only wi
 test('every top-level field of every v25 resource, of metrics and of segments is accepted', () => {
   const sets = Object.keys(pinned)
     .filter(name => name.startsWith(prefix + 'Resources__'))
-    .map(name => [snake(lowerFirst(name.slice((prefix + 'Resources__').length))), pinned[name], null]);
-  sets.push(['metrics', pinned[prefix + 'Common__Metrics'], 'campaign'], ['segments', pinned[prefix + 'Common__Segments'], 'campaign']);
+    .map(name => [gaqlName(snake(lowerFirst(name.slice((prefix + 'Resources__').length)))), pinned[name], null]);
+  sets.push(
+    ['metrics', pinned[prefix + 'Common__Metrics'], 'campaign'],
+    ['segments', pinned[prefix + 'Common__Segments'], 'campaign'],
+  );
   let total = 0;
   for (const [root, schema, from] of sets) {
     const names = Object.keys(schema.properties ?? {}).map(p => root + '.' + snake(p));
@@ -698,6 +781,7 @@ function miniDocument({without = []} = {}) {
     [prefix + 'Common__Tag']: {properties: {label: {type: 'string'}, parent: {$ref: prefix + 'Common__Tag'}}},
     [prefix + 'Common__Metrics']: {properties: {clicks: {type: 'string'}}},
     [prefix + 'Common__Segments']: {properties: {date: {type: 'string'}}},
+    [prefix + 'Resources__YouTubeVideoUpload']: {properties: {videoId: {type: 'string'}}},
   };
   for (let i = 0; i < 100; i++) schemas[prefix + 'Resources__Filler' + i] = {properties: {id: {type: 'string'}}};
   for (const key of without) delete schemas[prefix + 'Resources__Campaign'].properties[key];
@@ -706,6 +790,8 @@ function miniDocument({without = []} = {}) {
 test('the generator builds a message graph in snake_case, with a shared message once and a cycle closed', () => {
   const {roots, messages} = gaqlFieldTable(miniDocument(), 'v25');
   assert.ok(['campaign', 'metrics', 'segments', 'filler0', 'filler99'].every(name => Object.hasOwn(roots, name)));
+  assert.ok(Object.hasOwn(roots, 'youtube_video_upload') && !Object.hasOwn(roots, 'you_tube_video_upload'));
+  assert.deepEqual(messages[roots.youtube_video_upload - 1], {video_id: 0});
   const campaign = messages[roots.campaign - 1];
   assert.deepEqual(Object.keys(campaign), ['google_analytics_4_settings', 'name', 'network_settings', 'tags']);
   assert.equal(campaign.name, 0, 'a value has no message');
@@ -714,7 +800,11 @@ test('the generator builds a message graph in snake_case, with a shared message 
   assert.deepEqual(messages[campaign.network_settings - 1], {target_search: 0});
   const tag = messages[campaign.tags - 1];
   assert.equal(tag.parent, campaign.tags, 'a message that holds itself points at itself');
-  assert.equal(JSON.stringify(gaqlFieldTable(miniDocument(), 'v25')), JSON.stringify({roots, messages}), 'deterministic');
+  assert.equal(
+    JSON.stringify(gaqlFieldTable(miniDocument(), 'v25')),
+    JSON.stringify({roots, messages}),
+    'deterministic',
+  );
 });
 
 test('the generator refuses a document that is too small, lacks the one underscore-before-digit field, or names a missing schema', () => {
@@ -722,10 +812,16 @@ test('the generator refuses a document that is too small, lacks the one undersco
     () => gaqlFieldTable({schemas: {[prefix + 'Common__Metrics']: {}}}, 'v25'),
     /lists 0 Google Ads resources/,
   );
-  assert.throws(() => gaqlFieldTable(miniDocument({without: ['googleAnalytics4Settings']}), 'v25'), /underscoreBeforeDigit/);
+  assert.throws(
+    () => gaqlFieldTable(miniDocument({without: ['googleAnalytics4Settings']}), 'v25'),
+    /underscoreBeforeDigit/,
+  );
   const dangling = miniDocument();
   dangling.schemas[prefix + 'Resources__Campaign'].properties.broken = {$ref: prefix + 'Common__Missing'};
-  assert.throws(() => gaqlFieldTable(dangling, 'v25'), /references a missing schema: GoogleAdsGoogleadsV25Common__Missing/);
+  assert.throws(
+    () => gaqlFieldTable(dangling, 'v25'),
+    /references a missing schema: GoogleAdsGoogleadsV25Common__Missing/,
+  );
   assert.throws(() => gaqlFieldTable({}, 'v25'), /has no schemas/);
 });
 
@@ -741,7 +837,9 @@ const dottedWord = /(?<![\w.])([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)(?![\w.(])/
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 // A literal that stops where the code goes on (`IN (`, `= '`) is closed so that it reads as a query.
 const complete = query =>
-  query + (count(query, /(?<!\\)'/g) % 2 ? "'" : '') + ')'.repeat(Math.max(0, count(query, /\(/g) - count(query, /\)/g)));
+  query +
+  (count(query, /(?<!\\)'/g) % 2 ? "'" : '') +
+  ')'.repeat(Math.max(0, count(query, /\(/g) - count(query, /\)/g)));
 const dottedWords = query => [...query.replace(/'(?:[^'\\]|\\.)*'/g, "''").matchAll(dottedWord)].map(m => m[1]);
 /** The GAQL queries written as text in a source file (a template's `${}` is a placeholder), and its whole-literal field paths. */
 function scanSource(text) {
@@ -812,14 +910,18 @@ test('the scan would fail on a query or a field array that names a field v25 lac
   const bad = scanSource(
     [
       "const a = 'SELECT campaign.id, campaign.start_date FROM campaign';",
-      'const b = `SELECT ${list} FROM campaign WHERE metrics.video_views > 0 AND segments.date BETWEEN \'${since}\' AND \'${until}\'`;',
+      "const b = `SELECT ${list} FROM campaign WHERE metrics.video_views > 0 AND segments.date BETWEEN '${since}' AND '${until}'`;",
       "const c = ['campaign.id', 'ad_group_ad.ad.demand_gen_multi_asset_ad.lead_form_only'];",
       "// const d = 'SELECT campaign.end_date FROM campaign';",
       "const e = 'SELECT a.seq FROM audit a';",
       "const f = 'SELECT campaign.id FROM campaign WHERE campaign.id IN (';",
     ].join('\n'),
   );
-  assert.equal(bad.queries.length, 3, 'the SQL is not a query, the comment is not code: ' + JSON.stringify(bad.queries));
+  assert.equal(
+    bad.queries.length,
+    3,
+    'the SQL is not a query, the comment is not code: ' + JSON.stringify(bad.queries),
+  );
   const named = new Set(bad.queries.flatMap(queryProblems).map(p => p.split(' ').at(-1)));
   assert.deepEqual([...named].sort(), ['campaign.start_date', 'metrics.video_views']);
   assert.deepEqual(bad.paths, ['campaign.id', 'ad_group_ad.ad.demand_gen_multi_asset_ad.lead_form_only']);
@@ -929,9 +1031,18 @@ async function reportQueries(nativeMetrics) {
 test('the reports AMCP collects ask for fields of v25, with every native metric it suggests', async () => {
   const queries = await reportQueries(nativeMetricExamples.google);
   const campaign = queries.filter(q => q.includes('FROM campaign'));
-  assert.ok(campaign.length >= 2, 'a period query and a daily query: ' + JSON.stringify(queries.map(q => q.slice(0, 40))));
-  assert.ok(campaign.every(q => nativeMetricExamples.google.every(m => q.includes(m))), 'every suggested metric is asked for');
-  assert.ok(campaign.some(q => q.includes('segments.date,')), 'the daily query segments by date');
+  assert.ok(
+    campaign.length >= 2,
+    'a period query and a daily query: ' + JSON.stringify(queries.map(q => q.slice(0, 40))),
+  );
+  assert.ok(
+    campaign.every(q => nativeMetricExamples.google.every(m => q.includes(m))),
+    'every suggested metric is asked for',
+  );
+  assert.ok(
+    campaign.some(q => q.includes('segments.date,')),
+    'the daily query segments by date',
+  );
   for (const query of queries) assert.deepEqual(fieldProblems(query), [], query.slice(0, 120));
   // A metric v25 lacks is seen.
   const planted = await reportQueries(['metrics.video_views']);
