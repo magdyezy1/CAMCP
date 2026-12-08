@@ -730,10 +730,28 @@
       "raised": [
         "reference_words 168738 → 168780"
       ]
+    },
+    {
+      "reason": "ga4_admin_config row in the generated reviewed-families table (1 word)",
+      "raised": [
+        "reference_words 168780 → 168781"
+      ]
+    },
+    {
+      "reason": "generated tables and counts for the ga4_admin_config family (1 family row, 13 ledger actions): +19 words",
+      "raised": [
+        "reference_words 168781 → 168800"
+      ]
+    },
+    {
+      "reason": "r25-m8-reddit-catalog-writes: docs/REDDIT.md documents the eleven Reddit catalog, feed, set and product writes (about 220 words), the reference every new reviewed write needs",
+      "raised": [
+        "reference_words 168800 → 169018"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168780
+    "reference_words": 169018
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

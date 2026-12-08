@@ -338,7 +338,8 @@ async function completeCatalogBusiness(
 /** An inspect of a catalog create without business_id: said plainly, since an inspect sends no request (lead 2026-12-08). */
 export function redditInspectRefusal(args: JsonObject): MirrorError | undefined {
   const native = args.arguments;
-  if (!obj(native) || args.operation !== 'reddit_catalog_ops' || native.action !== 'CREATE_PRODUCT_CATALOG') return undefined;
+  if (!obj(native) || args.operation !== 'reddit_catalog_ops' || native.action !== 'CREATE_PRODUCT_CATALOG')
+    return undefined;
   if (given(native, ['business_id']).length) return undefined;
   return new MirrorError(
     'INVALID_ARGUMENT',
@@ -350,8 +351,13 @@ export function redditInspectRefusal(args: JsonObject): MirrorError | undefined 
 export function completeRedditArguments(
   args: JsonObject,
   stage: ArgumentsStage,
-): Promise<{arguments: JsonObject; found: JsonObject} | undefined> | {arguments: JsonObject; found: JsonObject} | undefined {
-  return args.operation === 'reddit_catalog_ops' ? completeCatalogBusiness(args, stage) : completeAuthorArguments(args, stage);
+):
+  | Promise<{arguments: JsonObject; found: JsonObject} | undefined>
+  | {arguments: JsonObject; found: JsonObject}
+  | undefined {
+  return args.operation === 'reddit_catalog_ops'
+    ? completeCatalogBusiness(args, stage)
+    : completeAuthorArguments(args, stage);
 }
 
 /**

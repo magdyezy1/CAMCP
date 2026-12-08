@@ -2,7 +2,14 @@ import {createHash} from 'node:crypto';
 import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import type {ReviewedFamily, Reader, VerificationRead} from './reviewed-family.js';
 import type {TransportResult} from './transport.js';
-import {createsOnPost, defineFamily, familyCodeError, fail as refuse, readOf, type OneCodeRefusal} from './family-kit.js';
+import {
+  createsOnPost,
+  defineFamily,
+  familyCodeError,
+  fail as refuse,
+  readOf,
+  type OneCodeRefusal,
+} from './family-kit.js';
 import {redditNextPage} from './reddit-paging.js';
 import {stable} from './security.js';
 import {violationSet} from './violation-set.js';
@@ -153,12 +160,20 @@ export function assertRedditCatalogWrite(plan: CompiledRequest): void {
     }
     return set.done();
   }
-  if (!set.rule('data', () => {
-    if (!object(d) || !Object.keys(d).length) fail('data must name the fields to write.');
-  }))
+  if (
+    !set.rule('data', () => {
+      if (!object(d) || !Object.keys(d).length) fail('data must name the fields to write.');
+    })
+  )
     return set.done();
   const keys =
-    k.entity === 'catalog' ? (k.op === 'create' ? catalogCreateKeys : catalogUpdateKeys) : k.entity === 'feed' ? feedKeys : setKeys;
+    k.entity === 'catalog'
+      ? k.op === 'create'
+        ? catalogCreateKeys
+        : catalogUpdateKeys
+      : k.entity === 'feed'
+        ? feedKeys
+        : setKeys;
   set.rule('data', () => {
     const extra = Object.keys(d).filter(key => !keys.includes(key));
     if (extra.length)
@@ -172,7 +187,14 @@ export function assertRedditCatalogWrite(plan: CompiledRequest): void {
       );
   });
   set.rule('data', () => {
-    const need = k.op === 'create' ? (k.entity === 'catalog' ? catalogCreateKeys.slice(0, 3) : k.entity === 'feed' ? ['url'] : ['name']) : [];
+    const need =
+      k.op === 'create'
+        ? k.entity === 'catalog'
+          ? catalogCreateKeys.slice(0, 3)
+          : k.entity === 'feed'
+            ? ['url']
+            : ['name']
+        : [];
     const missing = need.filter(key => d[key] === undefined);
     if (missing.length) fail('A new ' + k.entity + ' needs ' + missing.join(', ') + '.');
   });
@@ -214,20 +236,40 @@ type Read = CompiledRequest & {redditCatalogState?: CatalogState};
 const marker = 'AMCP_REDDIT_CATALOG_READ';
 const api = '/api/v3/';
 const listPath = (entity: 'catalog' | 'feed' | 'set', parent: string) =>
-  api + (entity === 'catalog' ? 'businesses/' + parent + '/product_catalogs' : 'product_catalogs/' + parent + (entity === 'feed' ? '/product_feeds' : '/product_sets'));
+  api +
+  (entity === 'catalog'
+    ? 'businesses/' + parent + '/product_catalogs'
+    : 'product_catalogs/' + parent + (entity === 'feed' ? '/product_feeds' : '/product_sets'));
 const recordPath = (entity: 'catalog' | 'feed' | 'set', id: string) =>
   api + (entity === 'catalog' ? 'product_catalogs/' : entity === 'feed' ? 'product_feeds/' : 'product_sets/') + id;
 const read = (p: CompiledRequest, path: string, query: JsonObject, state: CatalogState): Read =>
   readOf<Read>(p, {action: marker, path, query}, {redditCatalogState: state, pathTemplate: undefined});
 const recordRead = (p: CompiledRequest, entity: 'catalog' | 'feed' | 'set', id: string) =>
   read(p, recordPath(entity, id), {}, {role: 'record', entity, id});
-const listRead = (p: CompiledRequest, entity: 'catalog' | 'feed' | 'set', parent: string, extra: Partial<CatalogState> = {}) =>
-  read(p, listPath(entity, parent), entity === 'set' ? {'page.size': 1000} : {}, {role: 'list', entity, parent, ...extra});
+const listRead = (
+  p: CompiledRequest,
+  entity: 'catalog' | 'feed' | 'set',
+  parent: string,
+  extra: Partial<CatalogState> = {},
+) =>
+  read(p, listPath(entity, parent), entity === 'set' ? {'page.size': 1000} : {}, {
+    role: 'list',
+    entity,
+    parent,
+    ...extra,
+  });
 const productReads = (p: CompiledRequest, catalog: string, ids: string[], extra: Partial<CatalogState> = {}) => {
   const out: Read[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
-    out.push(read(p, api + 'product_catalogs/' + catalog + '/products', {ids: chunk.join(','), 'page.size': 1000}, {role: 'products', parent: catalog, ids: chunk, ...extra}));
+    out.push(
+      read(
+        p,
+        api + 'product_catalogs/' + catalog + '/products',
+        {ids: chunk.join(','), 'page.size': 1000},
+        {role: 'products', parent: catalog, ids: chunk, ...extra},
+      ),
+    );
   }
   return out;
 };
@@ -246,7 +288,9 @@ export function redditCatalogSnapshots(plan: CompiledRequest): CompiledRequest[]
       },
     ];
   if (k.entity === 'catalog' && k.op === 'create')
-    reads.push(listRead(plan, 'catalog', k.business!, {name: object(d) && typeof d.name === 'string' ? d.name : undefined}));
+    reads.push(
+      listRead(plan, 'catalog', k.business!, {name: object(d) && typeof d.name === 'string' ? d.name : undefined}),
+    );
   else if (k.entity === 'catalog') reads.push(recordRead(plan, 'catalog', k.target!));
   else if (k.op === 'update' || k.op === 'delete') reads.push(recordRead(plan, k.entity as 'feed' | 'set', k.target!));
   else {
@@ -255,13 +299,21 @@ export function redditCatalogSnapshots(plan: CompiledRequest): CompiledRequest[]
       const ids = rowsOf(plan).map(row => (k.op === 'upsert' ? row.id : (row as unknown as string)));
       reads.push(...productReads(plan, k.catalog!, ids, k.op === 'upsert' ? {fields: requestFields(plan)} : {}));
     } else {
-      reads.push(listRead(plan, k.entity as 'feed' | 'set', k.catalog!, {name: object(d) && typeof d.name === 'string' ? d.name : undefined}));
+      reads.push(
+        listRead(plan, k.entity as 'feed' | 'set', k.catalog!, {
+          name: object(d) && typeof d.name === 'string' ? d.name : undefined,
+        }),
+      );
     }
   }
   return reads;
 }
 /** More reads once a record names its parent: the chain up to the business, and what a catalog delete takes with it. */
-export function redditCatalogFollowUps(plan: CompiledRequest, readRequest: CompiledRequest, data: unknown): CompiledRequest[] {
+export function redditCatalogFollowUps(
+  plan: CompiledRequest,
+  readRequest: CompiledRequest,
+  data: unknown,
+): CompiledRequest[] {
   const s = (readRequest as Read).redditCatalogState,
     k = redditCatalogKind(plan);
   if (!s || !k || s.role !== 'record' || !object(data)) return [];
@@ -283,7 +335,16 @@ export const isRedditCatalogRead = (r: CompiledRequest): boolean =>
   r.gateway === gateway && r.action === marker && !!(r as Read).redditCatalogState;
 
 // What each answer keeps: allowlists, so a field Reddit adds later is not stored, and never a login or a URL's query.
-const scheduleKeys = ['is_paused', 'interval', 'interval_count', 'day_of_month', 'day_of_week', 'hour', 'minute', 'timezone'];
+const scheduleKeys = [
+  'is_paused',
+  'interval',
+  'interval_count',
+  'day_of_month',
+  'day_of_week',
+  'hour',
+  'minute',
+  'timezone',
+];
 const sorted = (v: unknown) => (Array.isArray(v) ? [...v].map(String).sort() : []);
 const catalogRow = (r: JsonObject): JsonObject => ({
   id: r.id,
@@ -301,7 +362,12 @@ const feedRow = (r: JsonObject): JsonObject => ({
   ...urlParts(r.url),
   schedule: object(r.schedule) ? Object.fromEntries(scheduleKeys.map(key => [key, r.schedule[key] ?? null])) : null,
 });
-const setRow = (r: JsonObject): JsonObject => ({id: r.id, catalog_id: r.catalog_id ?? null, name: r.name ?? null, filter: r.filter ?? null});
+const setRow = (r: JsonObject): JsonObject => ({
+  id: r.id,
+  catalog_id: r.catalog_id ?? null,
+  name: r.name ?? null,
+  filter: r.filter ?? null,
+});
 const rowOf = {catalog: catalogRow, feed: feedRow, set: setRow};
 const unreadable = (what: string): never =>
   refuse('STATE_READ_FAILED', 'Reddit did not return a complete ' + what + ' for the review.', {}, 502);
@@ -349,7 +415,9 @@ export async function readRedditCatalogs(readRequest: CompiledRequest, next: Rea
         entity: s.entity,
         parent: s.parent,
         ...(s.find ? {find: s.find, present: !!found, row: found ?? null} : {}),
-        ...(s.name !== undefined ? {same_name: mine.filter(r => r.name === s.name).map(r => ({id: r.id, name: r.name}))} : {}),
+        ...(s.name !== undefined
+          ? {same_name: mine.filter(r => r.name === s.name).map(r => ({id: r.id, name: r.name}))}
+          : {}),
         ...(s.items ? {items: mine.map(r => ({id: r.id, name: r.name}))} : {}),
       },
     });
@@ -377,18 +445,28 @@ export function validateRedditCatalogState(readRequest: CompiledRequest, result:
 /** The answer of a read-back cut to the shape of its expected fields: a field Reddit does not show reads as null, so a difference is named. */
 const restrict = (actual: unknown, expected: unknown): unknown =>
   object(expected)
-    ? Object.fromEntries(Object.keys(expected).map(key => [key, restrict(object(actual) ? (actual[key] ?? null) : null, expected[key])]))
+    ? Object.fromEntries(
+        Object.keys(expected).map(key => [key, restrict(object(actual) ? (actual[key] ?? null) : null, expected[key])]),
+      )
     : actual;
-export function redditCatalogObserved(readRequest: CompiledRequest, data: JsonObject, gateway: () => JsonObject): JsonObject {
+export function redditCatalogObserved(
+  readRequest: CompiledRequest,
+  data: JsonObject,
+  gateway: () => JsonObject,
+): JsonObject {
   const s = (readRequest as Read).redditCatalogState;
   return s?.expect ? (restrict(data, s.expect) as JsonObject) : gateway();
 }
 /** What a review shows of a batch: the counts and the first rows, not every one (the stored state keeps them all). */
 export function redditCatalogShownState(_plan: CompiledRequest, state: unknown[]): unknown[] {
   const isProducts = (v: unknown) => object(v) && object(v.products),
-    rows = state
-      .filter(isProducts)
-      .flatMap(v => Object.entries((v as JsonObject).products as JsonObject).map(([id, r]) => ({id, ...(r as JsonObject)})) as JsonObject[]);
+    rows = state.filter(isProducts).flatMap(
+      v =>
+        Object.entries((v as JsonObject).products as JsonObject).map(([id, r]) => ({
+          id,
+          ...(r as JsonObject),
+        })) as JsonObject[],
+    );
   if (!rows.length) return state;
   return [
     ...state.filter(v => !isProducts(v)),
@@ -413,7 +491,10 @@ const chainBroken = (what: string, entity: string): never =>
 export function redditCatalogPrerequisites(plan: CompiledRequest, state: unknown[], reads: CompiledRequest[]): void {
   const k = redditCatalogKind(plan);
   if (!k) return;
-  const rows = reads.map((r, i) => ({s: (r as Read).redditCatalogState, v: state[i]})).filter(x => x.s) as {s: CatalogState; v: JsonObject}[],
+  const rows = reads.map((r, i) => ({s: (r as Read).redditCatalogState, v: state[i]})).filter(x => x.s) as {
+      s: CatalogState;
+      v: JsonObject;
+    }[],
     record = (entity: string) => rows.find(x => x.s.role === 'record' && x.s.entity === entity)?.v?.[entity],
     listed = (entity: string, id?: string) =>
       rows.find(x => x.s.role === 'list' && x.s.entity === entity && (id === undefined || x.s.find === id))?.v?.listed;
@@ -422,26 +503,42 @@ export function redditCatalogPrerequisites(plan: CompiledRequest, state: unknown
   if (k.entity === 'feed' || k.entity === 'set') {
     if (k.op === 'update' || k.op === 'delete') {
       const row = record(k.entity);
-      if (!object(row) || row.id !== k.target) return chainBroken('Reddit does not return this ' + k.entity + '.', k.entity);
+      if (!object(row) || row.id !== k.target)
+        return chainBroken('Reddit does not return this ' + k.entity + '.', k.entity);
       catalog = String(row.catalog_id);
       if (!listed(k.entity, k.target)?.present)
-        return chainBroken('The ' + k.entity + ' list of catalog ' + catalog + ' does not return ' + k.target + '.', k.entity);
+        return chainBroken(
+          'The ' + k.entity + ' list of catalog ' + catalog + ' does not return ' + k.target + '.',
+          k.entity,
+        );
     }
   }
   const row = record('catalog');
-  if (!object(row) || row.id !== catalog) return chainBroken('Reddit does not return catalog ' + catalog + '.', 'catalog');
+  if (!object(row) || row.id !== catalog)
+    return chainBroken('Reddit does not return catalog ' + catalog + '.', 'catalog');
   if (!listed('catalog', catalog)?.present)
-    return chainBroken('The catalog list of business ' + row.business_id + ' does not return catalog ' + catalog + '.', 'catalog');
+    return chainBroken(
+      'The catalog list of business ' + row.business_id + ' does not return catalog ' + catalog + '.',
+      'catalog',
+    );
 }
 
 // ---- The review ----------------------------------------------------------------------------------------------------------------
 
-const names: Record<CatalogEntity, string> = {catalog: 'product catalog', feed: 'product feed', set: 'product set', products: 'products'};
+const names: Record<CatalogEntity, string> = {
+  catalog: 'product catalog',
+  feed: 'product feed',
+  set: 'product set',
+  products: 'products',
+};
 const effects: Record<string, string> = {
-  'catalog:create': 'Creates an empty product catalog for the business. It holds no product until a feed or a batch fills it.',
+  'catalog:create':
+    'Creates an empty product catalog for the business. It holds no product until a feed or a batch fills it.',
   'catalog:update': 'Changes the catalog’s name or attached pixels (event_sources).',
-  'catalog:delete': 'Permanently deletes the catalog. Reddit’s reference does not say what happens to its feeds, sets and products, or to ads that use them: treat them as lost.',
-  'feed:create': 'Creates a feed that Reddit itself fetches from the advertiser’s URL on its schedule. AMCP never fetches the URL.',
+  'catalog:delete':
+    'Permanently deletes the catalog. Reddit’s reference does not say what happens to its feeds, sets and products, or to ads that use them: treat them as lost.',
+  'feed:create':
+    'Creates a feed that Reddit itself fetches from the advertiser’s URL on its schedule. AMCP never fetches the URL.',
   'feed:update': 'Changes the feed’s name, URL, mode or schedule. Reddit fetches the URL itself.',
   'feed:delete': 'Deletes the feed. Reddit’s reference does not say whether the products it imported stay.',
   'set:create': 'Creates a product set: a named filter over the catalog’s products.',
@@ -462,32 +559,53 @@ export function redditCatalogImpact(plan: CompiledRequest, state: unknown[]): Js
   const same = (own?.same_name ?? []) as JsonObject[];
   if (k.op === 'create' && same.length)
     warnings.push(
-      'A ' + names[k.entity] + ' with the same name already exists (' + same.map(r => r.id).slice(0, 5).join(', ') + '). Reddit’s reference does not say names are unique, so this create goes on.',
+      'A ' +
+        names[k.entity] +
+        ' with the same name already exists (' +
+        same
+          .map(r => r.id)
+          .slice(0, 5)
+          .join(', ') +
+        '). Reddit’s reference does not say names are unique, so this create goes on.',
     );
   if (k.entity === 'catalog' && k.op === 'delete') {
     const sets = listedAll.find(l => l.entity === 'set')?.items ?? [],
       feeds = listedAll.find(l => l.entity === 'feed')?.items ?? [];
     warnings.push(
-      'Deleting the catalog breaks its ' + sets.length + ' product set(s) and ' + feeds.length + ' feed(s), and any ad that uses them. AMCP cannot read which ads use a product set (Reddit has no read for that), so check the ads before you confirm.',
+      'Deleting the catalog breaks its ' +
+        sets.length +
+        ' product set(s) and ' +
+        feeds.length +
+        ' feed(s), and any ad that uses them. AMCP cannot read which ads use a product set (Reddit has no read for that), so check the ads before you confirm.',
     );
   }
   if (k.entity === 'set' && k.op === 'delete')
-    warnings.push('Ads that use this product set break. AMCP cannot read which ads use it (Reddit has no read for that).');
+    warnings.push(
+      'Ads that use this product set break. AMCP cannot read which ads use it (Reddit has no read for that).',
+    );
   if (k.entity === 'feed' && object(d) && (d.mode ?? 'REPLACE') === 'REPLACE')
-    warnings.push('The feed mode is REPLACE (Reddit’s default). Reddit does not document whether products missing from the file are removed: treat REPLACE as able to remove them.');
+    warnings.push(
+      'The feed mode is REPLACE (Reddit’s default). Reddit does not document whether products missing from the file are removed: treat REPLACE as able to remove them.',
+    );
   const shown =
       k.entity !== 'products' && object(d)
-        ? Object.fromEntries(Object.entries(d).flatMap(([key, v]) => (key === 'url' ? Object.entries(urlParts(v)) : [[key, v]])))
+        ? Object.fromEntries(
+            Object.entries(d).flatMap(([key, v]) => (key === 'url' ? Object.entries(urlParts(v)) : [[key, v]])),
+          )
         : undefined,
     batch = k.entity === 'products' ? rowsOf(plan) : undefined,
-    productRows = state.flatMap(s => (object(s) && object(s.products) ? Object.values(s.products as JsonObject) : [])) as JsonObject[];
+    productRows = state.flatMap(s =>
+      object(s) && object(s.products) ? Object.values(s.products as JsonObject) : [],
+    ) as JsonObject[];
   return {
     provider: 'reddit',
     scope: 'product_catalog',
     entity: names[k.entity],
     operation: k.op,
     spend: 'none',
-    may_affect_serving: (k.entity === 'catalog' || k.entity === 'set' || k.entity === 'products') && (k.op === 'delete' || k.op === 'remove'),
+    may_affect_serving:
+      (k.entity === 'catalog' || k.entity === 'set' || k.entity === 'products') &&
+      (k.op === 'delete' || k.op === 'remove'),
     effect: (effects[k.entity + ':' + k.op] ?? '') + ' It spends nothing and starts no delivery.',
     // A feed's URL is shown as host and path only (the query may hold what the advertiser would not want repeated).
     ...(k.op === 'create' && shown ? {creating: shown} : {}),
@@ -504,7 +622,8 @@ export function redditCatalogImpact(plan: CompiledRequest, state: unknown[]): Js
     ...(warnings.length ? {warnings} : {}),
     verification:
       k.entity === 'products'
-        ? 'Reads the products back by retailer ID' + (k.op === 'upsert' ? ' and compares the fields sent.' : ' and expects them gone.')
+        ? 'Reads the products back by retailer ID' +
+          (k.op === 'upsert' ? ' and compares the fields sent.' : ' and expects them gone.')
         : k.op === 'delete'
           ? 'Lists the parent again and expects this one gone.'
           : 'Lists the parent again and compares the fields sent.',
@@ -529,21 +648,29 @@ export function redditCatalogOutcome(plan: CompiledRequest, result: TransportRes
     );
   if (k.op === 'remove')
     return (
-      result.status === 200 &&
-      object(d) &&
-      (b as string[]).every(id => d[id] === 'DELETED' || d[id] === 'NOT_FOUND')
+      result.status === 200 && object(d) && (b as string[]).every(id => d[id] === 'DELETED' || d[id] === 'NOT_FOUND')
     );
   if (result.status !== (k.op === 'create' ? 201 : 200) || !object(d) || !identifier(d.id) || !object(b)) return false;
   if (k.op === 'update' && d.id !== k.target) return false;
-  if (k.entity === 'feed' && d.catalog_id !== undefined && k.op === 'create' && d.catalog_id !== k.catalog) return false;
-  if (k.entity === 'catalog' && k.op === 'create' && d.business_id !== undefined && d.business_id !== k.business) return false;
+  if (k.entity === 'feed' && d.catalog_id !== undefined && k.op === 'create' && d.catalog_id !== k.catalog)
+    return false;
+  if (k.entity === 'catalog' && k.op === 'create' && d.business_id !== undefined && d.business_id !== k.business)
+    return false;
   const same = ['name', 'default_currency', 'default_language', 'mode', 'filter'].filter(key => b[key] !== undefined);
-  return same.every(key => d[key] === b[key]) && (b.event_sources === undefined || stable(sorted(d.event_sources)) === stable(sorted(b.event_sources)));
+  return (
+    same.every(key => d[key] === b[key]) &&
+    (b.event_sources === undefined || stable(sorted(d.event_sources)) === stable(sorted(b.event_sources)))
+  );
 }
 export function redditCatalogReceipt(plan: CompiledRequest, result: TransportResult): JsonObject {
   const k = redditCatalogKind(plan),
     d = (result.data as JsonObject | undefined)?.data,
-    statuses = k?.op === 'upsert' && Array.isArray(d) ? d.map(x => (object(x) ? x.status : 'UNKNOWN')) : k?.op === 'remove' && object(d) ? Object.values(d) : undefined;
+    statuses =
+      k?.op === 'upsert' && Array.isArray(d)
+        ? d.map(x => (object(x) ? x.status : 'UNKNOWN'))
+        : k?.op === 'remove' && object(d)
+          ? Object.values(d)
+          : undefined;
   if (!statuses) return {};
   const counts: JsonObject = {};
   for (const s of statuses) counts[String(s)] = (counts[String(s)] ?? 0) + 1;
@@ -554,7 +681,8 @@ const expectedFields = (b: JsonObject): JsonObject => {
   for (const [key, value] of Object.entries(b)) {
     if (key === 'url') Object.assign(out, urlParts(value));
     else if (key === 'event_sources') out[key] = sorted(value);
-    else if (key === 'schedule' && object(value)) out[key] = Object.fromEntries(Object.keys(value).map(s => [s, value[s] ?? null]));
+    else if (key === 'schedule' && object(value))
+      out[key] = Object.fromEntries(Object.keys(value).map(s => [s, value[s] ?? null]));
     else out[key] = value ?? null;
   }
   return out;
@@ -575,14 +703,23 @@ export function redditCatalogVerification(
       ids = rows.map(row => (k.op === 'upsert' ? String(row.id) : (row as unknown as string)));
     const expect = (id: string): JsonObject =>
       k.op === 'upsert'
-        ? {present: true, ...expectedFields(Object.fromEntries(Object.entries(rows.find(r => r.id === id) ?? {}).filter(([key]) => key !== 'id')))}
+        ? {
+            present: true,
+            ...expectedFields(
+              Object.fromEntries(Object.entries(rows.find(r => r.id === id) ?? {}).filter(([key]) => key !== 'id')),
+            ),
+          }
         : {present: false};
     const out: VerificationRead[] = [];
     for (let i = 0; i < ids.length; i += 100) {
       const chunk = ids.slice(i, i + 100),
         want = {products: Object.fromEntries(chunk.map(id => [id, expect(id)]))},
         r = productReads(plan, k.catalog!, chunk, {expect: want})[0]!;
-      out.push({read: r, expected: want, id: 'products ' + chunk[0] + (chunk.length > 1 ? ' and ' + (chunk.length - 1) + ' more' : '')});
+      out.push({
+        read: r,
+        expected: want,
+        id: 'products ' + chunk[0] + (chunk.length > 1 ? ' and ' + (chunk.length - 1) + ' more' : ''),
+      });
     }
     return out;
   }
@@ -592,15 +729,14 @@ export function redditCatalogVerification(
   if (!identifier(id) || !identifier(parent))
     refuse(
       'STATE_READ_FAILED',
-      'The original ' + names[entity] + ' receipt has no exact identity to read back. Preserve the original receipt; no mutation is repeated.',
+      'The original ' +
+        names[entity] +
+        ' receipt has no exact identity to read back. Preserve the original receipt; no mutation is repeated.',
       {},
       502,
     );
   const expected = {
-    listed:
-      k.op === 'delete'
-        ? {present: false}
-        : {present: true, row: {id, ...expectedFields(object(b) ? b : {})}},
+    listed: k.op === 'delete' ? {present: false} : {present: true, row: {id, ...expectedFields(object(b) ? b : {})}},
   };
   return [
     {
@@ -615,7 +751,9 @@ export function redditCatalogCreated(plan: CompiledRequest, response: JsonObject
   const k = redditCatalogKind(plan),
     id = response?.data?.id;
   if (!k || k.op !== 'create' || !identifier(id)) return [];
-  return [(k.entity === 'catalog' ? 'product_catalogs/' : k.entity === 'feed' ? 'product_feeds/' : 'product_sets/') + id];
+  return [
+    (k.entity === 'catalog' ? 'product_catalogs/' : k.entity === 'feed' ? 'product_feeds/' : 'product_sets/') + id,
+  ];
 }
 export const redditCatalogOperation = (plan: CompiledRequest): DeclaredOperation | undefined => {
   const k = redditCatalogKind(plan);

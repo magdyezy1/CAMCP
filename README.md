@@ -19,12 +19,12 @@ the generated provider, tool and package tables, and the owner steps that remain
 
 At a glance, generated from the code by `npm run docs:index` (`npm run check` fails when one is stale):
 
-- <!-- fact:reviewed_families -->186<!-- /fact --> reviewed write families and
+- <!-- fact:reviewed_families -->187<!-- /fact --> reviewed write families and
   <!-- fact:campaign_recipes -->22<!-- /fact --> guided campaign recipes;
 - <!-- fact:tools_writes -->25<!-- /fact --> MCP tools on a deployment with reviewed writes
   (<!-- fact:tools_read_only -->25<!-- /fact --> on a read-only one) and <!-- fact:mcp_guides -->13<!-- /fact --> guide
   resources for AI clients;
-- <!-- fact:ledger_actions -->3,403<!-- /fact --> catalogued provider actions in the
+- <!-- fact:ledger_actions -->3,416<!-- /fact --> catalogued provider actions in the
   [action ledger](docs/implementation/ACTION-CONTRACT-COVERAGE.json), each with its contract status;
 - <!-- fact:providers_active -->17<!-- /fact --> active provider adapters; <!-- fact:providers_parked -->Criteo, WooCommerce and Amazon Ads<!-- /fact -->
   are parked and not offered.

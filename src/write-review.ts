@@ -1587,12 +1587,20 @@ export class WriteReviewService {
             callWith,
           )
         : undefined;
-    const lacking = isDelegated && input.action === 'inspect' ? providerHooks(input.gateway)?.automatic?.inspectRefusal?.(args) : undefined;
+    const lacking =
+      isDelegated && input.action === 'inspect'
+        ? providerHooks(input.gateway)?.automatic?.inspectRefusal?.(args)
+        : undefined;
     if (lacking)
-      throw new MirrorError(lacking.code, lacking.message, {
-        ...lacking.details,
-        next_call: {tool: writeTool.name, arguments: {...input, action: 'prepare'}},
-      }, lacking.status);
+      throw new MirrorError(
+        lacking.code,
+        lacking.message,
+        {
+          ...lacking.details,
+          next_call: {tool: writeTool.name, arguments: {...input, action: 'prepare'}},
+        },
+        lacking.status,
+      );
     const plan = applyExecutionRisk(
       isDelegated
         ? this.delegated.compile(input.gateway, early?.arguments ?? args)

@@ -23,13 +23,54 @@ const at = '2026-12-01T00:00:00+00:00';
 function world() {
   const w = {
     catalogs: new Map([
-      ['cat-1', {id: 'cat-1', business_id: business, name: 'Shop', default_currency: 'USD', default_language: 'en', event_sources: [], created_at: at, modified_at: at}],
+      [
+        'cat-1',
+        {
+          id: 'cat-1',
+          business_id: business,
+          name: 'Shop',
+          default_currency: 'USD',
+          default_language: 'en',
+          event_sources: [],
+          created_at: at,
+          modified_at: at,
+        },
+      ],
     ]),
     feeds: new Map([
-      ['feed-1', {id: 'feed-1', catalog_id: 'cat-1', name: 'Daily', url: 'https://feeds.example.test/f.csv', mode: 'UPDATE', schedule: null, created_at: at, modified_at: at}],
+      [
+        'feed-1',
+        {
+          id: 'feed-1',
+          catalog_id: 'cat-1',
+          name: 'Daily',
+          url: 'https://feeds.example.test/f.csv',
+          mode: 'UPDATE',
+          schedule: null,
+          created_at: at,
+          modified_at: at,
+        },
+      ],
     ]),
-    sets: new Map([['grp-1', {id: 'grp-1', catalog_id: 'cat-1', name: 'Shoes', filter: '{}', created_at: at, modified_at: at}]]),
-    products: new Map([['cat-1', new Map([['sku-1', {id: 'sku-1', price: '10.00 USD', link: 'https://shop.example.test/1', image_link: 'https://shop.example.test/1.jpg'}]])]]),
+    sets: new Map([
+      ['grp-1', {id: 'grp-1', catalog_id: 'cat-1', name: 'Shoes', filter: '{}', created_at: at, modified_at: at}],
+    ]),
+    products: new Map([
+      [
+        'cat-1',
+        new Map([
+          [
+            'sku-1',
+            {
+              id: 'sku-1',
+              price: '10.00 USD',
+              link: 'https://shop.example.test/1',
+              image_link: 'https://shop.example.test/1.jpg',
+            },
+          ],
+        ]),
+      ],
+    ]),
     dropUpserts: false,
     hidden: new Set(),
     next: 1,
@@ -74,18 +115,31 @@ function fixture(t, {grants = true} = {}) {
       calls.push({path, method, query: Object.fromEntries(url.searchParams), body});
       let m;
       if (method === 'GET') {
-        if (path === '/api/v3/ad_accounts/' + accountId) return json({id: accountId, name: 'Account', business_id: business});
+        if (path === '/api/v3/ad_accounts/' + accountId)
+          return json({id: accountId, name: 'Account', business_id: business});
         if (path === '/api/v3/businesses/' + business + '/product_catalogs') return json([...w.catalogs.values()]);
-        if ((m = /^\/api\/v3\/product_catalogs\/([^/]+)$/.exec(path))) return w.catalogs.has(m[1]) ? json(w.catalogs.get(m[1])) : missing();
-        if ((m = /^\/api\/v3\/product_catalogs\/([^/]+)\/product_feeds$/.exec(path))) return json([...w.feeds.values()].filter(r => r.catalog_id === m[1]));
+        if ((m = /^\/api\/v3\/product_catalogs\/([^/]+)$/.exec(path)))
+          return w.catalogs.has(m[1]) ? json(w.catalogs.get(m[1])) : missing();
+        if ((m = /^\/api\/v3\/product_catalogs\/([^/]+)\/product_feeds$/.exec(path)))
+          return json([...w.feeds.values()].filter(r => r.catalog_id === m[1]));
         if ((m = /^\/api\/v3\/product_catalogs\/([^/]+)\/product_sets$/.exec(path)))
-          return json([...w.sets.values()].filter(r => r.catalog_id === m[1] && !w.hidden.has(r.id)), 200, {pagination: {next_url: null}});
-        if ((m = /^\/api\/v3\/product_feeds\/([^/]+)$/.exec(path))) return w.feeds.has(m[1]) ? json(w.feeds.get(m[1])) : missing();
-        if ((m = /^\/api\/v3\/product_sets\/([^/]+)$/.exec(path))) return w.sets.has(m[1]) ? json(w.sets.get(m[1])) : missing();
+          return json(
+            [...w.sets.values()].filter(r => r.catalog_id === m[1] && !w.hidden.has(r.id)),
+            200,
+            {pagination: {next_url: null}},
+          );
+        if ((m = /^\/api\/v3\/product_feeds\/([^/]+)$/.exec(path)))
+          return w.feeds.has(m[1]) ? json(w.feeds.get(m[1])) : missing();
+        if ((m = /^\/api\/v3\/product_sets\/([^/]+)$/.exec(path)))
+          return w.sets.has(m[1]) ? json(w.sets.get(m[1])) : missing();
         if ((m = /^\/api\/v3\/product_catalogs\/([^/]+)\/products$/.exec(path))) {
           const all = w.products.get(m[1]) ?? new Map(),
             ids = url.searchParams.get('ids')?.split(',');
-          return json([...all.values()].filter(r => !ids || ids.includes(r.id)), 200, {pagination: {next_url: null}});
+          return json(
+            [...all.values()].filter(r => !ids || ids.includes(r.id)),
+            200,
+            {pagination: {next_url: null}},
+          );
         }
         throw Error('Unexpected GET ' + path);
       }
@@ -93,7 +147,14 @@ function fixture(t, {grants = true} = {}) {
       const rest = path.replace('/api/v3', '');
       if (method === 'POST' && rest === '/businesses/' + business + '/product_catalogs') {
         const id = 'cat-n' + w.next++,
-          row = {id, business_id: business, ...body.data, event_sources: body.data.event_sources ?? [], created_at: at, modified_at: at};
+          row = {
+            id,
+            business_id: business,
+            ...body.data,
+            event_sources: body.data.event_sources ?? [],
+            created_at: at,
+            modified_at: at,
+          };
         w.catalogs.set(id, row);
         return json(row, 201);
       }
@@ -131,7 +192,14 @@ function fixture(t, {grants = true} = {}) {
     {allowWrites: true, requireBeforeState: true, maxBudgetChange: 0},
   );
   const read = (action, params = {}, extra = {}) =>
-    service.call(gateway, {operation: 'reddit_catalog_ops', arguments: {action, account_id: accountId, connection_id: connection, params, ...extra}}, actor);
+    service.call(
+      gateway,
+      {
+        operation: 'reddit_catalog_ops',
+        arguments: {action, account_id: accountId, connection_id: connection, params, ...extra},
+      },
+      actor,
+    );
   const prepare = (action, data, params = {}) =>
     service.call(
       'amcp_write',
@@ -140,20 +208,41 @@ function fixture(t, {grants = true} = {}) {
         gateway,
         arguments: {
           operation: 'reddit_catalog_ops',
-          arguments: {action, account_id: accountId, connection_id: connection, params, ...(data === undefined ? {} : {payload: {data}})},
+          arguments: {
+            action,
+            account_id: accountId,
+            connection_id: connection,
+            params,
+            ...(data === undefined ? {} : {payload: {data}}),
+          },
         },
       },
       actor,
     );
   const execute = (p, extra = {}) =>
-    service.call('amcp_write', {action: 'execute', review_id: p.data.review_id, idempotency_key: p.data.idempotency_key, confirmed: true, ...extra}, actor);
+    service.call(
+      'amcp_write',
+      {
+        action: 'execute',
+        review_id: p.data.review_id,
+        idempotency_key: p.data.idempotency_key,
+        confirmed: true,
+        ...extra,
+      },
+      actor,
+    );
   const verify = p => service.call('amcp_campaign', {action: 'verify', review_id: p.data.review_id}, actor);
   // The owner's opt-in destructive tier (WRT-09): a delete then stops for destructive_confirmed.
   const strict = () =>
     saveSpendPolicy(
       store,
       {...actor, role: 'admin'},
-      {gateway, account_id: accountId, confirmed: true, policy: {allow_deletion: true, require_destructive_confirmation: true}},
+      {
+        gateway,
+        account_id: accountId,
+        confirmed: true,
+        policy: {allow_deletion: true, require_destructive_confirmation: true},
+      },
     );
   /** Proves the chain the way a user does: the business's catalogs, then the catalog's feeds and sets. */
   const prove = async () => {
@@ -186,7 +275,11 @@ test('the eleven writes are known actions with their pinned method and path', ()
 
 test('a catalog is created in the business found from the ad account, with no spend flag, and read back', async t => {
   const f = fixture(t);
-  const {p, e} = await run(f, 'CREATE_PRODUCT_CATALOG', {name: 'Second', default_language: 'en', default_currency: 'EUR'});
+  const {p, e} = await run(f, 'CREATE_PRODUCT_CATALOG', {
+    name: 'Second',
+    default_language: 'en',
+    default_currency: 'EUR',
+  });
   const sent = f.calls.find(c => c.method === 'POST');
   assert.equal(sent.path, '/api/v3/businesses/' + business + '/product_catalogs');
   assert.deepEqual(sent.body, {data: {name: 'Second', default_language: 'en', default_currency: 'EUR'}});
@@ -199,7 +292,11 @@ test('a catalog is created in the business found from the ad account, with no sp
 test('a typed business that the account record contradicts is refused before any request', async t => {
   const f = fixture(t);
   assertRefused(
-    await f.prepare('CREATE_PRODUCT_CATALOG', {name: 'X', default_language: 'en', default_currency: 'USD'}, {business_id: 'other-business'}),
+    await f.prepare(
+      'CREATE_PRODUCT_CATALOG',
+      {name: 'X', default_language: 'en', default_currency: 'USD'},
+      {business_id: 'other-business'},
+    ),
     'ACCOUNT_SCOPE_MISMATCH',
     {writes: f.writes},
   );
@@ -207,8 +304,16 @@ test('a typed business that the account record contradicts is refused before any
 
 test('catalog, feed and set writes follow the ownership chain and each names the read that proves the next link', async t => {
   const f = fixture(t);
-  assertRefused(await f.prepare('UPDATE_PRODUCT_CATALOG', {name: 'Renamed'}, {catalog_id: 'cat-1'}), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
-  assertRefused(await f.prepare('UPDATE_PRODUCT_SET', {name: 'Boots'}, {product_set_id: 'grp-1'}), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
+  assertRefused(
+    await f.prepare('UPDATE_PRODUCT_CATALOG', {name: 'Renamed'}, {catalog_id: 'cat-1'}),
+    'RESOURCE_SCOPE_REQUIRED',
+    {writes: f.writes},
+  );
+  assertRefused(
+    await f.prepare('UPDATE_PRODUCT_SET', {name: 'Boots'}, {product_set_id: 'grp-1'}),
+    'RESOURCE_SCOPE_REQUIRED',
+    {writes: f.writes},
+  );
   await f.prove();
   const catalog = await run(f, 'UPDATE_PRODUCT_CATALOG', {name: 'Renamed'}, {catalog_id: 'cat-1'});
   assert.equal(ok(await f.verify(catalog.p)).data.status, 'verified');
@@ -219,17 +324,30 @@ test('catalog, feed and set writes follow the ownership chain and each names the
   assert.equal(ok(await f.verify(feed.p)).data.status, 'verified');
   // A set that Reddit's list for this catalog does not hold is not a link of the chain.
   f.w.hidden.add('grp-1');
-  assertRefused(await f.prepare('UPDATE_PRODUCT_SET', {name: 'Again'}, {product_set_id: 'grp-1'}), 'STATE_TARGET_MISMATCH', {message: /LIST_PRODUCT_SETS/});
+  assertRefused(
+    await f.prepare('UPDATE_PRODUCT_SET', {name: 'Again'}, {product_set_id: 'grp-1'}),
+    'STATE_TARGET_MISMATCH',
+    {message: /LIST_PRODUCT_SETS/},
+  );
   // A set whose record names a catalog the actor has not proven is refused by ownership.
   f.w.hidden.delete('grp-1');
   f.w.sets.get('grp-1').catalog_id = 'cat-other';
-  assertRefused(await f.prepare('UPDATE_PRODUCT_SET', {name: 'Again'}, {product_set_id: 'grp-1'}), 'RESOURCE_SCOPE_REQUIRED');
+  assertRefused(
+    await f.prepare('UPDATE_PRODUCT_SET', {name: 'Again'}, {product_set_id: 'grp-1'}),
+    'RESOURCE_SCOPE_REQUIRED',
+  );
 });
 
 test('feeds and sets are created in a proven catalog; a duplicate name is a warning, not a refusal', async t => {
   const f = fixture(t);
   await f.prove();
-  const feed = ok(await f.prepare('CREATE_PRODUCT_FEED', {name: 'Weekly', url: 'https://feeds.example.test/w.csv', mode: 'UPDATE'}, {catalog_id: 'cat-1'}));
+  const feed = ok(
+    await f.prepare(
+      'CREATE_PRODUCT_FEED',
+      {name: 'Weekly', url: 'https://feeds.example.test/w.csv', mode: 'UPDATE'},
+      {catalog_id: 'cat-1'},
+    ),
+  );
   ok(await f.execute(feed));
   assert.equal([...f.w.feeds.values()].filter(r => r.name === 'Weekly').length, 1);
   const set = ok(await f.prepare('CREATE_PRODUCT_SET', {name: 'Shoes', filter: '{}'}, {catalog_id: 'cat-1'}));
@@ -241,14 +359,25 @@ test('feeds and sets are created in a proven catalog; a duplicate name is a warn
 test('a feed URL with credentials, a secret query or the feed login is refused locally and never echoed', async t => {
   const f = fixture(t);
   await f.prove();
-  for (const url of ['https://user:pass@feeds.example.test/f.csv', 'https://feeds.example.test/f.csv?token=abc123secret', 'ftp://feeds.example.test/f.csv']) {
+  for (const url of [
+    'https://user:pass@feeds.example.test/f.csv',
+    'https://feeds.example.test/f.csv?token=abc123secret',
+    'ftp://feeds.example.test/f.csv',
+  ]) {
     const r = await f.prepare('CREATE_PRODUCT_FEED', {name: 'Bad', url, mode: 'UPDATE'}, {catalog_id: 'cat-1'});
     assertRefused(r, 'INVALID_REDDIT_MUTATION', {writes: f.writes});
-    assert.ok(!JSON.stringify(r).includes('abc123secret') && !JSON.stringify(r).includes('user:pass@'), 'the URL is never echoed');
+    assert.ok(
+      !JSON.stringify(r).includes('abc123secret') && !JSON.stringify(r).includes('user:pass@'),
+      'the URL is never echoed',
+    );
   }
   assert.equal(feedUrlRefusal('https://feeds.example.test/f.csv'), undefined);
   assertRefused(
-    await f.prepare('CREATE_PRODUCT_FEED', {name: 'Login', url: 'https://feeds.example.test/f.csv', mode: 'UPDATE', username: 'u', password: 'p-secret-1'}, {catalog_id: 'cat-1'}),
+    await f.prepare(
+      'CREATE_PRODUCT_FEED',
+      {name: 'Login', url: 'https://feeds.example.test/f.csv', mode: 'UPDATE', username: 'u', password: 'p-secret-1'},
+      {catalog_id: 'cat-1'},
+    ),
     'INVALID_REDDIT_MUTATION',
     {writes: f.writes},
   );
@@ -297,7 +426,12 @@ test('feed and set deletes are destructive and read back as gone', async t => {
 test('a batch upsert is shown by count and first rows, sent whole and read back by retailer ID', async t => {
   const f = fixture(t);
   await f.prove();
-  const rows = Array.from({length: 7}, (_, i) => ({id: 'sku-n' + i, price: '5.00 USD', link: 'https://shop.example.test/n' + i, image_link: 'https://shop.example.test/n' + i + '.jpg'}));
+  const rows = Array.from({length: 7}, (_, i) => ({
+    id: 'sku-n' + i,
+    price: '5.00 USD',
+    link: 'https://shop.example.test/n' + i,
+    image_link: 'https://shop.example.test/n' + i + '.jpg',
+  }));
   const p = ok(await f.prepare('BATCH_UPSERT_PRODUCTS', rows, {catalog_id: 'cat-1'}));
   const shown = JSON.stringify(p.data.creative_impact);
   assert.match(shown, /7/);
@@ -311,7 +445,20 @@ test('a batch upsert that Reddit did not store is a difference on read-back', as
   const f = fixture(t);
   await f.prove();
   f.w.dropUpserts = true;
-  const p = ok(await f.prepare('BATCH_UPSERT_PRODUCTS', [{id: 'sku-z', price: '5.00 USD', link: 'https://shop.example.test/z', image_link: 'https://shop.example.test/z.jpg'}], {catalog_id: 'cat-1'}));
+  const p = ok(
+    await f.prepare(
+      'BATCH_UPSERT_PRODUCTS',
+      [
+        {
+          id: 'sku-z',
+          price: '5.00 USD',
+          link: 'https://shop.example.test/z',
+          image_link: 'https://shop.example.test/z.jpg',
+        },
+      ],
+      {catalog_id: 'cat-1'},
+    ),
+  );
   await f.execute(p);
   assert.notEqual((await f.verify(p)).data?.status, 'verified');
 });
@@ -319,12 +466,38 @@ test('a batch upsert that Reddit did not store is a difference on read-back', as
 test('the batch cap is 1000 rows and rows follow the pinned schema', async t => {
   const f = fixture(t);
   await f.prove();
-  const row = i => ({id: 'sku-' + i, price: '1.00 USD', link: 'https://shop.example.test/' + i, image_link: 'https://shop.example.test/' + i + '.jpg'});
-  assert.equal((await f.prepare('BATCH_UPSERT_PRODUCTS', Array.from({length: 1001}, (_, i) => row(i)), {catalog_id: 'cat-1'})).success, false);
+  const row = i => ({
+    id: 'sku-' + i,
+    price: '1.00 USD',
+    link: 'https://shop.example.test/' + i,
+    image_link: 'https://shop.example.test/' + i + '.jpg',
+  });
+  assert.equal(
+    (
+      await f.prepare(
+        'BATCH_UPSERT_PRODUCTS',
+        Array.from({length: 1001}, (_, i) => row(i)),
+        {catalog_id: 'cat-1'},
+      )
+    ).success,
+    false,
+  );
   assert.equal((await f.prepare('BATCH_UPSERT_PRODUCTS', [], {catalog_id: 'cat-1'})).success, false);
-  assert.equal((await f.prepare('BATCH_UPSERT_PRODUCTS', [{id: 'sku-bad', not_a_field: true}], {catalog_id: 'cat-1'})).success, false);
+  assert.equal(
+    (await f.prepare('BATCH_UPSERT_PRODUCTS', [{id: 'sku-bad', not_a_field: true}], {catalog_id: 'cat-1'})).success,
+    false,
+  );
   assert.equal((await f.prepare('BATCH_UPSERT_PRODUCTS', [row(1), row(1)], {catalog_id: 'cat-1'})).success, false);
-  assert.equal((await f.prepare('BATCH_DELETE_PRODUCTS', Array.from({length: 1001}, (_, i) => 'sku-' + i), {catalog_id: 'cat-1'})).success, false);
+  assert.equal(
+    (
+      await f.prepare(
+        'BATCH_DELETE_PRODUCTS',
+        Array.from({length: 1001}, (_, i) => 'sku-' + i),
+        {catalog_id: 'cat-1'},
+      )
+    ).success,
+    false,
+  );
   assert.equal(f.writes(), 0);
 });
 
@@ -341,8 +514,15 @@ test('a batch delete is destructive and the products are read to confirm they ar
 
 test('the read of an automatic completion must be a read-only GET', () => {
   assert.doesNotThrow(() => assertAutomaticRead({method: 'GET', readOnly: true}));
-  for (const request of [{method: 'POST', readOnly: true}, {method: 'GET', readOnly: false}, {method: 'PATCH', readOnly: false}])
-    assert.throws(() => assertAutomaticRead(request), e => assertRefused(e, 'STATE_READ_UNSAFE', {status: 500}));
+  for (const request of [
+    {method: 'POST', readOnly: true},
+    {method: 'GET', readOnly: false},
+    {method: 'PATCH', readOnly: false},
+  ])
+    assert.throws(
+      () => assertAutomaticRead(request),
+      e => assertRefused(e, 'STATE_READ_UNSAFE', {status: 500}),
+    );
 });
 
 test('an inspect of a catalog create without business_id says it is found at prepare and sends no request', async t => {
@@ -354,7 +534,12 @@ test('an inspect of a catalog create without business_id says it is found at pre
       gateway,
       arguments: {
         operation: 'reddit_catalog_ops',
-        arguments: {action: 'CREATE_PRODUCT_CATALOG', account_id: accountId, connection_id: connection, payload: {data: {name: 'X', default_language: 'en', default_currency: 'USD'}}},
+        arguments: {
+          action: 'CREATE_PRODUCT_CATALOG',
+          account_id: accountId,
+          connection_id: connection,
+          payload: {data: {name: 'X', default_language: 'en', default_currency: 'USD'}},
+        },
       },
     },
     f.actor,
@@ -367,21 +552,40 @@ test('an inspect of a catalog create without business_id says it is found at pre
 test('a feed login is refused with the platform-wide wording, and REPLACE is a warning that it may remove products', async t => {
   const f = fixture(t);
   await f.prove();
-  const r = await f.prepare('CREATE_PRODUCT_FEED', {name: 'L', url: 'https://feeds.example.test/f.csv', mode: 'UPDATE', username: 'u', password: 'p'}, {catalog_id: 'cat-1'});
-  assertRefused(r, 'INVALID_REDDIT_MUTATION', {message: /credentials never pass through AMCP; set them in Reddit Ads Manager/});
-  const p = ok(await f.prepare('CREATE_PRODUCT_FEED', {name: 'R', url: 'https://feeds.example.test/r.csv', mode: 'REPLACE'}, {catalog_id: 'cat-1'}));
+  const r = await f.prepare(
+    'CREATE_PRODUCT_FEED',
+    {name: 'L', url: 'https://feeds.example.test/f.csv', mode: 'UPDATE', username: 'u', password: 'p'},
+    {catalog_id: 'cat-1'},
+  );
+  assertRefused(r, 'INVALID_REDDIT_MUTATION', {
+    message: /credentials never pass through AMCP; set them in Reddit Ads Manager/,
+  });
+  const p = ok(
+    await f.prepare(
+      'CREATE_PRODUCT_FEED',
+      {name: 'R', url: 'https://feeds.example.test/r.csv', mode: 'REPLACE'},
+      {catalog_id: 'cat-1'},
+    ),
+  );
   assert.match(JSON.stringify(p.data.creative_impact), /treat REPLACE as able to remove them/);
 });
 
 test('a write is refused without a write grant', async t => {
   const f = fixture(t, {grants: false});
-  assert.equal((await f.prepare('CREATE_PRODUCT_CATALOG', {name: 'X', default_language: 'en', default_currency: 'USD'})).success, false);
+  assert.equal(
+    (await f.prepare('CREATE_PRODUCT_CATALOG', {name: 'X', default_language: 'en', default_currency: 'USD'})).success,
+    false,
+  );
   assert.equal(f.writes(), 0);
 });
 
 test('reddit_native_action stays preview-only for the catalog writes', async t => {
   const f = fixture(t);
-  const r = await f.read('CREATE_PRODUCT_CATALOG', {business_id: business}, {payload: {data: {name: 'X', default_language: 'en', default_currency: 'USD'}}});
+  const r = await f.read(
+    'CREATE_PRODUCT_CATALOG',
+    {business_id: business},
+    {payload: {data: {name: 'X', default_language: 'en', default_currency: 'USD'}}},
+  );
   assert.equal(f.writes(), 0);
   assert.notEqual(r.data?.status, 'sent', JSON.stringify(r).slice(0, 400));
 });

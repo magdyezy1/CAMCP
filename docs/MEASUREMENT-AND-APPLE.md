@@ -115,11 +115,12 @@ the provider no longer supports.
 
 | Gateway | Ledger actions | By class |
 |---|---:|---|
-| Google Analytics 4 (`ga4_native_action`) | 46 | local workflow 3 · native read 38 · reviewed write family 2 · unmapped 3 |
+| Google Analytics 4 (`ga4_native_action`) | 59 | local workflow 3 · native read 38 · reviewed write family 15 · unmapped 3 |
 | Google Tag Manager (`gtm_native_action`) | 108 | local workflow 4 · native read 36 · provider unsupported 4 · reviewed write family 64 |
 | Google Search Console (`google_search_console_native_action`) | 16 | local workflow 3 · native read 6 · reviewed write family 4 · unmapped 3 |
 | Apple Ads (`apple_ads_native_action`) | 48 | native read 27 · reviewed write family 21 |
 
+- Google Analytics 4, `src/ga4-admin-writes.ts` (13): `admin_archive_custom_dimension`, `admin_archive_custom_metric`, `admin_create_conversion_event`, `admin_create_custom_dimension`, `admin_create_custom_metric`, `admin_create_key_event`, `admin_delete_conversion_event`, `admin_delete_key_event`, `admin_update_conversion_event`, `admin_update_custom_dimension`, `admin_update_custom_metric`, `admin_update_data_retention_settings`, `admin_update_key_event`.
 - Google Analytics 4, `src/measurement-writes.ts` (2): `ga4_create_audience_export`, `ga4_create_report_task`.
 - Google Tag Manager, `src/gtm-workflow-writes.ts` (20): `CREATE_BUILT_IN_VARIABLES`, `CREATE_USER_PERMISSION`, `DELETE_BUILT_IN_VARIABLES`, `DELETE_USER_PERMISSION`, `IMPORT_TEMPLATE_FROM_GALLERY`, `MOVE_ENTITIES_TO_FOLDER`, `REAUTHORIZE_ENVIRONMENT`, `REVERT_BUILT_IN_VARIABLE`, `REVERT_CLIENT`, `REVERT_FOLDER`, `REVERT_TAG`, `REVERT_TEMPLATE`, `REVERT_TRANSFORMATION`, `REVERT_TRIGGER`, `REVERT_VARIABLE`, `REVERT_ZONE`, `SET_LATEST_CONTAINER_VERSION`, `UNDELETE_CONTAINER_VERSION`, `UPDATE_ACCOUNT`, `UPDATE_USER_PERMISSION`.
 - Google Tag Manager, `src/gtm-workspace-writes.ts` (4): `BULK_UPDATE_WORKSPACE`, `QUICK_PREVIEW`, `RESOLVE_WORKSPACE_CONFLICT`, `SYNC_WORKSPACE`.

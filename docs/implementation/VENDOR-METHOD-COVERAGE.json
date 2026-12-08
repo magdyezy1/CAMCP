@@ -119,8 +119,8 @@
       "captured_at": "2026-09-05T11:07:56.934Z",
       "sha256": "934e260de26a1f267760fc46041e10053a60be1a54aba9af7a0100b198d0a502",
       "methods": 55,
-      "mapped": 23,
-      "no_mapped_action": 32,
+      "mapped": 47,
+      "no_mapped_action": 8,
       "meaning": "Complete for this pinned document, not all provider APIs or account access."
     },
     {
@@ -7633,8 +7633,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -7827,8 +7840,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8014,8 +8058,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8027,8 +8102,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8040,8 +8128,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8099,8 +8218,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8186,8 +8318,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8199,8 +8362,15 @@
       "method": "POST",
       "path": "/v1beta/{+parent}/keyEvents",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_create_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8232,8 +8402,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8319,8 +8520,15 @@
       "method": "POST",
       "path": "/v1beta/{+parent}/customDimensions",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_create_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8332,8 +8540,21 @@
       "method": "POST",
       "path": "/v1beta/{+name}:archive",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_archive_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_archive_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8365,8 +8586,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8398,8 +8650,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8498,8 +8763,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8585,8 +8863,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8631,8 +8940,15 @@
       "method": "POST",
       "path": "/v1beta/{+parent}/conversionEvents",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_create_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8644,8 +8960,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8657,8 +8986,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8797,8 +9157,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8810,8 +9183,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8823,8 +9227,15 @@
       "method": "POST",
       "path": "/v1beta/{+parent}/customMetrics",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_create_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8910,8 +9321,21 @@
       "method": "POST",
       "path": "/v1beta/{+name}:archive",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_archive_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_archive_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8943,8 +9367,21 @@
       "method": "DELETE",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_delete_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {
@@ -8976,8 +9413,39 @@
       "method": "PATCH",
       "path": "/v1beta/{+name}",
       "origin": "https://analyticsadmin.googleapis.com",
-      "mapped_actions": [],
-      "mapping_status": "no_mapped_action",
+      "mapped_actions": [
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_conversion_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_dimension",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_custom_metric",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_data_retention_settings",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        },
+        {
+          "operation": "ga4_metadata_ops",
+          "action": "admin_update_key_event",
+          "status": "reviewed_write_family",
+          "family": "ga4_admin_config"
+        }
+      ],
+      "mapping_status": "mapped",
       "qualification": "unverified"
     },
     {

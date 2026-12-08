@@ -28,7 +28,12 @@ import {redditAdPreviews} from './reddit-ad-previews.js';
 import {fieldsObject} from './plain-update.js';
 import type {VendorRoute} from './delegated-native.js';
 import {redditAccountState, redditFundingInstrumentState} from './reddit-account-state.js';
-import {completeRedditArguments, completeRedditRead, redditInspectRefusal, resolveRedditAttached} from './reddit-attached.js';
+import {
+  completeRedditArguments,
+  completeRedditRead,
+  redditInspectRefusal,
+  resolveRedditAttached,
+} from './reddit-attached.js';
 import {redditBulk} from './reddit-bulk-edits.js';
 
 /** The other names Reddit's tool arguments give its native parameters. */

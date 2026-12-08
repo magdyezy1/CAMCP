@@ -254,6 +254,23 @@ for (const [action, method] of [
   ['admin_run_access_report_property', 'properties.runAccessReport'],
 ])
   add(ga4, 'ga4_metadata_ops', action, 'ga4-admin-v1beta', 'analyticsadmin.' + method, true);
+// R2.5 M7 GA4 Admin writes (src/ga4-admin-writes.ts lists the same pairs); amcp_write only, never the preview gateway.
+for (const [action, method] of [
+  ['admin_create_custom_dimension', 'properties.customDimensions.create'],
+  ['admin_update_custom_dimension', 'properties.customDimensions.patch'],
+  ['admin_archive_custom_dimension', 'properties.customDimensions.archive'],
+  ['admin_create_custom_metric', 'properties.customMetrics.create'],
+  ['admin_update_custom_metric', 'properties.customMetrics.patch'],
+  ['admin_archive_custom_metric', 'properties.customMetrics.archive'],
+  ['admin_create_key_event', 'properties.keyEvents.create'],
+  ['admin_update_key_event', 'properties.keyEvents.patch'],
+  ['admin_delete_key_event', 'properties.keyEvents.delete'],
+  ['admin_create_conversion_event', 'properties.conversionEvents.create'],
+  ['admin_update_conversion_event', 'properties.conversionEvents.patch'],
+  ['admin_delete_conversion_event', 'properties.conversionEvents.delete'],
+  ['admin_update_data_retention_settings', 'properties.updateDataRetentionSettings'],
+])
+  add(ga4, 'ga4_metadata_ops', action, 'ga4-admin-v1beta', 'analyticsadmin.' + method, false);
 
 const gsc = 'google_search_console_native_action';
 for (const [action, method] of Object.entries({

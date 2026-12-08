@@ -35,7 +35,8 @@ export default {
   isWrite: ({method}) => method !== 'GET',
   provider({method, path, body, state, mode}) {
     if (method === 'GET') {
-      if (path === '/api/v3/ad_accounts/a2_111') return {json: {data: {id: 'a2_111', name: 'Account', business_id: business}}};
+      if (path === '/api/v3/ad_accounts/a2_111')
+        return {json: {data: {id: 'a2_111', name: 'Account', business_id: business}}};
       const list = lists(state)[path];
       // Another page: Reddit names it with pagination.next_url (the same one every time here, which the list read refuses as a repeated cursor).
       if (list)

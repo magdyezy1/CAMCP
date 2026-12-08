@@ -195,13 +195,15 @@ test('every admin read has the shape the Admin API documents and is a native rea
   }
 });
 
-test('the ledger maps 23 of the 55 Admin methods: the 22 reads and accountSummaries.list', () => {
+test('the ledger maps 47 of the 55 Admin methods: the 22 reads, accountSummaries.list and the 13 reviewed writes (by path shape)', () => {
   const registry = new Registry(),
     actions = actionContracts(registry),
     summary = vendorContractInventory(actions).summary.find(s => s.source_file.endsWith('ga4-admin-v1beta.json'));
   assert.equal(summary.methods, 55);
-  assert.equal(summary.mapped, 23);
-  assert.equal(summary.no_mapped_action, 32);
+  // The inventory matches by method and path shape, so the generic {+name} PATCH and DELETE routes of the 13 writes also cover the
+  // methods that share their shape (e.g. dataStreams.patch, accounts.delete): 23 + 24 = 47 of 55, 8 unmapped.
+  assert.equal(summary.mapped, 47);
+  assert.equal(summary.no_mapped_action, 8);
 });
 
 test('a list asks for one page and hands back the next page token', async t => {

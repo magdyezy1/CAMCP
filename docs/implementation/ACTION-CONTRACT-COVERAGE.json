@@ -10,7 +10,7 @@
       "generated/apple-platform-v1-models.json": "47933c604b2a34950effbdab18b2ac709046b390a42153adb8d9171590edd65c",
       "generated/microsoft-summary.json": "e04f1b1b116921d36c5f93edf97afb54b85abbefff611b5576c512eaa4d98cb5",
       "generated/registry.json": "cf5c03c51e57d9a80c18ac83ca0ead24f2fd4ddb674779d99869a33b31119e09",
-      "generated/vendor-routes.json": "b747b7141c36f365ea76894f6d7d4ae5f033dfb35e9f682418c1ec0b3e3a3752",
+      "generated/vendor-routes.json": "4e64e63e6b87f9fd595ea72dfcdcced2cf156f85701e6511094f0c6af7e94f4a",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
       "tools/route-anchor-documents.json": "2c655c99436cc9085c2aa7640586f483ff41246b867907888d683edc12d96959"
@@ -109,11 +109,11 @@
     },
     {
       "gateway": "ga4_native_action",
-      "actions": 46,
+      "actions": 59,
       "counts": {
         "local_workflow": 3,
         "native_read": 38,
-        "reviewed_write_family": 2,
+        "reviewed_write_family": 15,
         "unmapped": 3
       },
       "captured_catalog_complete": true,
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3403,
-    "pinned": 3301,
-    "locally_qualified": 2802,
+    "catalog": 3416,
+    "pinned": 3314,
+    "locally_qualified": 2815,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -12103,6 +12103,190 @@
     {
       "gateway": "ga4_native_action",
       "operation": "ga4_metadata_ops",
+      "action": "admin_archive_custom_dimension",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+name}:archive",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customDimensions.archive"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_archive_custom_metric",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+name}:archive",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customMetrics.archive"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_conversion_event",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+parent}/conversionEvents",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.conversionEvents.create"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_custom_dimension",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+parent}/customDimensions",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customDimensions.create"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_custom_metric",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+parent}/customMetrics",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customMetrics.create"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_key_event",
+      "aliases": [],
+      "method": "POST",
+      "path": "/v1beta/{+parent}/keyEvents",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.keyEvents.create"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_delete_conversion_event",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.conversionEvents.delete"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_delete_key_event",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.keyEvents.delete"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
       "action": "admin_get_account",
       "aliases": [],
       "method": "GET",
@@ -12604,6 +12788,121 @@
       "anchor": {
         "source": "ga4-admin-v1beta",
         "method": "analyticsadmin.accounts.searchChangeHistoryEvents"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_conversion_event",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.conversionEvents.patch"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_custom_dimension",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customDimensions.patch"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_custom_metric",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.customMetrics.patch"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_data_retention_settings",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.updateDataRetentionSettings"
+      }
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_key_event",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "/v1beta/{+name}",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "status": "reviewed_write_family",
+      "implementation": "src/ga4-admin-writes.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "tests": [
+        "tests/ga4-admin-writes.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "family": "ga4_admin_config",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "ga4-admin-v1beta",
+        "method": "analyticsadmin.properties.keyEvents.patch"
       }
     },
     {
