@@ -1309,6 +1309,11 @@ export interface AutomaticHooks {
     | undefined
     | Promise<{arguments: JsonObject; found: JsonObject} | undefined>;
   /**
+   * An INSPECT makes no lookup, so a call that leaves out what `completeArguments` finds at prepare gets a plain sentence instead of the compiler's
+   * generic one (r25-m8-reddit-catalog-writes). Returns the refusal (the caller adds next_call: prepare), or undefined for a call it does not claim.
+   */
+  inspectRefusal?(args: JsonObject): MirrorError | undefined;
+  /**
    * What a NATIVE READ of a delegated call leaves out that the provider's own record settles (Reddit's business_id; r25-g58-live-fixes, owner 2026-12-01:
    * nobody types what the API proves). Asked before the call is compiled, with the call as `{operation, arguments}`; it may read through `stage.read`
    * (read-only GET, authorized and observed as a native read) and returns the completed call with what it found (`found_automatically`), refuses, or

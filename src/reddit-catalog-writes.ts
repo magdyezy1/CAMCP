@@ -92,7 +92,7 @@ export function feedUrlRefusal(value: unknown): string | undefined {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'The feed url must be an http or https URL.';
   if (url.username || url.password || [...url.searchParams.keys()].some(k => secretParameter.test(k)))
-    return 'The feed url carries credentials (a user:password@ part or a token-like query parameter). AMCP never sends, shows or keeps one: give a URL the advertiser serves without them, or set the feed up in Reddit.';
+    return 'The feed url carries credentials (a user:password@ part or a token-like query parameter). Credentials never pass through AMCP: set them in Reddit Ads Manager, or use a URL the host serves without them.';
   return undefined;
 }
 const urlParts = (value: unknown) => {
@@ -167,7 +167,7 @@ export function assertRedditCatalogWrite(plan: CompiledRequest): void {
           extra.join(', ') +
           '. ' +
           (k.entity === 'feed' && extra.some(e => e === 'username' || e === 'password')
-            ? 'AMCP does not carry a feed login through a review; set a protected feed up in Reddit.'
+            ? 'A feed carries no username or password: credentials never pass through AMCP; set them in Reddit Ads Manager, or use a URL the host serves without them.'
             : 'Allowed: ' + keys.join(', ') + '.'),
       );
   });
@@ -472,7 +472,7 @@ export function redditCatalogImpact(plan: CompiledRequest, state: unknown[]): Js
   if (k.entity === 'set' && k.op === 'delete')
     warnings.push('Ads that use this product set break. AMCP cannot read which ads use it (Reddit has no read for that).');
   if (k.entity === 'feed' && object(d) && (d.mode ?? 'REPLACE') === 'REPLACE')
-    warnings.push('The feed mode is REPLACE (Reddit’s default). Reddit’s reference does not say whether products missing from the file are removed at each import.');
+    warnings.push('The feed mode is REPLACE (Reddit’s default). Reddit does not document whether products missing from the file are removed: treat REPLACE as able to remove them.');
   const shown =
       k.entity !== 'products' && object(d)
         ? Object.fromEntries(Object.entries(d).flatMap(([key, v]) => (key === 'url' ? Object.entries(urlParts(v)) : [[key, v]])))

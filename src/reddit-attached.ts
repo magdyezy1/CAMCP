@@ -335,6 +335,17 @@ async function completeCatalogBusiness(
     },
   };
 }
+/** An inspect of a catalog create without business_id: said plainly, since an inspect sends no request (lead 2026-12-08). */
+export function redditInspectRefusal(args: JsonObject): MirrorError | undefined {
+  const native = args.arguments;
+  if (!obj(native) || args.operation !== 'reddit_catalog_ops' || native.action !== 'CREATE_PRODUCT_CATALOG') return undefined;
+  if (given(native, ['business_id']).length) return undefined;
+  return new MirrorError(
+    'INVALID_ARGUMENT',
+    'business_id is found automatically at prepare, from the ad account’s own record in Reddit, and an inspect sends no request. Run prepare with the same arguments (leave business_id out), or send business_id yourself.',
+    {parameter: 'business_id'},
+  );
+}
 /** What a write's call leaves out that the ad account's own lists or record settle: a catalog's business, or a post's author. */
 export function completeRedditArguments(
   args: JsonObject,

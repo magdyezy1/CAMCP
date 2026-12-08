@@ -308,6 +308,11 @@ export function argumentsWith(given: JsonObject, field: string, value: unknown):
   if (inside === undefined) return {...given, params: {...object(given.params), [field]: value}};
   return {...given, [sent]: {...object(given[sent]), [inside]: value}};
 }
+/** The read an automatic completion makes is a read-only GET, as the service's own (src/service.ts completedRead); anything else sends nothing. */
+export function assertAutomaticRead(request: CompiledRequest): void {
+  if (!request.readOnly || request.method !== 'GET')
+    throw new MirrorError('STATE_READ_UNSAFE', 'The read of an automatic resource must be a read-only GET.', {}, 500);
+}
 /** The shape check of inspect and prepare, which also names the record a refusal of a record list is for. */
 function assertLocatedShape(plan: CompiledRequest): void {
   try {
@@ -886,7 +891,8 @@ export class WriteReviewService {
       // as it does from a native read (the business an ad account's record names is the one a catalog create is made under).
       read: async call => {
         const shell = applyExecutionRisk(this.delegated.compile(gateway, call)),
-          result = await this.treeReader(actor, shell, connectionId as string | undefined)(shell);
+          result = await (assertAutomaticRead(shell),
+          this.treeReader(actor, shell, connectionId as string | undefined)(shell));
         new ScopeGuard(this.registry, this.store).observe(
           shell,
           this.store.resolveConnection(actor, gateway, shell.accountId, connectionId as string | undefined),
@@ -1581,6 +1587,12 @@ export class WriteReviewService {
             callWith,
           )
         : undefined;
+    const lacking = isDelegated && input.action === 'inspect' ? providerHooks(input.gateway)?.automatic?.inspectRefusal?.(args) : undefined;
+    if (lacking)
+      throw new MirrorError(lacking.code, lacking.message, {
+        ...lacking.details,
+        next_call: {tool: writeTool.name, arguments: {...input, action: 'prepare'}},
+      }, lacking.status);
     const plan = applyExecutionRisk(
       isDelegated
         ? this.delegated.compile(input.gateway, early?.arguments ?? args)

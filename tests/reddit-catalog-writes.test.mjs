@@ -9,6 +9,7 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
 import {redditCatalogWriteActions} from '../dist/src/reddit-extensions.js';
 import {redditCatalogKind, feedUrlRefusal} from '../dist/src/reddit-catalog-writes.js';
+import {assertAutomaticRead} from '../dist/src/write-review.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 const gateway = 'reddit_native_action',
@@ -150,7 +151,7 @@ function fixture(t, {grants = true} = {}) {
     ok(await read('LIST_PRODUCT_FEEDS', {catalog_id: 'cat-1'}));
     ok(await read('LIST_PRODUCT_SETS', {catalog_id: 'cat-1'}));
   };
-  return {w, store, calls, read, prepare, execute, verify, prove, writes: () => writes};
+  return {w, store, service, actor, calls, read, prepare, execute, verify, prove, writes: () => writes};
 }
 const ok = r => {
   assert.equal(r.success, true, JSON.stringify(r).slice(0, 1500));
@@ -319,6 +320,40 @@ test('a batch delete is destructive and the products are read to confirm they ar
   ok(await f.execute(p, {destructive_confirmed: true}));
   assert.equal(f.w.products.get('cat-1').size, 0);
   assert.equal(ok(await f.verify(p)).data.status, 'verified');
+});
+
+test('the read of an automatic completion must be a read-only GET', () => {
+  assert.doesNotThrow(() => assertAutomaticRead({method: 'GET', readOnly: true}));
+  for (const request of [{method: 'POST', readOnly: true}, {method: 'GET', readOnly: false}, {method: 'PATCH', readOnly: false}])
+    assert.throws(() => assertAutomaticRead(request), e => assertRefused(e, 'STATE_READ_UNSAFE', {status: 500}));
+});
+
+test('an inspect of a catalog create without business_id says it is found at prepare and sends no request', async t => {
+  const f = fixture(t);
+  const r = await f.service.call(
+    'amcp_write',
+    {
+      action: 'inspect',
+      gateway,
+      arguments: {
+        operation: 'reddit_catalog_ops',
+        arguments: {action: 'CREATE_PRODUCT_CATALOG', account_id: accountId, connection_id: connection, payload: {data: {name: 'X', default_language: 'en', default_currency: 'USD'}}},
+      },
+    },
+    f.actor,
+  );
+  assertRefused(r, 'INVALID_ARGUMENT', {message: /found automatically at prepare.*inspect sends no request/});
+  assert.equal(r.error.details?.next_call?.arguments?.action, 'prepare');
+  assert.equal(f.calls.length, 0);
+});
+
+test('a feed login is refused with the platform-wide wording, and REPLACE is a warning that it may remove products', async t => {
+  const f = fixture(t);
+  await f.prove();
+  const r = await f.prepare('CREATE_PRODUCT_FEED', {name: 'L', url: 'https://feeds.example.test/f.csv', username: 'u', password: 'p'}, {catalog_id: 'cat-1'});
+  assertRefused(r, 'INVALID_REDDIT_MUTATION', {message: /credentials never pass through AMCP; set them in Reddit Ads Manager/});
+  const p = ok(await f.prepare('CREATE_PRODUCT_FEED', {name: 'R', url: 'https://feeds.example.test/r.csv', mode: 'REPLACE'}, {catalog_id: 'cat-1'}));
+  assert.match(JSON.stringify(p.data.creative_impact), /treat REPLACE as able to remove them/);
 });
 
 test('a write is refused without a write grant', async t => {
