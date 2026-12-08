@@ -49,15 +49,22 @@ export interface Fixture {
 }
 export function fixture({
   pixels = ['pixel-own'],
+  pixelList = (): Response | undefined => undefined,
   reject = (_body: JsonObject): JsonObject | undefined => undefined,
   readSquad = (squad: JsonObject): JsonObject => squad,
+  echoSquad = (squad: JsonObject): JsonObject => squad,
   routes = (): Response | undefined => undefined,
 }: {
-  pixels?: string[];
+  /** The pixels the ad account owns: an ID (named "Pixel") or an ID with its own name. */
+  pixels?: (string | {id: string; name: string})[];
+  /** Another answer to the account's pixel list (a Snapchat error, say) instead of the owned pixels; the request is still logged. */
+  pixelList?: () => Response | undefined;
   /** A Snapchat error body for an ad squad the synthetic API refuses. */
   reject?: (body: JsonObject) => JsonObject | undefined;
   /** How a read returns a stored ad squad, after Snapchat drops placement_v2; `url` is the read's, for a query it asks with. */
   readSquad?: (squad: JsonObject, url: URL) => JsonObject;
+  /** How the answer to an ad squad create echoes each created squad (Snapchat may leave a field it stored out of it). */
+  echoSquad?: (squad: JsonObject) => JsonObject;
   /** Further synthetic endpoints; every request any of them answers is logged in `requests`. */
   routes?: (method: string, path: string, url: URL, body?: string) => Response | undefined;
 } = {}): Fixture {
@@ -98,9 +105,12 @@ export function fixture({
       let m: RegExpExecArray | null;
       if (method === 'GET' && path === '/v1/adaccounts/acct1') return ok('adaccounts', [account]);
       if (method === 'GET' && path === '/v1/adaccounts/acct1/pixels')
-        return ok(
-          'pixels',
-          pixels.map(id => ({id, name: 'Pixel', status: 'ACTIVE'})),
+        return (
+          pixelList() ??
+          ok(
+            'pixels',
+            pixels.map(p => ({status: 'ACTIVE', ...(typeof p === 'string' ? {id: p, name: 'Pixel'} : p)})),
+          )
         );
       if (method === 'POST' && path === '/v1/adaccounts/acct1/campaigns') {
         writes.push(method + ' ' + path);
@@ -143,7 +153,7 @@ export function fixture({
               creation_state: 'PUBLISHED',
             };
             squads.set(row.id, row);
-            return row;
+            return echoSquad(row);
           }),
         );
       }
