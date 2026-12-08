@@ -74,6 +74,7 @@ import {
 import {metaWriteShapeBefore} from './meta-write-shape.js';
 import type {ReviewStateContext} from './provider-adapter.js';
 import {metaAdSetAudienceChoice} from './meta-contracts.js';
+import {metaPixelLookups} from './meta-pixel-ownership.js';
 import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
@@ -665,6 +666,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
       complete: metaCreativeComplete,
     }),
     parentChecks: metaAdSetAudienceChoice,
+    // The pixel an ad set names is read from the ad account's list before the review is stored; a failed read is undecided (r25-pixel-ownership).
+    prerequisiteLookups: metaPixelLookups,
     // An ad set's targeting_patch, merged onto the review's read (src/meta-targeting-patch.ts), a creative's shop destination and creative
     // feature choices (src/write-impact.ts).
     impact: (plan: CompiledRequest, state: unknown[]) =>

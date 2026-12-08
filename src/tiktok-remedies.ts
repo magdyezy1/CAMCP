@@ -52,6 +52,17 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // A pixel a classic ad group or ad names that the advertiser's pixel list does not hold (r25-pixel-ownership, 2026-12-08; src/tiktok-pixel-ownership.ts).
+  {
+    codes: ['TIKTOK_PIXEL_NOT_OWNED'],
+    remedy: {
+      category: 'grant',
+      owner: 'provider_or_account_admin',
+      action:
+        'Nothing was sent. Ask the user which pixel in details.owned_pixels to use, or whether to leave the pixel out, then prepare a new review with that pixel_id (a saved plan step: amcp_campaign recover_step with the pixel_id patch the refusal names). Or have the pixel’s owner make it available to this advertiser in TikTok, then prepare again.',
+      mutation_retry_safe: false,
+    },
+  },
   // r25-bind-panel (item 5), found live 2026-12-02: TikTok answers a catalog create with code 40002 ("currency matches the selected country") when the login has
   // no catalog access in that Business Center, and the owner confirmed it in TikTok's own Catalogs page. The create's family adds the Business Center the
   // request named to the details (src/tiktok-catalogs.ts, withCatalogAccessHint); this is the rule of the generic one below with one sentence more, first

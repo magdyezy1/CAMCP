@@ -36,16 +36,24 @@ function locate(args: unknown, key: string, values: Set<unknown>, path = ''): {p
       : locate(v, key, values, path + '/' + escape(k)),
   );
 }
+/**
+ * The refusals of a pixel the account's own list does not hold (src/pixel-ownership.ts: one code per provider, the same details) and the
+ * request fields that name a pixel (r25-pixel-ownership, 2026-12-08: TikTok's ad creatives call theirs tracking_pixel_id).
+ */
+const pixelRefusal = /^[A-Z]+_PIXEL_NOT_OWNED$/,
+  pixelKeys = ['pixel_id', 'tracking_pixel_id'];
 /** The fields a refusal names in this step, with the values the operator may choose from. */
 export function choices(step: JsonObject, error: JsonObject | undefined): JsonObject[] {
   const d = error?.details ?? {};
-  if (error?.code === 'SNAPCHAT_PIXEL_NOT_OWNED' && Array.isArray(d.pixel_ids) && Array.isArray(d.owned_pixel_ids))
-    return locate(step.arguments, 'pixel_id', new Set(d.pixel_ids)).map(({path, current}) => ({
-      path,
-      field: fieldLabel(path),
-      current,
-      allowed_values: d.owned_pixel_ids,
-    }));
+  if (pixelRefusal.test(String(error?.code)) && Array.isArray(d.pixel_ids) && Array.isArray(d.owned_pixel_ids))
+    return pixelKeys.flatMap(key =>
+      locate(step.arguments, key, new Set(d.pixel_ids)).map(({path, current}) => ({
+        path,
+        field: fieldLabel(path),
+        current,
+        allowed_values: d.owned_pixel_ids,
+      })),
+    );
   return [];
 }
 /** Refusals of a media step that a new file answers: its file expired or changed, or its deadline is too close. */

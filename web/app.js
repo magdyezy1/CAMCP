@@ -282,6 +282,10 @@ const websiteRemedies = [
     'Nothing was sent. Correct the blocked step with a pixel this ad account owns, or have the pixel’s owner share it to the ad account in Snapchat Business Manager.',
   ],
   [
+    /^(?:TIKTOK|META)_PIXEL_NOT_OWNED$/,
+    'Nothing was sent. Choose a pixel this account lists, or leave the pixel out, then review the step again. Or have the pixel’s owner share it with this account at the provider.',
+  ],
+  [
     /^STATE_TARGET_MISMATCH$/,
     'The provider returned a different object, parent or account than this request names. Check that every ID belongs to the selected account and login, then try again.',
   ],

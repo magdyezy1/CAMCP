@@ -2,6 +2,8 @@ import type {MirrorService} from './service.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {metaPrefix} from './meta-version.js';
+import {metaAdSetPixel} from './meta-contracts.js';
+import {providerReadFailure} from './undecided-prerequisite.js';
 
 export async function metaPrerequisites(
   service: MirrorService,
@@ -15,7 +17,9 @@ export async function metaPrerequisites(
   const body = (plan.body ?? {}) as JsonObject,
     story = body.object_story_spec ?? {},
     checks: JsonObject[] = [];
-  const requireAsset = async (edge: string, id: string, label: string) => {
+  // `informing`: a check that only informs (an ad set's pixel under a goal that is no conversion goal, r25-pixel-ownership, 2026-12-08) leaves a list it could
+  // not read in full undecided and says so, as the ad set's own review does; a check that gates (the conversion goals, the Page, Instagram) refuses, as before.
+  const requireAsset = async (edge: string, id: string, label: string, informing = false) => {
     if (
       deferredPaths.some(p =>
         p.endsWith(
@@ -31,21 +35,40 @@ export async function metaPrerequisites(
     }
     if (!/^[1-9][0-9]*$/.test(id))
       throw new MirrorError('PREFLIGHT_ID_REQUIRED', 'Use an explicit ' + label + ' identifier.');
-    const result = (await service.runPlan(
-      {
-        ...plan,
-        method: 'GET',
-        path: metaPrefix + 'act_' + plan.accountId + '/' + edge,
-        body: undefined,
-        query: {fields: 'id', limit: 100},
-        readOnly: true,
-        destructive: false,
-        requiresConfirmation: false,
-      },
-      {connection_id: connectionId, aggregate_pages: true, max_pages: 25},
-      actor,
-    )) as JsonObject;
-    if (result.truncated || !Array.isArray(result.data?.data) || !result.data.data.some((v: JsonObject) => v.id === id))
+    let result: JsonObject | undefined;
+    try {
+      result = (await service.runPlan(
+        {
+          ...plan,
+          method: 'GET',
+          path: metaPrefix + 'act_' + plan.accountId + '/' + edge,
+          body: undefined,
+          query: {fields: 'id', limit: 100},
+          readOnly: true,
+          destructive: false,
+          requiresConfirmation: false,
+        },
+        {connection_id: connectionId, aggregate_pages: true, max_pages: 25},
+        actor,
+      )) as JsonObject;
+    } catch (e) {
+      if (!informing) throw e;
+      providerReadFailure(e);
+    }
+    const complete = !!result && !result.truncated && Array.isArray(result.data?.data);
+    if (informing && !complete) {
+      checks.push({
+        asset_type: label,
+        asset_id: id,
+        status: 'not_checked',
+        meaning:
+          'The ad account’s list could not be read in full, so this ' +
+          label +
+          ' was not checked. Nothing was refused: the ad set review asks again, and Meta decides when it is created.',
+      });
+      return;
+    }
+    if (!complete || !result!.data.data.some((v: JsonObject) => v.id === id))
       throw new MirrorError(
         'CAMPAIGN_PREREQUISITE_REQUIRED',
         'The selected account did not confirm access to the requested ' +
@@ -124,6 +147,10 @@ export async function metaPrerequisites(
         {missing_fields: ['promoted_object.pixel_id', 'promoted_object.custom_event_type or custom_conversion_id']},
       );
     await requireAsset('adspixels', promoted.pixel_id, 'Meta pixel');
+  } else {
+    // Any other ad set that names a pixel has it checked against the ad account's list too, as a raw write is at its review (r25-pixel-ownership, 2026-12-08).
+    const pixel = metaAdSetPixel(plan);
+    if (pixel) await requireAsset('adspixels', pixel, 'Meta pixel', true);
   }
   return checks;
 }
