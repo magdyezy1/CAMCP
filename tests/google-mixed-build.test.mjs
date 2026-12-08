@@ -9,7 +9,13 @@ import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {Registry} from '../dist/src/catalog.js';
 import {Compiler} from '../dist/src/compiler.js';
-import {googleAtomicOutcome, googleBuildLookup, googleBuildResults} from '../dist/src/google-atomic-builds.js';
+import {
+  googleAtomicOutcome,
+  googleBuildLookup,
+  googleBuildResults,
+  googleEditLookup,
+} from '../dist/src/google-atomic-builds.js';
+import {googleCreated} from '../dist/src/google-write-reconciliation.js';
 import {
   adGroupName,
   adName,
@@ -105,6 +111,18 @@ const tree = (tag, {campaign = 'PAUSED', ad = 'PAUSED'} = {}) => [
   adOp(tempAdGroup, ad),
 ];
 const keyOf = op => Object.keys(op)[0];
+/** The plan of a request, as the compiler makes it without sending anything. */
+const compile = operations =>
+  new Compiler(new Registry()).compile(
+    'google_ads_native_action',
+    {
+      action: 'google_ads_v23_google_ads_mutate',
+      account_id: '123',
+      dry_run: true,
+      payload: {mutate_operations: operations},
+    },
+    {mode: 'strict', flags: {}},
+  );
 const stateReads = (x, resource) =>
   x.requests.search.filter(q =>
     new RegExp(' FROM ' + resource + ' WHERE ' + resource + '\\.resource_name IN ').test(q),
@@ -367,6 +385,37 @@ test('the owner’s activation switch judges both halves: PAUSED creates and a U
   );
 });
 
+test('a positive keyword that names no status, added to an ad group that serves, is an activation beside an edit as it is alone: the owner’s switch refuses it, and a PAUSED ad group does not', async t => {
+  const serving = rows();
+  serving.campaign[campaignName(5)].status = 'ENABLED';
+  serving.ad_group[adGroupName(5)].status = 'ENABLED';
+  const x = editCustomer({rows: serving});
+  t.after(() => x.store.close());
+  x.policySave({enforcement: 'block', allow_activation: false, allow_deletion: true});
+  // Nothing in it says ENABLED: Google starts a criterion left without a status as enabled, so no scan of the request's words finds it, only the state read.
+  const keyword = adGroup => ({
+    ad_group_criterion_operation: {create: {ad_group: adGroup, keyword: {text: 'acme widgets', match_type: 'EXACT'}}},
+  });
+  for (const [what, operations] of [
+    ['alone', [keyword(adGroupName(5))]],
+    ['before an ad edit', [keyword(adGroupName(5)), adEdit(2)]],
+    ['after an ad edit', [adEdit(2), keyword(adGroupName(5))]],
+  ]) {
+    const review = await x.prepare(operations);
+    assertRefused(
+      review.success ? await x.execute(review, {spend_change_confirmed: true}) : review,
+      'POLICY_ACTIVATION_FORBIDDEN',
+      {writes: x.requests.mutate.length},
+    );
+    assert.equal(x.requests.mutate.length, 0, what);
+  }
+  // Under an ad group and a campaign that read PAUSED it starts nothing.
+  const paused = await x.prepare([keyword(adGroupName(6)), adEdit(2)]);
+  assert.equal(paused.success, true, JSON.stringify(paused).slice(0, 900));
+  assert.equal((await x.execute(paused)).success, true);
+  assert.deepEqual(x.table.ad[adResourceName(2)].final_urls, urls);
+});
+
 test('the owner’s budget caps judge each half as they judge it alone: a created budget above the cap and a raise above it are refused, a cut is allowed', async t => {
   const x = editCustomer({rows: rows()});
   t.after(() => x.store.close());
@@ -467,7 +516,11 @@ test('the state check of execute covers both halves: an edited resource, or the 
 });
 
 test('a refusal in a mixed request names the operation by its index in the request, whichever half it is in, and nothing is sent', async t => {
-  const x = editCustomer({rows: rows()});
+  // A campaign that is REMOVED, and an ad of a type AdService does not update, for the edits the review reads before it refuses.
+  const seeded = rows();
+  seeded.campaign[campaignName(3)].status = 'REMOVED';
+  seeded.ad[adResourceName(4)].type = 'TEXT_AD';
+  const x = editCustomer({rows: seeded});
   t.after(() => x.store.close());
   const cases = [
     [
@@ -496,6 +549,27 @@ test('a refusal in a mixed request names the operation by its index in the reque
       [update('campaign_operation', at('campaigns', 777), {name: 'A'}), ...tree('R4')],
       'STATE_NOT_FOUND',
       /no target rows/,
+    ],
+    [
+      'an edit of a campaign that is REMOVED, beside a tree',
+      [...tree('R5'), update('campaign_operation', campaignName(3), {name: 'Gone'})],
+      'INVALID_GOOGLE_BUILD',
+      /is REMOVED, so it cannot be edited/,
+      4,
+    ],
+    [
+      'an edit of an ad of a type AdService does not update, beside a tree',
+      [...tree('R6'), adEdit(4)],
+      'INVALID_GOOGLE_BUILD',
+      /TEXT_AD ad, and Google documents that AdService does not update that type/,
+      4,
+    ],
+    [
+      'a created budget that is not whole cents, beside an ad edit that comes first',
+      [adEdit(1), budgetOp('R7', '4005000'), campaignOp('R7')],
+      'BUDGET_PRECISION_INVALID',
+      /not a multiple of the smallest unit/,
+      1,
     ],
   ];
   for (const [what, operations, code, message, operation] of cases) {
@@ -589,17 +663,6 @@ for (const [what, lose, classification, applied] of [
 }
 
 test('the outcome of a mixed build confirms each operation at its own index: creates by the kind of their result, edits by their name', () => {
-  const compile = operations =>
-    new Compiler(new Registry()).compile(
-      'google_ads_native_action',
-      {
-        action: 'google_ads_v23_google_ads_mutate',
-        account_id: '123',
-        dry_run: true,
-        payload: {mutate_operations: operations},
-      },
-      {mode: 'strict', flags: {}},
-    );
   const plan = compile([budgetOp('U'), adEdit(1), campaignOp('U')]);
   const answer = results => ({status: 200, data: {mutateOperationResponses: results}});
   const good = [
@@ -646,4 +709,32 @@ test('the outcome of a mixed build confirms each operation at its own index: cre
   // The result field an operation of each type answers with, from the table the build is checked with.
   assert.deepEqual(googleBuildResults.ad_operation, {kind: 'ads', result: 'adResult'});
   assert.deepEqual(googleBuildResults.campaign_operation, {kind: 'campaigns', result: 'campaignResult'});
+});
+
+test('the receipt of the lookup of an uncertain mixed build answers each edit at its own index in the request, and each create with what it was found as, or with nothing', () => {
+  // Nothing is read here: the lookup is built from the plan, and its receipt from what it found. A read is any stand-in.
+  const read = (path, query, body, method) => ({path, query, body, method}),
+    context = {state: [], claimedAt: 0};
+  const edit = {adResult: {resourceName: adResourceName(1)}};
+  // Creates that name nothing Google keeps unique (an ad): the edits are the evidence, found at their positions among the edits, answered at their indexes.
+  const unnamed = googleEditLookup(compile([adOp(adGroupName(2)), adEdit(1)]), read, context);
+  assert.ok(unnamed, 'the edits are the evidence when no create names a campaign, ad group or asset group');
+  assert.deepEqual(unnamed.receipt([{index: 0, id: adResourceName(1)}]), {mutateOperationResponses: [{}, edit]});
+  assert.deepEqual(unnamed.receipt([]), {mutateOperationResponses: [{}, {}]}, 'nothing found: nothing answered');
+  // Creates that do name a campaign and an ad group: they are found by name, and the edit answers beside them, at its index.
+  const plan = compile([...tree('L2'), adEdit(1)]);
+  assert.equal(googleEditLookup(plan, read, context), undefined, 'a build that names its campaign is found by it');
+  const named = googleCreated(plan, read, context),
+    campaign = at('campaigns', 7001),
+    adGroup = at('adGroups', 7002);
+  assert.ok(named, 'the named creates are looked up');
+  assert.deepEqual(named.receipt([{id: campaign}, {id: adGroup}]), {
+    mutateOperationResponses: [
+      {},
+      {campaignResult: {resourceName: campaign}},
+      {adGroupResult: {resourceName: adGroup}},
+      {},
+      edit,
+    ],
+  });
 });

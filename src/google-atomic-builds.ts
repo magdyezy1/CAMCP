@@ -1097,7 +1097,8 @@ export function googleAtomicSnapshots(
     return reads;
   }
   // The union of both halves' reads (r25-google-ad-edits-mixed): the customer once, then the existing parents and assets the creates name, then the state
-  // of each edit's target, one read per resource type. A read the two halves both ask for is sent once.
+  // of each edit's target, one read per resource type. A resource that is both the parent of a create and the target of an edit is read twice (each half
+  // selects its own fields), and the edit sees the two readings as one record (`targetRow`).
   const edits = editOperations(plan) ?? [],
     reads = [customerRead(plan, classify)],
     seen = new Set<string>(),
@@ -1137,12 +1138,7 @@ export function googleAtomicSnapshots(
           ')',
       ),
     );
-  if (!edits.length) return reads;
-  const once = new Set<string>();
-  return [...reads, ...editReads(plan, classify, edits)].filter(read => {
-    const key = read.path + '\0' + JSON.stringify(read.body);
-    return once.has(key) ? false : !!once.add(key);
-  });
+  return [...reads, ...editReads(plan, classify, edits)];
 }
 /**
  * The paused-parent and targeting rules of each operation's own service, on the state read for existing parents and

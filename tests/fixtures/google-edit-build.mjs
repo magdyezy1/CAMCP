@@ -36,6 +36,7 @@ const keys = {
   campaign_operation: ['campaigns', 'campaign', 'campaignResult'],
   ad_group_operation: ['adGroups', 'ad_group', 'adGroupResult'],
   ad_group_ad_operation: ['adGroupAds', 'ad_group_ad', 'adGroupAdResult'],
+  ad_group_criterion_operation: ['adGroupCriteria', 'ad_group_criterion', 'adGroupCriterionResult'],
   ad_operation: ['ads', 'ad', 'adResult'],
   asset_group_operation: ['assetGroups', 'asset_group', 'assetGroupResult'],
 };
