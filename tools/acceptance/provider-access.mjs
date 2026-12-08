@@ -30,6 +30,7 @@ export const providerNames = Object.freeze({
   criteo: 'Criteo',
   adjust: 'Adjust',
   google_business: 'Google Business Profile',
+  google_merchant: 'Google Merchant Center',
   woocommerce: 'WooCommerce',
 });
 const names = providerNames;

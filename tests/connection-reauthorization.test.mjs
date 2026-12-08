@@ -120,8 +120,9 @@ test('every browser-OAuth platform except Google Ads is covered by in-place reau
     'drive',
     'dv360',
     'ga4',
-    // Business Profile connects on the website since CON-06.
+    // Business Profile connects on the website since CON-06; Merchant Center since R2.5 M15.
     'google_business',
+    'google_merchant',
     'gsc',
     'gtm',
     'linkedin',

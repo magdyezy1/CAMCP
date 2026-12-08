@@ -9,7 +9,7 @@ import {NativeTransport} from '../src/transport.js';
 import {CredentialProvider} from '../src/auth.js';
 import {appleClientSecret, requestAppleAccessToken} from '../src/apple-auth.js';
 import {WebStore} from '../server/web-store.js';
-import {PlatformOAuth, platform} from '../server/platform-oauth.js';
+import {PlatformOAuth, platform, platforms} from '../server/platform-oauth.js';
 import {AssetDiscovery} from '../server/asset-discovery.js';
 import {createHttpApp} from '../server/http-app.js';
 import {appleActions, validateAppleResponse} from '../src/apple-native.js';
@@ -405,8 +405,8 @@ test('website onboarding persists selectable properties/sites and Apple accounts
         'X-AMCP-CSRF': (await login.json()).csrf as string,
       };
     const config = await (await request('/api/platforms')).json();
-    // Business Profile is the 16th platform (CON-06).
-    assert.equal(config.platforms.length, 16);
+    // Every website platform is listed, each once (Business Profile was the 16th, CON-06; Merchant Center the 17th, R2.5 M15).
+    assert.deepEqual(config.platforms.map((p: JsonObject) => p.id).sort(), platforms.map(p => p.id).sort());
     assert.equal(config.platforms.find((p: JsonObject) => p.id === 'apple').callback, null);
     assert.ok(!JSON.stringify(config).includes('synthetic'));
     for (const [id, selection] of [

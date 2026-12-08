@@ -1,5 +1,6 @@
 import type {ErrorRemedy} from './errors.js';
 import {googleBusinessRemedies} from './google-business-remedies.js';
+import {googleMerchantRemedies} from './google-merchant-remedies.js';
 import {googleRemedies} from './google-remedies.js';
 import {linkedinRemedies} from './linkedin-remedies.js';
 import {metaRemedies} from './meta-remedies.js';
@@ -31,6 +32,7 @@ export interface ProviderRemedy {
 export const providerRemedyTables: Readonly<Record<string, readonly ProviderRemedy[]>> = Object.freeze({
   google: googleRemedies,
   google_business: googleBusinessRemedies,
+  google_merchant: googleMerchantRemedies,
   meta: metaRemedies,
   tiktok: tiktokRemedies,
   snapchat: snapchatRemedies,

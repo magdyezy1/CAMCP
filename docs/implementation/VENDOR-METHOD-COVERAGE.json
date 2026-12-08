@@ -168,6 +168,160 @@
       "meaning": "Complete for this pinned document, not all provider APIs or account access."
     },
     {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "captured_at": "2026-12-08T10:21:29.113Z",
+      "sha256": "1af405a4950f10e834d2c63ef0b9c697dcfd914b98ba7566d535dd702e095756",
+      "methods": 76,
+      "mapped": 76,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "captured_at": "2026-12-08T10:21:28.996Z",
+      "sha256": "86d34be3bc3fcc7d8a1e67d5fa630201aed80403c45c75176a71c0c42365a42f",
+      "methods": 6,
+      "mapped": 6,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "captured_at": "2026-12-08T10:21:29.033Z",
+      "sha256": "9232997801dd19213a753b6730eef68a9d818816472c2257d94feedef052ddbc",
+      "methods": 7,
+      "mapped": 7,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "captured_at": "2026-12-08T10:21:29.038Z",
+      "sha256": "4655b7a736e0488e87f447eb440f6b6a9069b7ff94dbe486ff259f9b2bdc203f",
+      "methods": 6,
+      "mapped": 6,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-issueresolution-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=issueresolution_v1",
+      "captured_at": "2026-12-08T10:21:29.005Z",
+      "sha256": "c42b39c3ded23c71f6fc47e90d35af0c8185d502931321b68f440cd22c2023e5",
+      "methods": 4,
+      "mapped": 4,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "captured_at": "2026-12-08T10:21:29.018Z",
+      "sha256": "58b3e2c1664ffbced37853af3d6bcf46837e32a801353734a812f16436d5bef7",
+      "methods": 7,
+      "mapped": 7,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-notifications-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "captured_at": "2026-12-08T10:21:29.030Z",
+      "sha256": "dcaeea1ed89ef6febe94103fd329289e1843ccd3b9ff45d3dd5b7ee1a2a44667",
+      "methods": 5,
+      "mapped": 5,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-ordertracking-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=ordertracking_v1",
+      "captured_at": "2026-12-08T10:21:29.029Z",
+      "sha256": "6d380e3803f326e0cbc25fb176f34df9344d08b76ba1aca356266d4fe8a7da61",
+      "methods": 1,
+      "mapped": 1,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-products-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "captured_at": "2026-12-08T10:21:29.082Z",
+      "sha256": "1dfbf6ab9869bfd71b4922c709f5ae8e254226c31b3f314fa36c0ce2550743dc",
+      "methods": 5,
+      "mapped": 5,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-productstudio-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+      "captured_at": "2026-12-08T10:21:29.019Z",
+      "sha256": "405cb153b4047cdbbd0829cafdbc299f0c9ad32de852ef1678459f6a89f6a7fc",
+      "methods": 4,
+      "mapped": 4,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-promotions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=promotions_v1",
+      "captured_at": "2026-12-08T10:21:29.041Z",
+      "sha256": "f04a88428f2cbf44ebcf09c4be2270771f87d43f4ca32305bab1e6bfc1c6bd44",
+      "methods": 3,
+      "mapped": 3,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-quota-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=quota_v1",
+      "captured_at": "2026-12-08T10:21:29.003Z",
+      "sha256": "1839641f4b67665292de7162749ef49f74aa984fe414dc81a44520b05a6f85c0",
+      "methods": 3,
+      "mapped": 3,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reports-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reports_v1",
+      "captured_at": "2026-12-08T10:21:29.049Z",
+      "sha256": "7522706426bee6d17abfe30aa4f9a16f10a1cef8b3a8c0f1de8abba5d8fc3603",
+      "methods": 1,
+      "mapped": 1,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "captured_at": "2026-12-08T10:21:29.043Z",
+      "sha256": "60e0615f41a561e6acffb9085aaf7129af5609bfa4bf0c7e8c45e2b627484879",
+      "methods": 8,
+      "mapped": 8,
+      "no_mapped_action": 0,
+      "meaning": "Complete for this pinned document, not all provider APIs or account access."
+    },
+    {
       "gateway": "microsoft_ads_native_action",
       "source_file": ".mirror/VENDOR/microsoft-ad-insight-v13.json",
       "source_url": "https://adinsight.api.bingads.microsoft.com/Api/Advertiser/AdInsight/v13/AdInsightService.svc?singleWsdl",
@@ -21602,6 +21756,5750 @@
           "action": "REVERT_ZONE",
           "status": "reviewed_write_family",
           "family": "gtm_workflows"
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.termsOfService.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.termsOfService.retrieveLatest",
+      "method": "GET",
+      "path": "/accounts/v1/termsOfService:retrieveLatest",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "termsOfService_retrieveLatest",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.termsOfService.accept",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:accept",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "termsOfService_accept",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.patch",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.list",
+      "method": "GET",
+      "path": "/accounts/v1/accounts",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_list",
+          "status": "unqualified_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.createTestAccount",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}:createTestAccount",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_createTestAccount",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.delete",
+      "method": "DELETE",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_deleteCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.listSubaccounts",
+      "method": "GET",
+      "path": "/accounts/v1/{+provider}:listSubaccounts",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_listSubaccounts",
+          "status": "unqualified_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.createAndConfigure",
+      "method": "POST",
+      "path": "/accounts/v1/accounts:createAndConfigure",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_createAndConfigure",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.developerRegistration.getAccountForGcpRegistration",
+      "method": "GET",
+      "path": "/accounts/v1/accounts:getAccountForGcpRegistration",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getAccountForGcpRegistration",
+          "status": "unqualified_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.developerRegistration.unregisterGcp",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:unregisterGcp",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_unregisterGcp",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.developerRegistration.getDeveloperRegistration",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.developerRegistration.registerGcp",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:registerGcp",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_registerGcp",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.disable",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:disable",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_programs_disable",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/programs",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_programs_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.enable",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:enable",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_programs_enable",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.checkoutSettings.getCheckoutSettings",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.checkoutSettings.create",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/checkoutSettings",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.checkoutSettings.updateCheckoutSettings",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.programs.checkoutSettings.deleteCheckoutSettings",
+      "method": "DELETE",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_deleteCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.relationships.patch",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.relationships.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.relationships.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/relationships",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_relationships_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.termsOfServiceAgreementStates.retrieveForApplication",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/termsOfServiceAgreementStates:retrieveForApplication",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_retrieveForApplication",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.termsOfServiceAgreementStates.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.shippingSettings.getShippingSettings",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.shippingSettings.insert",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/shippingSettings:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.batchUpdate",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/regions:batchUpdate",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_regions_batchUpdate",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.delete",
+      "method": "DELETE",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_deleteCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.patch",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.batchCreate",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/regions:batchCreate",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_regions_batchCreate",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.create",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/regions",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_regions_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/regions",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_regions_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.regions.batchDelete",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/regions:batchDelete",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_regions_batchDelete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.businessInfo.updateBusinessInfo",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.businessInfo.getBusinessInfo",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.businessIdentity.updateBusinessIdentity",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.businessIdentity.getBusinessIdentity",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.automaticImprovements.updateAutomaticImprovements",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.automaticImprovements.getAutomaticImprovements",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.issues.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/issues",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_issues_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.homepage.claim",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:claim",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_homepage_claim",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.homepage.updateHomepage",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.homepage.unclaim",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:unclaim",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_homepage_unclaim",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.homepage.getHomepage",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.onlineReturnPolicies.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/onlineReturnPolicies",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.onlineReturnPolicies.create",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/onlineReturnPolicies",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.onlineReturnPolicies.delete",
+      "method": "DELETE",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_deleteCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.onlineReturnPolicies.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.services.propose",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/services:propose",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_services_propose",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.services.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/services",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_services_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.services.reject",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:reject",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_services_reject",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.services.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.services.approve",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:approve",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_services_approve",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/omnichannelSettings",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.requestInventoryVerification",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:requestInventoryVerification",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_requestInventoryVerification",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.patch",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.create",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/omnichannelSettings",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.lfpProviders.find",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/lfpProviders:find",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_lfpProviders_find",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.omnichannelSettings.lfpProviders.linkLfpProvider",
+      "method": "POST",
+      "path": "/accounts/v1/{+name}:linkLfpProvider",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_lfpProviders_linkLfpProvider",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.gbpAccounts.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/gbpAccounts",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_gbpAccounts_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.gbpAccounts.linkGbpAccount",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/gbpAccounts:linkGbpAccount",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_gbpAccounts_linkGbpAccount",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.users.create",
+      "method": "POST",
+      "path": "/accounts/v1/{+parent}/users",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_users_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.users.list",
+      "method": "GET",
+      "path": "/accounts/v1/{+parent}/users",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_users_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.users.get",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.users.patch",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.users.delete",
+      "method": "DELETE",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_deleteCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.users.me.verifySelf",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+account}/users/me:verifySelf",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_users_me_verifySelf",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.emailPreferences.getEmailPreferences",
+      "method": "GET",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_getAutofeedSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_getAutomaticImprovements",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_getBusinessIdentity",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_getBusinessInfo",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_developerRegistration_getDeveloperRegistration",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_getEmailPreferences",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_getHomepage",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_onlineReturnPolicies_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_services_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_shippingSettings_getShippingSettings",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_termsOfServiceAgreementStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "termsOfService_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-accounts-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "api_version": "accounts_v1",
+      "id": "merchantapi.accounts.emailPreferences.updateEmailPreferences",
+      "method": "PATCH",
+      "path": "/accounts/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_autofeedSettings_updateAutofeedSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessIdentity_updateBusinessIdentity",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_businessInfo_updateBusinessInfo",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_emailPreferences_updateEmailPreferences",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_homepage_updateHomepage",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_omnichannelSettings_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_regions_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_relationships_patch",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_users_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "api_version": "conversions_v1",
+      "id": "merchantapi.accounts.conversionSources.create",
+      "method": "POST",
+      "path": "/conversions/v1/{+parent}/conversionSources",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_conversionSources_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "api_version": "conversions_v1",
+      "id": "merchantapi.accounts.conversionSources.get",
+      "method": "GET",
+      "path": "/conversions/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_conversionSources_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "api_version": "conversions_v1",
+      "id": "merchantapi.accounts.conversionSources.patch",
+      "method": "PATCH",
+      "path": "/conversions/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_conversionSources_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "api_version": "conversions_v1",
+      "id": "merchantapi.accounts.conversionSources.undelete",
+      "method": "POST",
+      "path": "/conversions/v1/{+name}:undelete",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_conversionSources_undelete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "api_version": "conversions_v1",
+      "id": "merchantapi.accounts.conversionSources.list",
+      "method": "GET",
+      "path": "/conversions/v1/{+parent}/conversionSources",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_conversionSources_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-conversions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "api_version": "conversions_v1",
+      "id": "merchantapi.accounts.conversionSources.delete",
+      "method": "DELETE",
+      "path": "/conversions/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_conversionSources_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.create",
+      "method": "POST",
+      "path": "/datasources/v1/{+parent}/dataSources",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.delete",
+      "method": "DELETE",
+      "path": "/datasources/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.patch",
+      "method": "PATCH",
+      "path": "/datasources/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.list",
+      "method": "GET",
+      "path": "/datasources/v1/{+parent}/dataSources",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.get",
+      "method": "GET",
+      "path": "/datasources/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_fileUploads_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_dataSources_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.fetch",
+      "method": "POST",
+      "path": "/datasources/v1/{+name}:fetch",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_fetch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-datasources-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "api_version": "datasources_v1",
+      "id": "merchantapi.accounts.dataSources.fileUploads.get",
+      "method": "GET",
+      "path": "/datasources/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_dataSources_fileUploads_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_dataSources_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "api_version": "inventories_v1",
+      "id": "merchantapi.accounts.products.regionalInventories.insert",
+      "method": "POST",
+      "path": "/inventories/v1/{+parent}/regionalInventories:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_regionalInventories_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "api_version": "inventories_v1",
+      "id": "merchantapi.accounts.products.regionalInventories.delete",
+      "method": "DELETE",
+      "path": "/inventories/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_localInventories_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_products_regionalInventories_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "api_version": "inventories_v1",
+      "id": "merchantapi.accounts.products.regionalInventories.list",
+      "method": "GET",
+      "path": "/inventories/v1/{+parent}/regionalInventories",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_regionalInventories_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "api_version": "inventories_v1",
+      "id": "merchantapi.accounts.products.localInventories.insert",
+      "method": "POST",
+      "path": "/inventories/v1/{+parent}/localInventories:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_localInventories_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "api_version": "inventories_v1",
+      "id": "merchantapi.accounts.products.localInventories.delete",
+      "method": "DELETE",
+      "path": "/inventories/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_localInventories_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_products_regionalInventories_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-inventories-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "api_version": "inventories_v1",
+      "id": "merchantapi.accounts.products.localInventories.list",
+      "method": "GET",
+      "path": "/inventories/v1/{+parent}/localInventories",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_localInventories_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-issueresolution-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=issueresolution_v1",
+      "api_version": "issueresolution_v1",
+      "id": "merchantapi.issueresolution.renderaccountissues",
+      "method": "POST",
+      "path": "/issueresolution/v1/{+name}:renderaccountissues",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "issueresolution_renderaccountissues",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-issueresolution-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=issueresolution_v1",
+      "api_version": "issueresolution_v1",
+      "id": "merchantapi.issueresolution.renderproductissues",
+      "method": "POST",
+      "path": "/issueresolution/v1/{+name}:renderproductissues",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "issueresolution_renderproductissues",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-issueresolution-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=issueresolution_v1",
+      "api_version": "issueresolution_v1",
+      "id": "merchantapi.issueresolution.triggeraction",
+      "method": "POST",
+      "path": "/issueresolution/v1/{+name}:triggeraction",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "issueresolution_triggeraction",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-issueresolution-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=issueresolution_v1",
+      "api_version": "issueresolution_v1",
+      "id": "merchantapi.accounts.aggregateProductStatuses.list",
+      "method": "GET",
+      "path": "/issueresolution/v1/{+parent}/aggregateProductStatuses",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_aggregateProductStatuses_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpMerchantStates.get",
+      "method": "GET",
+      "path": "/lfp/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpMerchantStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_lfpStores_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpSales.insert",
+      "method": "POST",
+      "path": "/lfp/v1/{+parent}/lfpSales:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpSales_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpInventories.insert",
+      "method": "POST",
+      "path": "/lfp/v1/{+parent}/lfpInventories:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpInventories_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpStores.get",
+      "method": "GET",
+      "path": "/lfp/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpMerchantStates_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_lfpStores_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpStores.list",
+      "method": "GET",
+      "path": "/lfp/v1/{+parent}/lfpStores",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpStores_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpStores.insert",
+      "method": "POST",
+      "path": "/lfp/v1/{+parent}/lfpStores:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpStores_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-lfp-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "api_version": "lfp_v1",
+      "id": "merchantapi.accounts.lfpStores.delete",
+      "method": "DELETE",
+      "path": "/lfp/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_lfpStores_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-notifications-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "api_version": "notifications_v1",
+      "id": "merchantapi.accounts.notificationsubscriptions.delete",
+      "method": "DELETE",
+      "path": "/notifications/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_notificationsubscriptions_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-notifications-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "api_version": "notifications_v1",
+      "id": "merchantapi.accounts.notificationsubscriptions.create",
+      "method": "POST",
+      "path": "/notifications/v1/{+parent}/notificationsubscriptions",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_notificationsubscriptions_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-notifications-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "api_version": "notifications_v1",
+      "id": "merchantapi.accounts.notificationsubscriptions.list",
+      "method": "GET",
+      "path": "/notifications/v1/{+parent}/notificationsubscriptions",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_notificationsubscriptions_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-notifications-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "api_version": "notifications_v1",
+      "id": "merchantapi.accounts.notificationsubscriptions.patch",
+      "method": "PATCH",
+      "path": "/notifications/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_notificationsubscriptions_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-notifications-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "api_version": "notifications_v1",
+      "id": "merchantapi.accounts.notificationsubscriptions.get",
+      "method": "GET",
+      "path": "/notifications/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_notificationsubscriptions_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-ordertracking-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=ordertracking_v1",
+      "api_version": "ordertracking_v1",
+      "id": "merchantapi.accounts.orderTrackingSignals.create",
+      "method": "POST",
+      "path": "/ordertracking/v1/{+parent}/orderTrackingSignals",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_orderTrackingSignals_create",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-products-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "api_version": "products_v1",
+      "id": "merchantapi.accounts.products.get",
+      "method": "GET",
+      "path": "/products/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-products-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "api_version": "products_v1",
+      "id": "merchantapi.accounts.products.list",
+      "method": "GET",
+      "path": "/products/v1/{+parent}/products",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_products_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-products-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "api_version": "products_v1",
+      "id": "merchantapi.accounts.productInputs.patch",
+      "method": "PATCH",
+      "path": "/products/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_productInputs_patch",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-products-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "api_version": "products_v1",
+      "id": "merchantapi.accounts.productInputs.insert",
+      "method": "POST",
+      "path": "/products/v1/{+parent}/productInputs:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_productInputs_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-products-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "api_version": "products_v1",
+      "id": "merchantapi.accounts.productInputs.delete",
+      "method": "DELETE",
+      "path": "/products/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_productInputs_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-productstudio-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+      "api_version": "productstudio_v1alpha",
+      "id": "merchantapi.accounts.textSuggestions.generateProductTextSuggestions",
+      "method": "POST",
+      "path": "/productstudio/v1alpha/{+name}:generateProductTextSuggestions",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_textSuggestions_generateProductTextSuggestions",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-productstudio-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+      "api_version": "productstudio_v1alpha",
+      "id": "merchantapi.accounts.generatedImages.upscaleProductImage",
+      "method": "POST",
+      "path": "/productstudio/v1alpha/{+name}/generatedImages:upscaleProductImage",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_generatedImages_upscaleProductImage",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-productstudio-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+      "api_version": "productstudio_v1alpha",
+      "id": "merchantapi.accounts.generatedImages.removeProductImageBackground",
+      "method": "POST",
+      "path": "/productstudio/v1alpha/{+name}/generatedImages:removeProductImageBackground",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_generatedImages_removeProductImageBackground",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-productstudio-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+      "api_version": "productstudio_v1alpha",
+      "id": "merchantapi.accounts.generatedImages.generateProductImageBackground",
+      "method": "POST",
+      "path": "/productstudio/v1alpha/{+name}/generatedImages:generateProductImageBackground",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_generatedImages_generateProductImageBackground",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-promotions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=promotions_v1",
+      "api_version": "promotions_v1",
+      "id": "merchantapi.accounts.promotions.get",
+      "method": "GET",
+      "path": "/promotions/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_promotions_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-promotions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=promotions_v1",
+      "api_version": "promotions_v1",
+      "id": "merchantapi.accounts.promotions.list",
+      "method": "GET",
+      "path": "/promotions/v1/{+parent}/promotions",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_promotions_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-promotions-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=promotions_v1",
+      "api_version": "promotions_v1",
+      "id": "merchantapi.accounts.promotions.insert",
+      "method": "POST",
+      "path": "/promotions/v1/{+parent}/promotions:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_promotions_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-quota-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=quota_v1",
+      "api_version": "quota_v1",
+      "id": "merchantapi.accounts.quotas.list",
+      "method": "GET",
+      "path": "/quota/v1/{+parent}/quotas",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_quotas_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-quota-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=quota_v1",
+      "api_version": "quota_v1",
+      "id": "merchantapi.accounts.limits.get",
+      "method": "GET",
+      "path": "/quota/v1/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_limits_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-quota-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=quota_v1",
+      "api_version": "quota_v1",
+      "id": "merchantapi.accounts.limits.list",
+      "method": "GET",
+      "path": "/quota/v1/{+parent}/limits",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_limits_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reports-v1.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reports_v1",
+      "api_version": "reports_v1",
+      "id": "merchantapi.accounts.reports.search",
+      "method": "POST",
+      "path": "/reports/v1/{+parent}/reports:search",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_reports_search",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.merchantReviews.delete",
+      "method": "DELETE",
+      "path": "/reviews/v1alpha/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_merchantReviews_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_productReviews_delete",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.merchantReviews.get",
+      "method": "GET",
+      "path": "/reviews/v1alpha/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_merchantReviews_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_productReviews_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.merchantReviews.list",
+      "method": "GET",
+      "path": "/reviews/v1alpha/{+parent}/merchantReviews",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_merchantReviews_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.merchantReviews.insert",
+      "method": "POST",
+      "path": "/reviews/v1alpha/{+parent}/merchantReviews:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_merchantReviews_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.productReviews.insert",
+      "method": "POST",
+      "path": "/reviews/v1alpha/{+parent}/productReviews:insert",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_productReviews_insert",
+          "status": "blocked_write",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.productReviews.get",
+      "method": "GET",
+      "path": "/reviews/v1alpha/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_merchantReviews_get",
+          "status": "native_read",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_productReviews_get",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.productReviews.list",
+      "method": "GET",
+      "path": "/reviews/v1alpha/{+parent}/productReviews",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_productReviews_list",
+          "status": "native_read",
+          "family": null
+        }
+      ],
+      "mapping_status": "mapped",
+      "qualification": "unverified"
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "source_file": ".mirror/VENDOR/merchant-reviews-v1alpha.json",
+      "source_url": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "api_version": "reviews_v1alpha",
+      "id": "merchantapi.accounts.productReviews.delete",
+      "method": "DELETE",
+      "path": "/reviews/v1alpha/{+name}",
+      "origin": "https://merchantapi.googleapis.com",
+      "mapped_actions": [
+        {
+          "operation": null,
+          "action": "accounts_merchantReviews_delete",
+          "status": "blocked_write",
+          "family": null
+        },
+        {
+          "operation": null,
+          "action": "accounts_productReviews_delete",
+          "status": "blocked_write",
+          "family": null
         }
       ],
       "mapping_status": "mapped",

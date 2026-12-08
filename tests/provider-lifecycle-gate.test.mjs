@@ -103,16 +103,20 @@ test('parked Criteo and WooCommerce are absent from tools/list by default and li
   const w = criteoWorld();
   try {
     const names = () => w.service.listTools().map(t => t.name);
+    // The default surface is the offered tools (its size is the tool-surface golden's and the generated facts'); naming the
+    // two parked providers adds exactly their two gateways to it, and nothing else (r25 M15: a count of 25 and 27 stood here).
+    let offered = 0;
     await withProviders(undefined, () => {
       const listed = names();
       for (const gateway of [...parked, 'amazon_native_action']) assert.ok(!listed.includes(gateway), gateway);
-      assert.equal(listed.length, 25);
+      offered = listed.length;
+      assert.ok(offered >= 25, 'offered tools: ' + offered);
     });
     await withProviders('criteo,woocommerce', () => {
       const listed = names();
       for (const gateway of parked) assert.ok(listed.includes(gateway), gateway);
       assert.ok(!listed.includes('amazon_native_action'), 'Amazon Ads stays parked unless named');
-      assert.equal(listed.length, 27);
+      assert.equal(listed.length, offered + parked.length);
     });
     await withProviders('criteo', () => {
       assert.ok(names().includes('criteo_native_action'));

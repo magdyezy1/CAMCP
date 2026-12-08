@@ -67,7 +67,13 @@ export interface ProviderParking {
  * accounts: list_accounts leaves them out unless they are asked for, and no account read is suggested for them.
  */
 export type AccountKind =
-  'ad_account' | 'analytics_property' | 'tag_account' | 'search_property' | 'business_profile' | 'destination';
+  | 'ad_account'
+  | 'analytics_property'
+  | 'tag_account'
+  | 'search_property'
+  | 'business_profile'
+  | 'merchant_account'
+  | 'destination';
 
 /**
  * The provider's account model (ARC-01 phase B, its first concern). It only says where a request names an account:

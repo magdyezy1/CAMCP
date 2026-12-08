@@ -6,10 +6,16 @@ import {Registry} from '../src/catalog.js';
 import {Introspection} from '../src/introspection.js';
 import {strictOptions} from '../src/service.js';
 import {currentCapture} from '../src/catalog-versions.js';
+import {registeredProviderHooks} from '../src/provider-hooks.js';
 const registry = new Registry(),
   introspection = new Introspection(registry);
-test('20 captured tools, Microsoft extension and 112 delegated schemas load and validate', () => {
-  assert.equal(registry.tools.size, 21);
+test('20 captured tools, the own tools of Microsoft and Merchant Center, and 112 delegated schemas load and validate', () => {
+  assert.equal(registry.data.tools.length, 20);
+  // A provider whose tool is AMCP's own (CatalogHooks.own: Microsoft Advertising, and Google Merchant Center since r25 M15)
+  // adds exactly one tool to the captured 20, and nothing else does.
+  const own = registeredProviderHooks.filter(h => h.catalog?.own).map(h => h.gateway);
+  assert.deepEqual(own.sort(), ['google_merchant_native_action', 'microsoft_ads_native_action']);
+  assert.equal(registry.tools.size, 20 + own.length);
   assert.equal(registry.data.tools.flatMap(t => t.operations ?? []).length, 112);
   assert.equal(registry.data.catalogs.length, 19);
   assert.deepEqual(registry.help({}, strictOptions), registry.data.discovery);

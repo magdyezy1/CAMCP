@@ -98,6 +98,7 @@ const argumentNames: [gateway: string, account: string, path: string, query: str
     'aggregate_pages, max_pages',
   ],
   ['microsoft_ads_native_action', 'account_id', '', '', 'payload', ''],
+  ['google_merchant_native_action', 'account_id', 'path_params', 'query', 'payload', 'aggregate_pages, max_pages'],
 ];
 const parse = (spec: string) => {
   const [, list = '', note] = spec.match(/^(.*?)\s*(?:\[(.*)\])?$/)!;

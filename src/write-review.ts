@@ -1553,7 +1553,10 @@ export class WriteReviewService {
         'WRITE_CONTRACT_UNAVAILABLE',
         'Reviewed writes use catalog actions. native_request is a read-only extension; name the catalog action and its params instead.',
       );
-    const args = isDelegated ? {...given} : {...given, dry_run: true};
+    // A gateway whose schema has no dry_run (Merchant Center's read-only tool) is compiled as given, so its own refusal answers an inspect.
+    const dryRun =
+      !isDelegated && this.registry.tools.get(input.gateway)?.inputSchema?.properties?.dry_run !== undefined;
+    const args = dryRun ? {...given, dry_run: true} : {...given};
     this.registry.validate(input.gateway, args, this.options);
     const unavailable = unsupportedProviderAlias(input.gateway, nativeArgs.action);
     if (input.action === 'inspect' && unavailable) {

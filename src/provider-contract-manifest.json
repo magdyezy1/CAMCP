@@ -19,6 +19,7 @@
     "amazon": {"contract_version": 1, "reviewed_at": "2026-09-12", "contract_digest": "sha256:b1375c4a04784d3905b76d001aed9a9ceb855c0353e2c5afcba850c59a81e9bd"},
     "criteo": {"contract_version": 12, "reviewed_at": "2026-09-29", "contract_digest": "sha256:59def18b7dfe0b3c8295925d0b26ae72b3de1d6ab68aeb4f036ecc411fb3e472"},
     "adjust": {"contract_version": 2, "reviewed_at": "2026-09-25", "contract_digest": "sha256:236aa941fa6c9e7e99d3c10374bf1c3df6d64b36afc3a9ab45487a9ebffccc91"},
-    "google_business": {"contract_version": 12, "reviewed_at": "2026-10-10", "contract_digest": "sha256:2ebaa461c733b5a86fde14ca429d43fbc43207c0ddc6e8e3a96c26da5ee5da37"}
+    "google_business": {"contract_version": 12, "reviewed_at": "2026-10-10", "contract_digest": "sha256:2ebaa461c733b5a86fde14ca429d43fbc43207c0ddc6e8e3a96c26da5ee5da37"},
+    "google_merchant": {"contract_version": 1, "reviewed_at": "2026-12-08", "contract_digest": "sha256:4ef1b688cd7d83fa649187a975dd44c0a3ddd5e77d64b55bf26c5e1d57b53ea4"}
   }
 }

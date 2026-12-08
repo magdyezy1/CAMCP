@@ -55,6 +55,7 @@ test('the providers that take part in compilation, each with frozen hooks of the
     'apple_ads_native_action',
     'dv360_native_action',
     'google_ads_native_action',
+    'google_merchant_native_action',
     'linkedin_native_action',
     'meta_native_action',
     'microsoft_ads_native_action',

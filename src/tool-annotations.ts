@@ -84,6 +84,8 @@ export const toolAnnotations: Readonly<Record<string, ToolAnnotation>> = Object.
     true,
     'gmb_connection_ops sync_assets saves location metadata and disconnect removes a connection (administrators).',
   ),
+  // Reads only while every Merchant write is refused (MERCHANT_WRITES_NOT_ENABLED, R2.5 M15); it becomes change() when the owner approves writes.
+  google_merchant_native_action: read('Google Merchant Center (native reads)', nativeRead),
   amcp_native_action: change(
     'AMCP workflow operations',
     true,

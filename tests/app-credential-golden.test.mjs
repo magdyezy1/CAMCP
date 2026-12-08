@@ -23,7 +23,7 @@ import {platforms} from '../dist/server/platform-oauth.js';
 const goldenFile = new URL('./fixtures/app-credential-golden.json', import.meta.url);
 // Every stem a website platform used, and three no platform uses (parked or unimplemented providers).
 const stems = ['SHEETS', 'DRIVE', 'MICROSOFT', 'GOOGLE', 'META', 'TIKTOK', 'SNAPCHAT', 'LINKEDIN', 'X', 'GA4', 'GTM'];
-stems.push('GSC', 'APPLE', 'DV360', 'REDDIT', 'GBP', 'CRITEO', 'AMAZON', 'WOOCOMMERCE');
+stems.push('GSC', 'APPLE', 'DV360', 'REDDIT', 'GBP', 'CRITEO', 'AMAZON', 'WOOCOMMERCE', 'MERCHANT');
 const deploymentSecrets = {
   AMCP_MICROSOFT_DEVELOPER_TOKEN: 'ms-developer-token',
   AMCP_GOOGLE_DEVELOPER_TOKEN: 'google-developer-token',

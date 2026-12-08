@@ -12,7 +12,7 @@ anchor_status says what the method and path of each action rest on: vendor_spec,
 
 The captured catalog stays the naming-compatibility surface and its frozen denominator (owner decision D17); routing truth is what each route is anchored to. The full list, with each anchor and capture file, is `generated/route-anchors.json`, and every ledger row carries `anchor_status` and `anchor` ([ACTION-CONTRACT-COVERAGE.csv](ACTION-CONTRACT-COVERAGE.csv), `amcp_workspace contracts`).
 
-Executable routes (native reads and reviewed write families): 2705, of which 1448 are anchored and 977 native reads carry the advisory `read_unanchored`. The target for every gateway is all executable routes anchored.
+Executable routes (native reads and reviewed write families): 2763, of which 1506 are anchored and 977 native reads carry the advisory `read_unanchored`. The target for every gateway is all executable routes anchored.
 
 | Gateway | Routes | Executable | Anchored executable | Target met | vendor_spec | sdk_method | documented_url | captured_only | unanchored |
 |---|---:|---:|---:|---|---:|---:|---:|---:|---:|
@@ -22,6 +22,7 @@ Executable routes (native reads and reviewed write families): 2705, of which 144
 | ga4_native_action | 53 | 53 | 53 | yes | 53 | 0 | 0 | 0 | 0 |
 | google_ads_native_action | 454 | 395 | 395 | yes | 395 | 0 | 0 | 0 | 0 |
 | google_business_native_action | 51 | 42 | 42 | yes | 42 | 0 | 0 | 0 | 0 |
+| google_merchant_native_action | 136 | 58 | 58 | yes | 58 | 0 | 0 | 0 | 0 |
 | google_search_console_native_action | 10 | 10 | 10 | yes | 10 | 0 | 0 | 0 | 0 |
 | gtm_native_action | 106 | 100 | 100 | yes | 100 | 0 | 0 | 0 | 0 |
 | linkedin_native_action | 287 | 214 | 1 | no | 0 | 0 | 1 | 213 | 0 |
@@ -98,6 +99,20 @@ Gateways that have not met the target:
 | https://developers.facebook.com/docs/marketing-api/ad-rules/guides/api-calls/ | documented_url | dated page, see each route |
 | https://docs.x.com/x-ads-api/creatives/reference.md | documented_url | dated page, see each route |
 | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/ad-preview?view=li-lms-2026-10 | documented_url | dated page, see each route |
+| merchant-accounts-v1 | vendor_spec | `.mirror/VENDOR/merchant-accounts-v1.json` (SHA-256 1af405a4950f…) |
+| merchant-conversions-v1 | vendor_spec | `.mirror/VENDOR/merchant-conversions-v1.json` (SHA-256 86d34be3bc3f…) |
+| merchant-datasources-v1 | vendor_spec | `.mirror/VENDOR/merchant-datasources-v1.json` (SHA-256 9232997801dd…) |
+| merchant-inventories-v1 | vendor_spec | `.mirror/VENDOR/merchant-inventories-v1.json` (SHA-256 4655b7a736e0…) |
+| merchant-issueresolution-v1 | vendor_spec | `.mirror/VENDOR/merchant-issueresolution-v1.json` (SHA-256 c42b39c3ded2…) |
+| merchant-lfp-v1 | vendor_spec | `.mirror/VENDOR/merchant-lfp-v1.json` (SHA-256 58b3e2c1664f…) |
+| merchant-notifications-v1 | vendor_spec | `.mirror/VENDOR/merchant-notifications-v1.json` (SHA-256 dcaeea1ed89e…) |
+| merchant-ordertracking-v1 | vendor_spec | `.mirror/VENDOR/merchant-ordertracking-v1.json` (SHA-256 6d380e3803f3…) |
+| merchant-products-v1 | vendor_spec | `.mirror/VENDOR/merchant-products-v1.json` (SHA-256 1dfbf6ab9869…) |
+| merchant-productstudio-v1alpha | vendor_spec | `.mirror/VENDOR/merchant-productstudio-v1alpha.json` (SHA-256 405cb153b404…) |
+| merchant-promotions-v1 | vendor_spec | `.mirror/VENDOR/merchant-promotions-v1.json` (SHA-256 f04a88428f2c…) |
+| merchant-quota-v1 | vendor_spec | `.mirror/VENDOR/merchant-quota-v1.json` (SHA-256 1839641f4b67…) |
+| merchant-reports-v1 | vendor_spec | `.mirror/VENDOR/merchant-reports-v1.json` (SHA-256 7522706426be…) |
+| merchant-reviews-v1alpha | vendor_spec | `.mirror/VENDOR/merchant-reviews-v1alpha.json` (SHA-256 60e0615f41a5…) |
 | microsoft-campaign-management-v13 | vendor_spec | `.mirror/VENDOR/microsoft-campaign-management-v13.json` (SHA-256 8119d6465ba7…) |
 | microsoft-customer-management-v13 | vendor_spec | `.mirror/VENDOR/microsoft-customer-management-v13.json` (SHA-256 57cdd6d520bf…) |
 | microsoft-reporting-v13 | vendor_spec | `.mirror/VENDOR/microsoft-reporting-v13.json` (SHA-256 ea95ba7d5a1a…) |

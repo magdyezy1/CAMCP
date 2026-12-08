@@ -153,6 +153,12 @@ const operational: [string, string[]][] = [
     ['AMBIGUOUS_CONNECTION', 'CONNECTION_REQUIRED', 'ACCOUNT_REQUIRED'],
   ],
   [
+    // R2.5 M15: Merchant Center's readiness read (src/google-merchant-adapter.ts) refuses an ID that is no account number, as the
+    // shared readiness read does for Business Profile (src/workspace.ts readinessPlan); people select accounts on the website.
+    'Website account selection: the ID is not one the provider reads, and the message says what to select; no reshaped request fixes it.',
+    ['ASSET_ID_INVALID'],
+  ],
+  [
     'Internal policy arithmetic behind the documented budget rules.',
     ['POLICY_AMOUNT_INVALID', 'INCOMPLETE_STATE', 'MUTATION_PAGINATION_FORBIDDEN', 'LIBRARY_REVIEW_EXISTS'],
   ],

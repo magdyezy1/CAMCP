@@ -115,6 +115,8 @@ const pinned = {
   ga4_native_action: [false, true, true],
   google_search_console_native_action: [false, true, true],
   google_business_native_action: [false, true, true],
+  // Read-only while AMCP refuses every Merchant write (R2.5 M15); it flips with the owner's separate yes for writes.
+  google_merchant_native_action: [true, false, true],
   amcp_native_action: [false, true, true],
   amcp_workspace: [false, true, true],
   amcp_campaign: [false, true, true],

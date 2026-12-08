@@ -35,6 +35,7 @@ test('each grant is its adapter’s, listed in the grant order', () => {
     'gsc',
     'apple',
     'google_business',
+    'google_merchant',
     'criteo',
     'sheets',
     'drive',
@@ -98,6 +99,7 @@ test('each website platform takes its gateway and default scopes from the adapte
     apple: 'apple_ads_native_action',
     dv360: 'dv360_native_action',
     google_business: 'google_business_native_action',
+    google_merchant: 'google_merchant_native_action',
     reddit: 'reddit_native_action',
   });
   for (const p of platforms) {

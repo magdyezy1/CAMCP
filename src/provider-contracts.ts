@@ -230,6 +230,18 @@ export const providerContracts: JsonObject[] = [
     'google-place-action-links',
     'https://developers.google.com/my-business/reference/rest',
   ],
+  // Merchant Center (R2.5 M15): reads only. Every Merchant write is refused with MERCHANT_WRITES_NOT_ENABLED until the owner
+  // decides writes separately, so the contract states no reviewed write.
+  [
+    'google_merchant',
+    'google_merchant',
+    'v1/v1alpha',
+    'dv360-and-measurement',
+    null,
+    null,
+    'google-merchant',
+    'https://developers.google.com/merchant/api/reference/rest',
+  ],
 ].map(([id, gateway, version, guide, media, writes, test, docs]) => ({
   id,
   gateway: gateway + '_native_action',

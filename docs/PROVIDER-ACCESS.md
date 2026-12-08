@@ -41,9 +41,9 @@ counted on its own; none implies another.
 
 | Layer | Actions |
 |---|---:|
-| Catalog (listed) | 3416 |
-| Pinned (an exact request mapping) | 3314 |
-| Locally qualified (a contract with tests) | 2815 |
+| Catalog (listed) | 3552 |
+| Pinned (an exact request mapping) | 3450 |
+| Locally qualified (a contract with tests) | 2873 |
 | Read-accepted (ledger, current contract) | 0 |
 | Write-accepted (ledger, current contract) | 0 |
 | Refused (ledger) | 0 |
@@ -76,6 +76,7 @@ so this document reads the same in every deployment.
 | [Criteo](#criteo) | 2026-07 | no | 0 of 1 | 0 | 0 | 0 | 0 | — |
 | [Adjust](#adjust) | Reports Service (unversioned) | yes | 0 of 1 | 0 | 0 | 0 | 0 | — |
 | [Google Business Profile](#google-business-profile) | v1 | yes | 0 of 1 | 0 | 0 | 0 | 0 | — |
+| [Google Merchant Center](#google-merchant-center) | v1/v1alpha | yes | 0 of 2 | 0 | 0 | 0 | 0 | — |
 
 ## Google Ads
 
@@ -292,5 +293,16 @@ Gateway `google_business_native_action`, API version v1.
 | Approval | Status | Value | Declared | Confirm again by |
 |---|---|---|---|---|
 | Business Profile API approval of the Cloud project (a non-zero quota) | undeclared | — | — | — |
+
+Acceptance ledger: no owner-authorized live acceptance is recorded; every action stays `unverified`.
+
+## Google Merchant Center
+
+Gateway `google_merchant_native_action`, API version v1/v1alpha.
+
+| Approval | Status | Value | Declared | Confirm again by |
+|---|---|---|---|---|
+| Merchant API developer registration of the Cloud project that owns AMCP's Google OAuth client, with the Merchant API enabled on it | undeclared | — | — | — |
+| Google allow-listing of that Cloud project for the v1alpha reviews methods (product reviews and merchant reviews) | undeclared | — | — | — |
 
 Acceptance ledger: no owner-authorized live acceptance is recorded; every action stays `unverified`.

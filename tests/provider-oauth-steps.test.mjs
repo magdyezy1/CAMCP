@@ -43,7 +43,17 @@ test('each website platform’s endpoints are its provider’s OAuth steps', () 
   }
   // Every Google surface shares Google's steps (Google Ads adds its own facts to them).
   const google = platforms.filter(p => p.token === googleOAuth.token).map(p => p.id);
-  assert.deepEqual(google, ['sheets', 'drive', 'google', 'ga4', 'gtm', 'gsc', 'dv360', 'google_business']);
+  assert.deepEqual(google, [
+    'sheets',
+    'drive',
+    'google',
+    'ga4',
+    'gtm',
+    'gsc',
+    'dv360',
+    'google_business',
+    'google_merchant',
+  ]);
   for (const id of google.filter(id => id !== 'google'))
     assert.equal(providerLogin(platforms.find(p => p.id === id).gateway).oauth, googleOAuth, id);
 });
@@ -78,6 +88,7 @@ test('the provider steps each platform declares, and no other', () => {
     'ga4',
     'google',
     'google_business',
+    'google_merchant',
     'gsc',
     'gtm',
     'meta',

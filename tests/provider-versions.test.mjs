@@ -324,6 +324,7 @@ test('the notes, listings, jobs, owner settings and legacy names the shared modu
   // r25-smartplus-app-rest: TikTok's listing adds its attribution-window read (a supplemental action) to a search of LIST_ACTIONS.
   assert.deepEqual(declaring('listing'), [
     'google_ads_native_action',
+    'google_merchant_native_action', // R2.5 M15: its DESCRIBE_ACTION record (route, parameters, refusal and the worked report query)
     'meta_native_action',
     'tiktok_native_action',
     'snapchat_native_action',

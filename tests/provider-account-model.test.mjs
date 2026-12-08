@@ -41,6 +41,14 @@ test('the account model holds exactly the account fields, references, paths and 
       path: String(/\/customers\/([^/:]+)/),
     },
     google_business_native_action: {kind: 'business_profile'},
+    // R2.5 M15: a Merchant Center account is accounts/<id> (a sub-account too); the API prefix anchors the path rule and
+    // a resource name that carries another account (accounts/<id>/...) is read from the references.
+    google_merchant_native_action: {
+      fields: ['targetAccount'],
+      references: String(/\baccounts\/(\d+)/g),
+      path: String(/^\/[a-z]+\/v1(?:alpha)?\/accounts\/([^/:]+)/),
+      kind: 'merchant_account',
+    },
     meta_native_action: {
       normalizes: true,
       fields: ['account_id', 'ad_account_id'],

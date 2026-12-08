@@ -29,12 +29,13 @@ export function offeredParkedGateways(env = process.env) {
 }
 
 /**
- * How many tools tools/list shows in this process: the 25 of a deployment that sets no AMCP_PROVIDERS (a read-only
- * one lists amcp_write with inspect only: owner decision D15, MCP-09) and each parked gateway AMCP_PROVIDERS offers.
- * The whole suite also runs with AMCP_PROVIDERS=criteo,woocommerce (ARC-01 acceptance), where it is 27.
+ * How many tools tools/list shows in this process: the 26 of a deployment that sets no AMCP_PROVIDERS (a read-only
+ * one lists amcp_write with inspect only: owner decision D15, MCP-09; Google Merchant Center, R2.5 M15, is the 26th)
+ * and each parked gateway AMCP_PROVIDERS offers. The whole suite also runs with AMCP_PROVIDERS=criteo,woocommerce
+ * (ARC-01 acceptance), where it is 28.
  */
 export function listedToolCount(env = process.env) {
-  return 25 + offeredParkedGateways(env).length;
+  return 26 + offeredParkedGateways(env).length;
 }
 
 /**

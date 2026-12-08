@@ -34,9 +34,9 @@ export const businessProfileApproved = (env: NodeJS.ProcessEnv) => env.AMCP_GBP_
 /**
  * Google surfaces that share AMCP_GOOGLE_CLIENT_ID/SECRET while both of their own variables are unset. Business Profile
  * (GBP) shares it only once its API approval is declared (CON-06), so the connect flow and a saved login's use-time
- * secrets resolve the same client.
+ * secrets resolve the same client. Merchant Center (MERCHANT, R2.5 M15) shares it with no approval flag of its own.
  */
-const sharedGoogleStems = ['GA4', 'GTM', 'GSC', 'DRIVE', 'SHEETS', 'DV360', 'GBP'];
+const sharedGoogleStems = ['GA4', 'GTM', 'GSC', 'DRIVE', 'SHEETS', 'DV360', 'GBP', 'MERCHANT'];
 /** Fields a login may hold that belong to the deployment, not to the person who authorized it. */
 export const appSecretFields = [
   'clientSecret',

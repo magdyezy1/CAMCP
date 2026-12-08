@@ -12,6 +12,8 @@ const gateways: Record<string, string> = {
   'gtm-': 'gtm',
   'search-console': 'google_search_console',
   'business-': 'google_business',
+  // Google's Merchant API (R2.5 M15): fourteen sub-API Discovery documents, whose methods the google_merchant gateway lists.
+  'merchant-': 'google_merchant',
   'dv360-': 'dv360',
   'criteo-': 'criteo',
   'reddit-': 'reddit',

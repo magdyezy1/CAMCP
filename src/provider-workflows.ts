@@ -66,6 +66,7 @@ import {googleChangeHistory} from './google-change-history.js';
 import {ga4AdminConfig} from './ga4-admin-config.js';
 import {ga4AdminPage} from './ga4-admin-reads.js';
 import {microsoftReadPage} from './microsoft-read-page.js';
+import {merchantReadPage} from './google-merchant-read-page.js';
 import {measurementLedger} from './measurement-ledger.js';
 import {trackingGaps} from './measurement-tracking-gaps.js';
 import {wooCommerceSource, type WooCommerceRequest} from './woocommerce-source.js';
@@ -464,6 +465,9 @@ export const nativeReadSteps = Object.freeze({
       const microsoft = microsoftReadPage(p, result.data);
       if (microsoft) return microsoft;
     }
+    // R2.5 M15: an e-mail address, phone number, user name or fetch login in a Merchant Center read never leaves this function.
+    const merchant = merchantReadPage(p, result.data);
+    if (merchant) return merchant;
     if (placeActionReadKind(p)) return {data: placeActionReadResult(p, result.data, result.status)};
     return undefined;
   },

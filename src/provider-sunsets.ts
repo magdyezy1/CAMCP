@@ -177,6 +177,14 @@ export const providerSunsets: ProviderSunset[] = [
     ),
     checked: '2026-09-29',
   },
+  {
+    ...unknown(
+      'google_merchant',
+      'v1/v1alpha',
+      'AMCP sends v1, and v1alpha for the reviews reads. The Merchant API versioning page (read 2026-12-08) publishes no end for v1 and gives alpha versions no defined lifespan.',
+    ),
+    checked: '2026-12-08',
+  },
 ];
 const day = 86400000;
 /** The first day a recorded sunset can take effect, in UTC; undefined without one. */

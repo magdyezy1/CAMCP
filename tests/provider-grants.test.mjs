@@ -80,6 +80,12 @@ test('golden: the registry requests exactly the scopes each platform requested b
       );
       continue;
     }
+    if (p.id === 'google_merchant') {
+      // R2.5 M15: Merchant Center became a read-only website platform. Google documents one scope, content, for its reads and
+      // writes alike; AMCP refuses every Merchant write itself, so nothing more is asked for when writes are on.
+      assert.deepEqual([read, write, p.scopes], [[g('content')], [g('content')], [g('content')]]);
+      continue;
+    }
     if (p.id === 'tiktok' || p.id === 'x') {
       assert.deepEqual([read, write], [[], []], p.id + ' has no OAuth scope parameter');
       continue;

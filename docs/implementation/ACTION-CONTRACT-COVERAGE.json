@@ -10,7 +10,7 @@
       "generated/apple-platform-v1-models.json": "47933c604b2a34950effbdab18b2ac709046b390a42153adb8d9171590edd65c",
       "generated/microsoft-summary.json": "e04f1b1b116921d36c5f93edf97afb54b85abbefff611b5576c512eaa4d98cb5",
       "generated/registry.json": "cf5c03c51e57d9a80c18ac83ca0ead24f2fd4ddb674779d99869a33b31119e09",
-      "generated/vendor-routes.json": "4e64e63e6b87f9fd595ea72dfcdcced2cf156f85701e6511094f0c6af7e94f4a",
+      "generated/vendor-routes.json": "738e4a6e433285b89ec821c0f366a4023d0cde0107e539700366fb6f365b10b7",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
       "tools/route-anchor-documents.json": "2c655c99436cc9085c2aa7640586f483ff41246b867907888d683edc12d96959"
@@ -150,6 +150,18 @@
       "live_qualification": "unverified"
     },
     {
+      "gateway": "google_merchant_native_action",
+      "actions": 136,
+      "counts": {
+        "blocked_write": 75,
+        "native_read": 58,
+        "unqualified_read": 3
+      },
+      "captured_catalog_complete": false,
+      "provider_api_coverage": "unknown",
+      "live_qualification": "unverified"
+    },
+    {
       "gateway": "google_search_console_native_action",
       "actions": 16,
       "counts": {
@@ -268,9 +280,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3416,
-    "pinned": 3314,
-    "locally_qualified": 2815,
+    "catalog": 3552,
+    "pinned": 3450,
+    "locally_qualified": 2873,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -28641,6 +28653,2752 @@
       "anchor": {
         "source": "business-verifications-v1",
         "method": "mybusinessverifications.locations.verify"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_aggregateProductStatuses_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/issueresolution/v1/{+parent}/aggregateProductStatuses",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-issueresolution-v1",
+        "method": "merchantapi.accounts.aggregateProductStatuses.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_autofeedSettings_getAutofeedSettings",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_autofeedSettings_updateAutofeedSettings",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_automaticImprovements_getAutomaticImprovements",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_automaticImprovements_updateAutomaticImprovements",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_businessIdentity_getBusinessIdentity",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_businessIdentity_updateBusinessIdentity",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_businessInfo_getBusinessInfo",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_businessInfo_updateBusinessInfo",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_conversionSources_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/conversions/v1/{+parent}/conversionSources",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-conversions-v1",
+        "method": "merchantapi.accounts.conversionSources.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_conversionSources_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/conversions/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-conversions-v1",
+        "method": "merchantapi.accounts.conversionSources.delete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_conversionSources_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/conversions/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-conversions-v1",
+        "method": "merchantapi.accounts.conversionSources.get"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_conversionSources_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/conversions/v1/{+parent}/conversionSources",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-conversions-v1",
+        "method": "merchantapi.accounts.conversionSources.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_conversionSources_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/conversions/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-conversions-v1",
+        "method": "merchantapi.accounts.conversionSources.patch"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_conversionSources_undelete",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/conversions/v1/{+name}:undelete",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-conversions-v1",
+        "method": "merchantapi.accounts.conversionSources.undelete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_createAndConfigure",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/accounts:createAndConfigure",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.createAndConfigure"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_createTestAccount",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}:createTestAccount",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.createTestAccount"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+parent}/dataSources",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.delete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_fetch",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+name}:fetch",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.fetch"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_fileUploads_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.fileUploads.get",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.fileUploads.get",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+parent}/dataSources",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_dataSources_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/datasources/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-datasources-v1",
+        "method": "merchantapi.accounts.dataSources.patch"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.delete",
+        "alternatives": 4
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_developerRegistration_getAccountForGcpRegistration",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/accounts:getAccountForGcpRegistration",
+      "status": "unqualified_read",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Captured read metadata did not pass independent read-only classification. This route cannot execute without a specific risk contract.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.developerRegistration.getAccountForGcpRegistration"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_developerRegistration_getDeveloperRegistration",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_developerRegistration_registerGcp",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:registerGcp",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.developerRegistration.registerGcp"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_developerRegistration_unregisterGcp",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:unregisterGcp",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.developerRegistration.unregisterGcp"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_emailPreferences_getEmailPreferences",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_emailPreferences_updateEmailPreferences",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_gbpAccounts_linkGbpAccount",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/gbpAccounts:linkGbpAccount",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.gbpAccounts.linkGbpAccount"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_gbpAccounts_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/gbpAccounts",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.gbpAccounts.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_generatedImages_generateProductImageBackground",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/productstudio/v1alpha/{+name}/generatedImages:generateProductImageBackground",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-productstudio-v1alpha",
+        "method": "merchantapi.accounts.generatedImages.generateProductImageBackground"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_generatedImages_removeProductImageBackground",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/productstudio/v1alpha/{+name}/generatedImages:removeProductImageBackground",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-productstudio-v1alpha",
+        "method": "merchantapi.accounts.generatedImages.removeProductImageBackground"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_generatedImages_upscaleProductImage",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/productstudio/v1alpha/{+name}/generatedImages:upscaleProductImage",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-productstudio-v1alpha",
+        "method": "merchantapi.accounts.generatedImages.upscaleProductImage"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_homepage_claim",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:claim",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.homepage.claim"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_homepage_getHomepage",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_homepage_unclaim",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:unclaim",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.homepage.unclaim"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_homepage_updateHomepage",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_issues_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/issues",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.issues.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpInventories_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+parent}/lfpInventories:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpInventories.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpMerchantStates_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpMerchantStates.get",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpSales_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+parent}/lfpSales:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpSales.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpStores_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpStores.delete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpStores_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpMerchantStates.get",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpStores_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+parent}/lfpStores:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpStores.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_lfpStores_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/lfp/v1/{+parent}/lfpStores",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-lfp-v1",
+        "method": "merchantapi.accounts.lfpStores.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_limits_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/quota/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-quota-v1",
+        "method": "merchantapi.accounts.limits.get"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_limits_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/quota/v1/{+parent}/limits",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-quota-v1",
+        "method": "merchantapi.accounts.limits.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/accounts",
+      "status": "unqualified_read",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Captured read metadata did not pass independent read-only classification. This route cannot execute without a specific risk contract.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_listSubaccounts",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+provider}:listSubaccounts",
+      "status": "unqualified_read",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Captured read metadata did not pass independent read-only classification. This route cannot execute without a specific risk contract.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.listSubaccounts"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_merchantReviews_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.merchantReviews.delete",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_merchantReviews_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.merchantReviews.get",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_merchantReviews_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+parent}/merchantReviews:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.merchantReviews.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_merchantReviews_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+parent}/merchantReviews",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.merchantReviews.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_notificationsubscriptions_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/notifications/v1/{+parent}/notificationsubscriptions",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-notifications-v1",
+        "method": "merchantapi.accounts.notificationsubscriptions.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_notificationsubscriptions_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/notifications/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-notifications-v1",
+        "method": "merchantapi.accounts.notificationsubscriptions.delete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_notificationsubscriptions_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/notifications/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-notifications-v1",
+        "method": "merchantapi.accounts.notificationsubscriptions.get"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_notificationsubscriptions_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/notifications/v1/{+parent}/notificationsubscriptions",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-notifications-v1",
+        "method": "merchantapi.accounts.notificationsubscriptions.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_notificationsubscriptions_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/notifications/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-notifications-v1",
+        "method": "merchantapi.accounts.notificationsubscriptions.patch"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/omnichannelSettings",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.omnichannelSettings.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_lfpProviders_find",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/lfpProviders:find",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.omnichannelSettings.lfpProviders.find"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_lfpProviders_linkLfpProvider",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:linkLfpProvider",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.omnichannelSettings.lfpProviders.linkLfpProvider"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/omnichannelSettings",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.omnichannelSettings.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_omnichannelSettings_requestInventoryVerification",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:requestInventoryVerification",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.omnichannelSettings.requestInventoryVerification"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_onlineReturnPolicies_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/onlineReturnPolicies",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.onlineReturnPolicies.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_onlineReturnPolicies_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.delete",
+        "alternatives": 4
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_onlineReturnPolicies_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_onlineReturnPolicies_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/onlineReturnPolicies",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.onlineReturnPolicies.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_orderTrackingSignals_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/ordertracking/v1/{+parent}/orderTrackingSignals",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-ordertracking-v1",
+        "method": "merchantapi.accounts.orderTrackingSignals.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productInputs_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/products/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-products-v1",
+        "method": "merchantapi.accounts.productInputs.delete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productInputs_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/products/v1/{+parent}/productInputs:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-products-v1",
+        "method": "merchantapi.accounts.productInputs.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productInputs_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/products/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-products-v1",
+        "method": "merchantapi.accounts.productInputs.patch"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productReviews_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.merchantReviews.delete",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productReviews_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.merchantReviews.get",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productReviews_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+parent}/productReviews:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.productReviews.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_productReviews_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/reviews/v1alpha/{+parent}/productReviews",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reviews-v1alpha",
+        "method": "merchantapi.accounts.productReviews.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/products/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-products-v1",
+        "method": "merchantapi.accounts.products.get"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/products/v1/{+parent}/products",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-products-v1",
+        "method": "merchantapi.accounts.products.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_localInventories_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/inventories/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-inventories-v1",
+        "method": "merchantapi.accounts.products.localInventories.delete",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_localInventories_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/inventories/v1/{+parent}/localInventories:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-inventories-v1",
+        "method": "merchantapi.accounts.products.localInventories.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_localInventories_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/inventories/v1/{+parent}/localInventories",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-inventories-v1",
+        "method": "merchantapi.accounts.products.localInventories.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_regionalInventories_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/inventories/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-inventories-v1",
+        "method": "merchantapi.accounts.products.localInventories.delete",
+        "alternatives": 1
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_regionalInventories_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/inventories/v1/{+parent}/regionalInventories:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-inventories-v1",
+        "method": "merchantapi.accounts.products.regionalInventories.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_products_regionalInventories_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/inventories/v1/{+parent}/regionalInventories",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-inventories-v1",
+        "method": "merchantapi.accounts.products.regionalInventories.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_checkoutSettings_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/checkoutSettings",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.programs.checkoutSettings.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_checkoutSettings_deleteCheckoutSettings",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.delete",
+        "alternatives": 4
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_checkoutSettings_getCheckoutSettings",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_checkoutSettings_updateCheckoutSettings",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_disable",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:disable",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.programs.disable"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_enable",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:enable",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.programs.enable"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_programs_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/programs",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.programs.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_promotions_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/promotions/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-promotions-v1",
+        "method": "merchantapi.accounts.promotions.get"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_promotions_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/promotions/v1/{+parent}/promotions:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-promotions-v1",
+        "method": "merchantapi.accounts.promotions.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_promotions_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/promotions/v1/{+parent}/promotions",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-promotions-v1",
+        "method": "merchantapi.accounts.promotions.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_quotas_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/quota/v1/{+parent}/quotas",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-quota-v1",
+        "method": "merchantapi.accounts.quotas.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_batchCreate",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/regions:batchCreate",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.regions.batchCreate"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_batchDelete",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/regions:batchDelete",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.regions.batchDelete"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_batchUpdate",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/regions:batchUpdate",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.regions.batchUpdate"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/regions",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.regions.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.delete",
+        "alternatives": 4
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/regions",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.regions.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_regions_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_relationships_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_relationships_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/relationships",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.relationships.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_relationships_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_reports_search",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/reports/v1/{+parent}/reports:search",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-reports-v1",
+        "method": "merchantapi.accounts.reports.search"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_services_approve",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:approve",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.services.approve"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_services_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_services_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/services",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.services.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_services_propose",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/services:propose",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.services.propose"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_services_reject",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:reject",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.services.reject"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_shippingSettings_getShippingSettings",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_shippingSettings_insert",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/shippingSettings:insert",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.shippingSettings.insert"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_termsOfServiceAgreementStates_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_termsOfServiceAgreementStates_retrieveForApplication",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/termsOfServiceAgreementStates:retrieveForApplication",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.termsOfServiceAgreementStates.retrieveForApplication"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_textSuggestions_generateProductTextSuggestions",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/productstudio/v1alpha/{+name}:generateProductTextSuggestions",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-productstudio-v1alpha",
+        "method": "merchantapi.accounts.textSuggestions.generateProductTextSuggestions"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_users_create",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/users",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.users.create"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_users_delete",
+      "aliases": [],
+      "method": "DELETE",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.delete",
+        "alternatives": 4
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_users_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_users_list",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+parent}/users",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.users.list"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_users_me_verifySelf",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+account}/users/me:verifySelf",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.users.me.verifySelf"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "accounts_users_patch",
+      "aliases": [],
+      "method": "PATCH",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.updateAutofeedSettings",
+        "alternatives": 11
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "issueresolution_renderaccountissues",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/issueresolution/v1/{+name}:renderaccountissues",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-issueresolution-v1",
+        "method": "merchantapi.issueresolution.renderaccountissues"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "issueresolution_renderproductissues",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/issueresolution/v1/{+name}:renderproductissues",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-issueresolution-v1",
+        "method": "merchantapi.issueresolution.renderproductissues"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "issueresolution_triggeraction",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/issueresolution/v1/{+name}:triggeraction",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-issueresolution-v1",
+        "method": "merchantapi.issueresolution.triggeraction"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "termsOfService_accept",
+      "aliases": [],
+      "method": "POST",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}:accept",
+      "status": "blocked_write",
+      "implementation": "src/reviewed-routes.ts",
+      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.termsOfService.accept"
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "termsOfService_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/{+name}",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.accounts.autofeedSettings.getAutofeedSettings",
+        "alternatives": 18
+      }
+    },
+    {
+      "gateway": "google_merchant_native_action",
+      "action": "termsOfService_retrieveLatest",
+      "aliases": [],
+      "method": "GET",
+      "path": "https://merchantapi.googleapis.com/accounts/v1/termsOfService:retrieveLatest",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "INDEPENDENT_MERCHANT_API_EXTENSION",
+      "tests": [
+        "tests/google-merchant.test.ts"
+      ],
+      "live_qualification": "unverified",
+      "origin": "https://merchantapi.googleapis.com",
+      "anchor_status": "vendor_spec",
+      "anchor": {
+        "source": "merchant-accounts-v1",
+        "method": "merchantapi.termsOfService.retrieveLatest"
       }
     },
     {

@@ -124,6 +124,7 @@ export async function checkApplication({base, origin, password, writes, restart}
       'sheets',
       'dv360',
       'google_business',
+      'google_merchant',
       'reddit',
     ].sort(),
   );
@@ -187,8 +188,8 @@ export async function checkApplication({base, origin, password, writes, restart}
   const tools = await mcp('tools/list');
   // A read-only deployment lists amcp_write with help and inspect only (owner decision D15, MCP-09). Parked providers are not
   // offered unless AMCP_PROVIDERS names them: Amazon Ads (CON-06, owner decision option b), Criteo and WooCommerce
-  // (ARC-01, P9).
-  assert.equal(tools.tools.length, 25);
+  // (ARC-01, P9). Google Merchant Center is the 26th offered tool (read only, R2.5 M15).
+  assert.equal(tools.tools.length, 26);
   for (const parked of ['amazon_native_action', 'criteo_native_action', 'commerce_native_action'])
     assert.ok(!tools.tools.some(t => t.name === parked), parked);
   if (!writes)

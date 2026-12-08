@@ -17,6 +17,7 @@ const pinned = {
   ga4_native_action: google,
   gtm_native_action: google,
   google_business_native_action: google,
+  google_merchant_native_action: google,
   google_search_console_native_action: google,
   snapchat_native_action: 'https://accounts.snapchat.com/login/oauth2/access_token',
   linkedin_native_action: 'https://www.linkedin.com/oauth/v2/accessToken',
