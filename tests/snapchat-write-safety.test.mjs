@@ -174,6 +174,9 @@ test('L4-36 an undecided pixel check names what was not checked, and Snapchat th
     assert.equal(f.writes.length, 0, 'nothing is sent at prepare');
     const executed = await execute(p);
     assert.equal(executed.success, false, JSON.stringify(executed).slice(0, 800));
+    // Snapchat's own answer (HTTP 400, E2405) reaches the caller as an upstream error that carries its message.
+    assert.equal(executed.error?.code, 'UPSTREAM_ERROR', JSON.stringify(executed).slice(0, 800));
+    assert.match(String(executed.error?.details?.provider_message), /E2405/);
     assert.match(JSON.stringify(executed), /E2405/);
     assert.equal(f.writes.length, 1, 'the one write was sent, and Snapchat refused it');
     assert.equal(pixelReads(f), 1, 'prepare read the list once; execute does not read it again');
@@ -386,7 +389,10 @@ for (const c of skadnetworkEchoes)
 test('L4-34 an echo that differs from what was sent is not verified', async () => {
   for (const [sent, echo] of [
     [{enroll_action: 'OPT_IN'}, {status: 'NEVER_ENROLLED'}],
-    [{enroll_action: 'OPT_IN', enable_skoverlay: true}, {status: 'ENROLLED', enable_skoverlay: false}],
+    [
+      {enroll_action: 'OPT_IN', enable_skoverlay: true},
+      {status: 'ENROLLED', enable_skoverlay: false},
+    ],
   ]) {
     const {f, row, prepare, execute, verify} = raw({
       pixels: owned,
