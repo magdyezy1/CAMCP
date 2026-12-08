@@ -355,7 +355,12 @@ test('x: the single line item route reads its campaign when created ACTIVE, and 
   const reads = xCampaignCreateSnapshots(xSingleLine('ACTIVE'), base);
   assert.equal(reads.length, 2);
   assert.match(reads[1].path, /\/campaigns\/c1$/);
-  assert.equal(xCampaignCreateSnapshots(xSingleLine('PAUSED'), base), undefined, 'a paused create reads no campaign');
+  // r25-live63-fixes (item 1; gate 63's live check of 2026-12-08, a moved pin): a line item created PAUSED reads its campaign too, since the paused-parent cover
+  // answers for it as for an ACTIVE one. It is only read: a campaign that is not there refuses an ACTIVE create alone (xCampaignCreatePrerequisites below).
+  const pausedReads = xCampaignCreateSnapshots(xSingleLine('PAUSED'), base);
+  assert.equal(pausedReads.length, 2, 'a paused create reads its campaign too');
+  assert.match(pausedReads[1].path, /\/campaigns\/c1$/);
+  xCampaignCreatePrerequisites(xSingleLine('PAUSED'), xState(null));
   xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState('ACTIVE'));
   xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState('PAUSED'));
   // As above: the shared paused-parent rule judges the campaign's status (r25-m13-x-linkedin); a campaign that names no X ID is unread there.
