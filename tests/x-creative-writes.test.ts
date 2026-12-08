@@ -12,6 +12,7 @@ import {WriteVerifier} from '../src/write-verification.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {xCreativeOutcome, xReader} from '../src/x-creative-writes.js';
 import type {Actor, JsonObject} from '../src/types.js';
+import {assertRefused} from './helpers/assert-refused.js';
 
 const gateway = 'x_ads_native_action',
   account = '123',
@@ -973,10 +974,10 @@ test('a promotion under an ACTIVE line item and campaign still asks for the spen
     x.seed();
     const review = await prepared(x.prepare(promotion));
     assert.equal(asksFlag(review), true, JSON.stringify(review.execute_requirements));
-    const refused = await x.execute(review);
-    assert.equal(refused.error.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused));
-    assert.match(refused.error.message, /X promotion may serve immediately/);
-    assert.equal(x.writes().length, 0);
+    assertRefused(await x.execute(review), 'SPEND_CONFIRMATION_REQUIRED', {
+      writes: () => x.writes().length,
+      message: /X promotion may serve immediately/,
+    });
     succeeded(await x.execute(review, {spend_change_confirmed: true}));
     assert.equal(x.writes().length, 1);
   } finally {
@@ -993,11 +994,9 @@ for (const [name, line, campaign] of unread)
       const review = await prepared(x.prepare(promotion));
       assert.equal(asksFlag(review), true, JSON.stringify(review.execute_requirements));
       assert.equal(review.creative_impact, undefined);
-      assert.equal((await x.execute(review)).error.code, 'SPEND_CONFIRMATION_REQUIRED');
-      assert.equal(x.writes().length, 0);
+      assertRefused(await x.execute(review), 'SPEND_CONFIRMATION_REQUIRED', {writes: () => x.writes().length});
       saveSpendPolicy(x.store, admin, noActivation);
-      assert.equal((await x.prepare(promotion)).error.code, 'POLICY_ACTIVATION_FORBIDDEN');
-      assert.equal(x.writes().length, 0);
+      assertRefused(await x.prepare(promotion), 'POLICY_ACTIVATION_FORBIDDEN', {writes: () => x.writes().length});
     } finally {
       x.store.close();
     }
@@ -1020,9 +1019,7 @@ test('allow_activation false lets a promotion under a PAUSED or DRAFT parent thr
   try {
     x.seed();
     saveSpendPolicy(x.store, admin, noActivation);
-    const refused = await x.prepare(promotion);
-    assert.equal(refused.error.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(refused));
-    assert.equal(x.writes().length, 0);
+    assertRefused(await x.prepare(promotion), 'POLICY_ACTIVATION_FORBIDDEN', {writes: () => x.writes().length});
   } finally {
     x.store.close();
   }
@@ -1039,10 +1036,9 @@ for (const [name, line, campaign] of covered)
       parents(x, 'ACTIVE', 'ACTIVE');
       for (const extra of [{}, {spend_change_confirmed: true}]) {
         const changed = await x.execute(review, extra);
-        assert.equal(changed.error.code, 'STATE_CHANGED', JSON.stringify(changed));
+        assertRefused(changed, 'STATE_CHANGED', {writes: () => x.writes().length});
         assert.match(JSON.stringify(changed.error.details.changed_fields), /entity_status/);
       }
-      assert.equal(x.writes().length, 0);
     } finally {
       x.store.close();
     }
@@ -1053,11 +1049,9 @@ test('a promotion whose line item or campaign X does not return is refused at pr
   try {
     x.seed();
     const missing = await x.prepare({...promotion, payload: {...promotion.payload, line_item_id: 'missing'}});
-    assert.equal(missing.error.code, 'X_CREATIVE_STATE_UNVERIFIED', JSON.stringify(missing));
+    assertRefused(missing, 'X_CREATIVE_STATE_UNVERIFIED', {writes: () => x.writes().length});
     x.campaigns.clear();
-    const orphan = await x.prepare(promotion);
-    assert.equal(orphan.error.code, 'X_CREATIVE_STATE_UNVERIFIED', JSON.stringify(orphan));
-    assert.equal(x.writes().length, 0);
+    assertRefused(await x.prepare(promotion), 'X_CREATIVE_STATE_UNVERIFIED', {writes: () => x.writes().length});
   } finally {
     x.store.close();
   }
