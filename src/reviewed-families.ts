@@ -31,6 +31,7 @@ import {dv360LineItemTargetingFamily} from './dv360-line-item-targeting.js';
 import {dv360ListFamily} from './dv360-list-writes.js';
 import {dv360SdfFamily} from './dv360-sdf-downloads.js';
 import {ga4ExportFamily} from './measurement-writes.js';
+import {ga4AdminFamily} from './ga4-admin-writes.js';
 import {googleAssetLinkFamily} from './google-asset-links.js';
 import {googleAtomicFamily} from './google-atomic-builds.js';
 import {googleAutoAssetFamily} from './google-auto-assets.js';
@@ -228,6 +229,7 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     dv360LineItemTargetingFamily, // dv360_line_item_targeting
     dv360ListFamily, // dv360_lists
     dv360SdfFamily, // dv360_sdf_downloads
+    ga4AdminFamily, // ga4_admin_config
     ga4ExportFamily, // ga4_export_jobs
     googleAssetLinkFamily, // google_asset_links
     googleAtomicFamily, // google_atomic_builds

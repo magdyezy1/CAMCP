@@ -1608,6 +1608,21 @@
       }
     },
     {
+      "gateway": "ga4_native_action",
+      "arguments": {
+        "operation": "ga4_metadata_ops",
+        "arguments": {
+          "action": "admin_update_custom_dimension",
+          "property": "123",
+          "name": "properties/123/customDimensions/456",
+          "updateMask": "displayName",
+          "request": {
+            "displayName": "Customer tier"
+          }
+        }
+      }
+    },
+    {
       "gateway": "gtm_native_action",
       "arguments": {
         "operation": "gtm_ops",

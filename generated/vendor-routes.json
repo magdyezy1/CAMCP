@@ -5712,6 +5712,1056 @@
     {
       "gateway": "ga4_native_action",
       "operation": "ga4_metadata_ops",
+      "action": "admin_archive_custom_dimension",
+      "vendorMethod": "analyticsadmin.properties.customDimensions.archive",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}:archive",
+      "method": "POST",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "required": true,
+          "description": "Required. The name of the CustomDimension to archive. Example format: properties/1234/customDimensions/5678",
+          "type": "string",
+          "location": "path",
+          "pattern": "^properties/[^/]+/customDimensions/[^/]+$"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "description": "Request message for ArchiveCustomDimension RPC.",
+        "properties": {},
+        "id": "GoogleAnalyticsAdminV1betaArchiveCustomDimensionRequest"
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaArchiveCustomDimensionRequest",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_archive_custom_metric",
+      "vendorMethod": "analyticsadmin.properties.customMetrics.archive",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}:archive",
+      "method": "POST",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "pattern": "^properties/[^/]+/customMetrics/[^/]+$",
+          "type": "string",
+          "required": true,
+          "location": "path",
+          "description": "Required. The name of the CustomMetric to archive. Example format: properties/1234/customMetrics/5678"
+        }
+      },
+      "requestSchema": {
+        "id": "GoogleAnalyticsAdminV1betaArchiveCustomMetricRequest",
+        "properties": {},
+        "description": "Request message for ArchiveCustomMetric RPC.",
+        "type": "object"
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaArchiveCustomMetricRequest",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_conversion_event",
+      "vendorMethod": "analyticsadmin.properties.conversionEvents.create",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/conversionEvents",
+      "method": "POST",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "type": "string",
+          "location": "path",
+          "required": true,
+          "description": "Required. The resource name of the parent property where this conversion event will be created. Format: properties/123",
+          "pattern": "^properties/[^/]+$"
+        }
+      },
+      "requestSchema": {
+        "description": "A conversion event in a Google Analytics property.",
+        "id": "GoogleAnalyticsAdminV1betaConversionEvent",
+        "type": "object",
+        "properties": {
+          "deletable": {
+            "type": "boolean",
+            "description": "Output only. If set, this event can currently be deleted with DeleteConversionEvent.",
+            "readOnly": true
+          },
+          "countingMethod": {
+            "type": "string",
+            "enumDescriptions": [
+              "Counting method not specified.",
+              "Each Event instance is considered a Conversion.",
+              "An Event instance is considered a Conversion at most once per session per user."
+            ],
+            "enum": [
+              "CONVERSION_COUNTING_METHOD_UNSPECIFIED",
+              "ONCE_PER_EVENT",
+              "ONCE_PER_SESSION"
+            ],
+            "description": "Optional. The method by which conversions will be counted across multiple events within a session. If this value is not provided, it will be set to `ONCE_PER_EVENT`."
+          },
+          "defaultConversionValue": {
+            "description": "Optional. Defines a default value/currency for a conversion event.",
+            "$ref": "GoogleAnalyticsAdminV1betaConversionEventDefaultConversionValue"
+          },
+          "eventName": {
+            "type": "string",
+            "description": "Immutable. The event name for this conversion event. Examples: 'click', 'purchase'"
+          },
+          "createTime": {
+            "description": "Output only. Time when this conversion event was created in the property.",
+            "type": "string",
+            "format": "google-datetime",
+            "readOnly": true
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "Output only. If set to true, this conversion event refers to a custom event. If set to false, this conversion event refers to a default event in GA. Default events typically have special meaning in GA. Default events are usually created for you by the GA system, but in some cases can be created by property admins. Custom events count towards the maximum number of custom conversion events that may be created per property.",
+            "readOnly": true
+          },
+          "name": {
+            "description": "Identifier. Resource name of this conversion event. Format: properties/{property}/conversionEvents/{conversion_event}",
+            "type": "string"
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaConversionEvent",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_custom_dimension",
+      "vendorMethod": "analyticsadmin.properties.customDimensions.create",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/customDimensions",
+      "method": "POST",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "required": true,
+          "description": "Required. Example format: properties/1234",
+          "type": "string",
+          "pattern": "^properties/[^/]+$",
+          "location": "path"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "description": "A definition for a CustomDimension.",
+        "id": "GoogleAnalyticsAdminV1betaCustomDimension",
+        "properties": {
+          "disallowAdsPersonalization": {
+            "type": "boolean",
+            "description": "Optional. If set to true, sets this dimension as NPA and excludes it from ads personalization. This is currently only supported by user-scoped custom dimensions."
+          },
+          "description": {
+            "description": "Optional. Description for this custom dimension. Max length of 150 characters.",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enumDescriptions": [
+              "Scope unknown or not specified.",
+              "Dimension scoped to an event.",
+              "Dimension scoped to a user.",
+              "Dimension scoped to eCommerce items"
+            ],
+            "description": "Required. Immutable. The scope of this dimension.",
+            "enum": [
+              "DIMENSION_SCOPE_UNSPECIFIED",
+              "EVENT",
+              "USER",
+              "ITEM"
+            ]
+          },
+          "displayName": {
+            "description": "Required. Display name for this custom dimension as shown in the Analytics UI. Max length of 82 characters, alphanumeric plus space and underscore starting with a letter. Legacy system-generated display names may contain square brackets, but updates to this field will never permit square brackets.",
+            "type": "string"
+          },
+          "parameterName": {
+            "description": "Required. Immutable. Tagging parameter name for this custom dimension. If this is a user-scoped dimension, then this is the user property name. If this is an event-scoped dimension, then this is the event parameter name. If this is an item-scoped dimension, then this is the parameter name found in the eCommerce items array. May only contain alphanumeric and underscore characters, starting with a letter. Max length of 24 characters for user-scoped dimensions, 40 characters for event-scoped dimensions.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Identifier. Resource name for this CustomDimension resource. Format: properties/{property}/customDimensions/{customDimension}",
+            "type": "string"
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaCustomDimension",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_custom_metric",
+      "vendorMethod": "analyticsadmin.properties.customMetrics.create",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/customMetrics",
+      "method": "POST",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "pattern": "^properties/[^/]+$",
+          "location": "path",
+          "required": true,
+          "description": "Required. Example format: properties/1234",
+          "type": "string"
+        }
+      },
+      "requestSchema": {
+        "id": "GoogleAnalyticsAdminV1betaCustomMetric",
+        "type": "object",
+        "description": "A definition for a custom metric.",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "Required. Display name for this custom metric as shown in the Analytics UI. Max length of 82 characters, alphanumeric plus space and underscore starting with a letter. Legacy system-generated display names may contain square brackets, but updates to this field will never permit square brackets."
+          },
+          "measurementUnit": {
+            "enumDescriptions": [
+              "MeasurementUnit unspecified or missing.",
+              "This metric uses default units.",
+              "This metric measures a currency.",
+              "This metric measures feet.",
+              "This metric measures meters.",
+              "This metric measures kilometers.",
+              "This metric measures miles.",
+              "This metric measures milliseconds.",
+              "This metric measures seconds.",
+              "This metric measures minutes.",
+              "This metric measures hours."
+            ],
+            "enum": [
+              "MEASUREMENT_UNIT_UNSPECIFIED",
+              "STANDARD",
+              "CURRENCY",
+              "FEET",
+              "METERS",
+              "KILOMETERS",
+              "MILES",
+              "MILLISECONDS",
+              "SECONDS",
+              "MINUTES",
+              "HOURS"
+            ],
+            "type": "string",
+            "description": "Required. The type for the custom metric's value."
+          },
+          "parameterName": {
+            "description": "Required. Immutable. Tagging name for this custom metric. If this is an event-scoped metric, then this is the event parameter name. May only contain alphanumeric and underscore charactes, starting with a letter. Max length of 40 characters for event-scoped metrics.",
+            "type": "string"
+          },
+          "restrictedMetricType": {
+            "items": {
+              "enumDescriptions": [
+                "Type unknown or unspecified.",
+                "Metric reports cost data.",
+                "Metric reports revenue data."
+              ],
+              "enum": [
+                "RESTRICTED_METRIC_TYPE_UNSPECIFIED",
+                "COST_DATA",
+                "REVENUE_DATA"
+              ],
+              "type": "string"
+            },
+            "description": "Optional. Types of restricted data that this metric may contain. Required for metrics with CURRENCY measurement unit. Must be empty for metrics with a non-CURRENCY measurement unit.",
+            "type": "array"
+          },
+          "scope": {
+            "enum": [
+              "METRIC_SCOPE_UNSPECIFIED",
+              "EVENT"
+            ],
+            "enumDescriptions": [
+              "Scope unknown or not specified.",
+              "Metric scoped to an event."
+            ],
+            "description": "Required. Immutable. The scope of this custom metric.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Identifier. Resource name for this CustomMetric resource. Format: properties/{property}/customMetrics/{customMetric}",
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional. Description for this custom dimension. Max length of 150 characters."
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaCustomMetric",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_create_key_event",
+      "vendorMethod": "analyticsadmin.properties.keyEvents.create",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+parent}/keyEvents",
+      "method": "POST",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "parent": {
+          "description": "Required. The resource name of the parent property where this Key Event will be created. Format: properties/123",
+          "pattern": "^properties/[^/]+$",
+          "location": "path",
+          "type": "string",
+          "required": true
+        }
+      },
+      "requestSchema": {
+        "id": "GoogleAnalyticsAdminV1betaKeyEvent",
+        "description": "A key event in a Google Analytics property.",
+        "properties": {
+          "defaultValue": {
+            "description": "Optional. Defines a default value/currency for a key event.",
+            "$ref": "GoogleAnalyticsAdminV1betaKeyEventDefaultValue"
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Output only. Resource name of this key event. Format: properties/{property}/keyEvents/{key_event}"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "google-datetime",
+            "readOnly": true,
+            "description": "Output only. Time when this key event was created in the property."
+          },
+          "deletable": {
+            "readOnly": true,
+            "description": "Output only. If set to true, this event can be deleted.",
+            "type": "boolean"
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "Output only. If set to true, this key event refers to a custom event. If set to false, this key event refers to a default event in GA. Default events typically have special meaning in GA. Default events are usually created for you by the GA system, but in some cases can be created by property admins. Custom events count towards the maximum number of custom key events that may be created per property.",
+            "readOnly": true
+          },
+          "countingMethod": {
+            "enum": [
+              "COUNTING_METHOD_UNSPECIFIED",
+              "ONCE_PER_EVENT",
+              "ONCE_PER_SESSION"
+            ],
+            "description": "Required. The method by which Key Events will be counted across multiple events within a session.",
+            "enumDescriptions": [
+              "Counting method not specified.",
+              "Each Event instance is considered a Key Event.",
+              "An Event instance is considered a Key Event at most once per session per user."
+            ],
+            "type": "string"
+          },
+          "eventName": {
+            "type": "string",
+            "description": "Immutable. The event name for this key event. Examples: 'click', 'purchase'"
+          }
+        },
+        "type": "object"
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaKeyEvent",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_delete_conversion_event",
+      "vendorMethod": "analyticsadmin.properties.conversionEvents.delete",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "DELETE",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^properties/[^/]+/conversionEvents/[^/]+$",
+          "description": "Required. The resource name of the conversion event to delete. Format: properties/{property}/conversionEvents/{conversion_event} Example: \"properties/123/conversionEvents/456\"",
+          "location": "path",
+          "required": true
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_delete_key_event",
+      "vendorMethod": "analyticsadmin.properties.keyEvents.delete",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "DELETE",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "type": "string",
+          "pattern": "^properties/[^/]+/keyEvents/[^/]+$",
+          "required": true,
+          "description": "Required. The resource name of the Key Event to delete. Format: properties/{property}/keyEvents/{key_event} Example: \"properties/123/keyEvents/456\""
+        }
+      },
+      "bodyRequired": false,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
       "action": "admin_get_account",
       "vendorMethod": "analyticsadmin.accounts.get",
       "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
@@ -8286,6 +9336,825 @@
         }
       },
       "requestRef": "GoogleAnalyticsAdminV1betaSearchChangeHistoryEventsRequest",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_conversion_event",
+      "vendorMethod": "analyticsadmin.properties.conversionEvents.patch",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "PATCH",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "location": "path",
+          "description": "Identifier. Resource name of this conversion event. Format: properties/{property}/conversionEvents/{conversion_event}",
+          "type": "string",
+          "required": true,
+          "pattern": "^properties/[^/]+/conversionEvents/[^/]+$"
+        },
+        "updateMask": {
+          "location": "query",
+          "format": "google-fieldmask",
+          "type": "string",
+          "description": "Required. The list of fields to be updated. Field names must be in snake case (e.g., \"field_to_update\"). Omitted fields will not be updated. To replace the entire entity, use one path with the string \"*\" to match all fields."
+        }
+      },
+      "requestSchema": {
+        "description": "A conversion event in a Google Analytics property.",
+        "id": "GoogleAnalyticsAdminV1betaConversionEvent",
+        "type": "object",
+        "properties": {
+          "deletable": {
+            "type": "boolean",
+            "description": "Output only. If set, this event can currently be deleted with DeleteConversionEvent.",
+            "readOnly": true
+          },
+          "countingMethod": {
+            "type": "string",
+            "enumDescriptions": [
+              "Counting method not specified.",
+              "Each Event instance is considered a Conversion.",
+              "An Event instance is considered a Conversion at most once per session per user."
+            ],
+            "enum": [
+              "CONVERSION_COUNTING_METHOD_UNSPECIFIED",
+              "ONCE_PER_EVENT",
+              "ONCE_PER_SESSION"
+            ],
+            "description": "Optional. The method by which conversions will be counted across multiple events within a session. If this value is not provided, it will be set to `ONCE_PER_EVENT`."
+          },
+          "defaultConversionValue": {
+            "description": "Optional. Defines a default value/currency for a conversion event.",
+            "$ref": "GoogleAnalyticsAdminV1betaConversionEventDefaultConversionValue"
+          },
+          "eventName": {
+            "type": "string",
+            "description": "Immutable. The event name for this conversion event. Examples: 'click', 'purchase'"
+          },
+          "createTime": {
+            "description": "Output only. Time when this conversion event was created in the property.",
+            "type": "string",
+            "format": "google-datetime",
+            "readOnly": true
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "Output only. If set to true, this conversion event refers to a custom event. If set to false, this conversion event refers to a default event in GA. Default events typically have special meaning in GA. Default events are usually created for you by the GA system, but in some cases can be created by property admins. Custom events count towards the maximum number of custom conversion events that may be created per property.",
+            "readOnly": true
+          },
+          "name": {
+            "description": "Identifier. Resource name of this conversion event. Format: properties/{property}/conversionEvents/{conversion_event}",
+            "type": "string"
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaConversionEvent",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_custom_dimension",
+      "vendorMethod": "analyticsadmin.properties.customDimensions.patch",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "PATCH",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "pattern": "^properties/[^/]+/customDimensions/[^/]+$",
+          "location": "path",
+          "required": true,
+          "type": "string",
+          "description": "Identifier. Resource name for this CustomDimension resource. Format: properties/{property}/customDimensions/{customDimension}"
+        },
+        "updateMask": {
+          "type": "string",
+          "format": "google-fieldmask",
+          "description": "Required. The list of fields to be updated. Omitted fields will not be updated. To replace the entire entity, use one path with the string \"*\" to match all fields.",
+          "location": "query"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "description": "A definition for a CustomDimension.",
+        "id": "GoogleAnalyticsAdminV1betaCustomDimension",
+        "properties": {
+          "disallowAdsPersonalization": {
+            "type": "boolean",
+            "description": "Optional. If set to true, sets this dimension as NPA and excludes it from ads personalization. This is currently only supported by user-scoped custom dimensions."
+          },
+          "description": {
+            "description": "Optional. Description for this custom dimension. Max length of 150 characters.",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enumDescriptions": [
+              "Scope unknown or not specified.",
+              "Dimension scoped to an event.",
+              "Dimension scoped to a user.",
+              "Dimension scoped to eCommerce items"
+            ],
+            "description": "Required. Immutable. The scope of this dimension.",
+            "enum": [
+              "DIMENSION_SCOPE_UNSPECIFIED",
+              "EVENT",
+              "USER",
+              "ITEM"
+            ]
+          },
+          "displayName": {
+            "description": "Required. Display name for this custom dimension as shown in the Analytics UI. Max length of 82 characters, alphanumeric plus space and underscore starting with a letter. Legacy system-generated display names may contain square brackets, but updates to this field will never permit square brackets.",
+            "type": "string"
+          },
+          "parameterName": {
+            "description": "Required. Immutable. Tagging parameter name for this custom dimension. If this is a user-scoped dimension, then this is the user property name. If this is an event-scoped dimension, then this is the event parameter name. If this is an item-scoped dimension, then this is the parameter name found in the eCommerce items array. May only contain alphanumeric and underscore characters, starting with a letter. Max length of 24 characters for user-scoped dimensions, 40 characters for event-scoped dimensions.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Identifier. Resource name for this CustomDimension resource. Format: properties/{property}/customDimensions/{customDimension}",
+            "type": "string"
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaCustomDimension",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_custom_metric",
+      "vendorMethod": "analyticsadmin.properties.customMetrics.patch",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "PATCH",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "updateMask": {
+          "description": "Required. The list of fields to be updated. Omitted fields will not be updated. To replace the entire entity, use one path with the string \"*\" to match all fields.",
+          "format": "google-fieldmask",
+          "location": "query",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^properties/[^/]+/customMetrics/[^/]+$",
+          "required": true,
+          "type": "string",
+          "location": "path",
+          "description": "Identifier. Resource name for this CustomMetric resource. Format: properties/{property}/customMetrics/{customMetric}"
+        }
+      },
+      "requestSchema": {
+        "id": "GoogleAnalyticsAdminV1betaCustomMetric",
+        "type": "object",
+        "description": "A definition for a custom metric.",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "Required. Display name for this custom metric as shown in the Analytics UI. Max length of 82 characters, alphanumeric plus space and underscore starting with a letter. Legacy system-generated display names may contain square brackets, but updates to this field will never permit square brackets."
+          },
+          "measurementUnit": {
+            "enumDescriptions": [
+              "MeasurementUnit unspecified or missing.",
+              "This metric uses default units.",
+              "This metric measures a currency.",
+              "This metric measures feet.",
+              "This metric measures meters.",
+              "This metric measures kilometers.",
+              "This metric measures miles.",
+              "This metric measures milliseconds.",
+              "This metric measures seconds.",
+              "This metric measures minutes.",
+              "This metric measures hours."
+            ],
+            "enum": [
+              "MEASUREMENT_UNIT_UNSPECIFIED",
+              "STANDARD",
+              "CURRENCY",
+              "FEET",
+              "METERS",
+              "KILOMETERS",
+              "MILES",
+              "MILLISECONDS",
+              "SECONDS",
+              "MINUTES",
+              "HOURS"
+            ],
+            "type": "string",
+            "description": "Required. The type for the custom metric's value."
+          },
+          "parameterName": {
+            "description": "Required. Immutable. Tagging name for this custom metric. If this is an event-scoped metric, then this is the event parameter name. May only contain alphanumeric and underscore charactes, starting with a letter. Max length of 40 characters for event-scoped metrics.",
+            "type": "string"
+          },
+          "restrictedMetricType": {
+            "items": {
+              "enumDescriptions": [
+                "Type unknown or unspecified.",
+                "Metric reports cost data.",
+                "Metric reports revenue data."
+              ],
+              "enum": [
+                "RESTRICTED_METRIC_TYPE_UNSPECIFIED",
+                "COST_DATA",
+                "REVENUE_DATA"
+              ],
+              "type": "string"
+            },
+            "description": "Optional. Types of restricted data that this metric may contain. Required for metrics with CURRENCY measurement unit. Must be empty for metrics with a non-CURRENCY measurement unit.",
+            "type": "array"
+          },
+          "scope": {
+            "enum": [
+              "METRIC_SCOPE_UNSPECIFIED",
+              "EVENT"
+            ],
+            "enumDescriptions": [
+              "Scope unknown or not specified.",
+              "Metric scoped to an event."
+            ],
+            "description": "Required. Immutable. The scope of this custom metric.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Identifier. Resource name for this CustomMetric resource. Format: properties/{property}/customMetrics/{customMetric}",
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional. Description for this custom dimension. Max length of 150 characters."
+          }
+        }
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaCustomMetric",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_data_retention_settings",
+      "vendorMethod": "analyticsadmin.properties.updateDataRetentionSettings",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "PATCH",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "description": "Identifier. Resource name for this DataRetentionSetting resource. Format: properties/{property}/dataRetentionSettings",
+          "type": "string",
+          "required": true,
+          "pattern": "^properties/[^/]+/dataRetentionSettings$",
+          "location": "path"
+        },
+        "updateMask": {
+          "location": "query",
+          "format": "google-fieldmask",
+          "description": "Required. The list of fields to be updated. Field names must be in snake case (e.g., \"field_to_update\"). Omitted fields will not be updated. To replace the entire entity, use one path with the string \"*\" to match all fields.",
+          "type": "string"
+        }
+      },
+      "requestSchema": {
+        "type": "object",
+        "properties": {
+          "userDataRetention": {
+            "description": "Required. The length of time that user-level data is retained.",
+            "type": "string",
+            "enumDescriptions": [
+              "Data retention time duration is not specified.",
+              "The data retention time duration is 2 months.",
+              "The data retention time duration is 14 months.",
+              "The data retention time duration is 26 months. Available to 360 properties only. Available for event data only.",
+              "The data retention time duration is 38 months. Available to 360 properties only. Available for event data only.",
+              "The data retention time duration is 50 months. Available to 360 properties only. Available for event data only."
+            ],
+            "enum": [
+              "RETENTION_DURATION_UNSPECIFIED",
+              "TWO_MONTHS",
+              "FOURTEEN_MONTHS",
+              "TWENTY_SIX_MONTHS",
+              "THIRTY_EIGHT_MONTHS",
+              "FIFTY_MONTHS"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Identifier. Resource name for this DataRetentionSetting resource. Format: properties/{property}/dataRetentionSettings"
+          },
+          "eventDataRetention": {
+            "type": "string",
+            "enumDescriptions": [
+              "Data retention time duration is not specified.",
+              "The data retention time duration is 2 months.",
+              "The data retention time duration is 14 months.",
+              "The data retention time duration is 26 months. Available to 360 properties only. Available for event data only.",
+              "The data retention time duration is 38 months. Available to 360 properties only. Available for event data only.",
+              "The data retention time duration is 50 months. Available to 360 properties only. Available for event data only."
+            ],
+            "description": "Required. The length of time that event-level data is retained.",
+            "enum": [
+              "RETENTION_DURATION_UNSPECIFIED",
+              "TWO_MONTHS",
+              "FOURTEEN_MONTHS",
+              "TWENTY_SIX_MONTHS",
+              "THIRTY_EIGHT_MONTHS",
+              "FIFTY_MONTHS"
+            ]
+          },
+          "resetUserDataOnNewActivity": {
+            "description": "If true, reset the retention period for the user identifier with every event from that user.",
+            "type": "boolean"
+          }
+        },
+        "id": "GoogleAnalyticsAdminV1betaDataRetentionSettings",
+        "description": "Settings values for data retention. This is a singleton resource."
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaDataRetentionSettings",
+      "bodyRequired": true,
+      "scopes": [
+        "https://www.googleapis.com/auth/analytics.edit"
+      ],
+      "evidence": "VENDOR_DOCUMENTED_INDEPENDENT_MAPPING"
+    },
+    {
+      "gateway": "ga4_native_action",
+      "operation": "ga4_metadata_ops",
+      "action": "admin_update_key_event",
+      "vendorMethod": "analyticsadmin.properties.keyEvents.patch",
+      "source": "https://analyticsadmin.googleapis.com/$discovery/rest?version=v1beta",
+      "sourceFile": "ga4-admin-v1beta",
+      "origin": "https://analyticsadmin.googleapis.com",
+      "path": "/v1beta/{+name}",
+      "method": "PATCH",
+      "readOnly": false,
+      "parameters": {
+        "callback": {
+          "description": "JSONP",
+          "location": "query",
+          "type": "string"
+        },
+        "uploadType": {
+          "location": "query",
+          "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\").",
+          "type": "string"
+        },
+        "oauth_token": {
+          "location": "query",
+          "type": "string",
+          "description": "OAuth 2.0 token for the current user."
+        },
+        "$.xgafv": {
+          "location": "query",
+          "description": "V1 error format.",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "enumDescriptions": [
+            "v1 error format",
+            "v2 error format"
+          ],
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string",
+          "description": "OAuth access token.",
+          "location": "query"
+        },
+        "key": {
+          "location": "query",
+          "type": "string",
+          "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+        },
+        "prettyPrint": {
+          "description": "Returns response with indentations and line breaks.",
+          "location": "query",
+          "type": "boolean",
+          "default": "true"
+        },
+        "fields": {
+          "description": "Selector specifying which fields to include in a partial response.",
+          "type": "string",
+          "location": "query"
+        },
+        "upload_protocol": {
+          "type": "string",
+          "location": "query",
+          "description": "Upload protocol for media (e.g. \"raw\", \"multipart\")."
+        },
+        "quotaUser": {
+          "location": "query",
+          "type": "string",
+          "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+        },
+        "alt": {
+          "default": "json",
+          "enum": [
+            "json",
+            "media",
+            "proto"
+          ],
+          "type": "string",
+          "description": "Data format for response.",
+          "enumDescriptions": [
+            "Responses with Content-Type of application/json",
+            "Media download with context-dependent Content-Type",
+            "Responses with Content-Type of application/x-protobuf"
+          ],
+          "location": "query"
+        },
+        "name": {
+          "pattern": "^properties/[^/]+/keyEvents/[^/]+$",
+          "type": "string",
+          "required": true,
+          "description": "Output only. Resource name of this key event. Format: properties/{property}/keyEvents/{key_event}",
+          "location": "path"
+        },
+        "updateMask": {
+          "description": "Required. The list of fields to be updated. Field names must be in snake case (e.g., \"field_to_update\"). Omitted fields will not be updated. To replace the entire entity, use one path with the string \"*\" to match all fields.",
+          "type": "string",
+          "format": "google-fieldmask",
+          "location": "query"
+        }
+      },
+      "requestSchema": {
+        "id": "GoogleAnalyticsAdminV1betaKeyEvent",
+        "description": "A key event in a Google Analytics property.",
+        "properties": {
+          "defaultValue": {
+            "description": "Optional. Defines a default value/currency for a key event.",
+            "$ref": "GoogleAnalyticsAdminV1betaKeyEventDefaultValue"
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Output only. Resource name of this key event. Format: properties/{property}/keyEvents/{key_event}"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "google-datetime",
+            "readOnly": true,
+            "description": "Output only. Time when this key event was created in the property."
+          },
+          "deletable": {
+            "readOnly": true,
+            "description": "Output only. If set to true, this event can be deleted.",
+            "type": "boolean"
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "Output only. If set to true, this key event refers to a custom event. If set to false, this key event refers to a default event in GA. Default events typically have special meaning in GA. Default events are usually created for you by the GA system, but in some cases can be created by property admins. Custom events count towards the maximum number of custom key events that may be created per property.",
+            "readOnly": true
+          },
+          "countingMethod": {
+            "enum": [
+              "COUNTING_METHOD_UNSPECIFIED",
+              "ONCE_PER_EVENT",
+              "ONCE_PER_SESSION"
+            ],
+            "description": "Required. The method by which Key Events will be counted across multiple events within a session.",
+            "enumDescriptions": [
+              "Counting method not specified.",
+              "Each Event instance is considered a Key Event.",
+              "An Event instance is considered a Key Event at most once per session per user."
+            ],
+            "type": "string"
+          },
+          "eventName": {
+            "type": "string",
+            "description": "Immutable. The event name for this key event. Examples: 'click', 'purchase'"
+          }
+        },
+        "type": "object"
+      },
+      "requestRef": "GoogleAnalyticsAdminV1betaKeyEvent",
       "bodyRequired": true,
       "scopes": [
         "https://www.googleapis.com/auth/analytics.edit"

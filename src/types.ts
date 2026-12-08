@@ -327,6 +327,8 @@ export interface CompiledRequest {
     targetId?: string;
     verification?: boolean;
   };
+  /** Server-derived GA4 Admin configuration read (a property's complete list of one kind, or its retention settings; `target` names the row a read-back looks for); never caller supplied. */
+  ga4AdminState?: {resource: string; target?: string};
   /** Server-derived DV360 membership/absence read, never caller supplied. */
   dv360ListState?: {kind: string; collection: boolean};
   /** Server-derived DV360 targeting read (line item or advertiser, complete assigned targeting or assigned list); never caller supplied. */
