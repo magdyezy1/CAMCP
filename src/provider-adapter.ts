@@ -1914,6 +1914,11 @@ export interface ClonedCampaign {
    * says so (clone.ad_groups, src/campaign-runner.ts) for a caller that drops or amends a step by its position.
    */
   adGroups?: JsonObject[];
+  /**
+   * Plain sentences about what `build` chose where the source gave no usable answer (a placement the read cannot show, a pixel the account does not
+   * own, r25-m13-snapchat-safety), reported as clone.notes before the `finish` sentences, so that a clone never chooses silently.
+   */
+  notes?: string[];
 }
 
 /** A state read of a path of the write's account, built as the review builds every state read (src/write-snapshots.ts). */
