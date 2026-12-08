@@ -586,9 +586,9 @@ spending confirmation: a pixel measures nothing until its code is installed. The
 the name.
 
 An ad set create or update whose `promoted_object.pixel_id` is not among the pixels the ad account lists
-(`/act_{id}/adspixels`, shared pixels included) is refused at review with `META_PIXEL_NOT_OWNED`, before
-anything is sent: `details.owned_pixels` names the pixels it lists. A list AMCP cannot read in full
-leaves the check to Meta, and the review says so.
+(`/act_{id}/adspixels`; a pixel that list returns counts, whoever owns it) is refused at review with
+`META_PIXEL_NOT_OWNED`, before anything is sent: `details.owned_pixels` names the pixels it lists. A list
+AMCP cannot read in full leaves the check to Meta, and the review says so.
 
 Reference: the Marketing API v25.0 "Ad Account Adspixels" and "Ad Pixel" references, checked
 2026-09-27.
