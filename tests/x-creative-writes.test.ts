@@ -11,7 +11,8 @@ import {NativeTransport, oauth1} from '../src/transport.js';
 import {WriteVerifier} from '../src/write-verification.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {xCreativeOutcome, xReader} from '../src/x-creative-writes.js';
-import type {Actor, JsonObject} from '../src/types.js';
+import {pausedParentCover} from '../src/paused-parents.js';
+import type {Actor, CompiledRequest, JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
 
 const gateway = 'x_ads_native_action',
@@ -1072,6 +1073,36 @@ test('a promotion whose line item or campaign X does not return is refused at pr
   } finally {
     x.store.close();
   }
+});
+
+// The reader refuses a row of another ID before the level sees it, so only the level itself can show that it answers for the line item and the campaign the request
+// names and for no other row of the state (src/provider-adapters.ts `xPromotionRow`).
+test('the promotion level reads only the line item and the campaign the request names', () => {
+  const plan = {
+    gateway,
+    method: 'POST',
+    path: prefix + '/promoted_tweets',
+    body: {line_item_id: 'line1', tweet_ids: tweetId},
+  } as unknown as CompiledRequest;
+  const state = (line: JsonObject, campaign: JsonObject) => [
+    {line_item: {campaign_id: 'campaign1', ...line}, campaign},
+  ];
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line1', entity_status: 'PAUSED'}, {id: 'campaign1', entity_status: 'ACTIVE'})),
+    true,
+  );
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line1', entity_status: 'ACTIVE'}, {id: 'campaign1', entity_status: 'PAUSED'})),
+    true,
+  );
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line9', entity_status: 'PAUSED'}, {id: 'campaign1', entity_status: 'ACTIVE'})),
+    false,
+  );
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line1', entity_status: 'ACTIVE'}, {id: 'campaign9', entity_status: 'PAUSED'})),
+    false,
+  );
 });
 
 // The lead's Risk 3 (r25-x-promotion-paused): X documents `with_draft` (default false) for lists and says nothing of drafts on a read by ID (the batch family asks for
