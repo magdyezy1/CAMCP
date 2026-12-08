@@ -501,8 +501,16 @@ export async function readXEntityBatches(
   if (!s.single && (!account || String(account.id) !== p.accountId))
     unverified('X did not return the selected account.');
   const parents: JsonObject = {};
+  // r25-m13-x-linkedin (the lead's item 3): X documents `with_draft` (default false) for the campaign list and says nothing of drafts on this read by ID,
+  // so a campaign this read does not find is asked for once more with it: a DRAFT campaign, which serves nothing, is then found whichever way the read
+  // treats drafts. A failure of that second read keeps the first answer (not found), so the review is never worse off than it was.
+  const campaign = async (path: string) => {
+    const row = await get(path);
+    return row ?? (await get(path, {with_draft: true}).catch(() => null));
+  };
   for (const id of s.parents) {
-    const row = await get((s.kind === 'campaigns' ? '/funding_instruments/' : '/campaigns/') + id);
+    const path = (s.kind === 'campaigns' ? '/funding_instruments/' : '/campaigns/') + id,
+      row = s.kind === 'campaigns' ? await get(path) : await campaign(path);
     if (!row) {
       parents['p' + id] = {present: false, id};
       continue;

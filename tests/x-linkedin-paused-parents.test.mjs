@@ -37,8 +37,12 @@ const asRow = p => ({
   ),
   deleted: false,
 });
-/** `campaigns`: the status each parent campaign reads (a string, or undefined for a record that holds no status). */
-function xWorld({allow = true, campaigns = {c1: 'PAUSED'}} = {}) {
+/**
+ * `campaigns`: the status each parent campaign reads (a string, or undefined for a record that holds no status). `hideDrafts`: a read of a campaign by ID
+ * leaves a DRAFT one out (404) unless it sends with_draft=true, as X's list does by default; `rejectDraftParam`: a read by ID that sends with_draft is
+ * refused with a 400 (X documents the parameter for the lists only, so the review must work whichever way the read by ID treats it).
+ */
+function xWorld({allow = true, campaigns = {c1: 'PAUSED'}, hideDrafts = false, rejectDraftParam = false} = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 91).toString('base64'));
   store.putConnection(
     xOwner,
@@ -80,7 +84,8 @@ function xWorld({allow = true, campaigns = {c1: 'PAUSED'}} = {}) {
   for (const [id, status] of Object.entries(campaigns)) setCampaign(id, status);
   let writes = 0,
     next = 1;
-  const sent = [];
+  const sent = [],
+    gets = [];
   const transport = new NativeTransport(async (url, init) => {
     const u = new URL(String(url)),
       method = init?.method ?? 'GET',
@@ -89,6 +94,7 @@ function xWorld({allow = true, campaigns = {c1: 'PAUSED'}} = {}) {
       missing = () =>
         Response.json({errors: [{code: 'NOT_FOUND', message: 'Not found'}], request: {params: {}}}, {status: 404});
     if (method === 'GET') {
+      gets.push({path: u.pathname, query: Object.fromEntries(u.searchParams)});
       if (u.pathname === '/12/accounts/' + xAccount)
         return reply({
           id: xAccount,
@@ -101,7 +107,19 @@ function xWorld({allow = true, campaigns = {c1: 'PAUSED'}} = {}) {
       let m = /^\/funding_instruments\/(\w+)$/.exec(suffix);
       if (m) return funding[m[1]] ? reply(funding[m[1]]) : missing();
       m = /^\/(campaigns|line_items)\/(\w+)$/.exec(suffix);
-      if (m) return entities[m[1]][m[2]] ? reply(entities[m[1]][m[2]]) : missing();
+      if (m) {
+        const row = entities[m[1]][m[2]];
+        if (rejectDraftParam && u.searchParams.has('with_draft'))
+          return Response.json(
+            {
+              errors: [{code: 'INVALID_PARAMETER', message: 'with_draft is not a parameter of this request'}],
+              request: {params: {}},
+            },
+            {status: 400},
+          );
+        const hidden = hideDrafts && row?.entity_status === 'DRAFT' && u.searchParams.get('with_draft') !== 'true';
+        return row && !hidden ? reply(row) : missing();
+      }
       return missing();
     }
     writes++;
@@ -141,6 +159,7 @@ function xWorld({allow = true, campaigns = {c1: 'PAUSED'}} = {}) {
       }),
     writes: () => writes,
     sent: () => sent,
+    gets: () => gets,
     setCampaign,
     setPolicy: (a, e) => policy(store, xOwner, a, e),
     close: () => store.close(),
@@ -316,6 +335,87 @@ test('x: a line item created PAUSED reads no campaign, and an ACTIVE create’s 
     );
   } finally {
     serving.close();
+  }
+});
+
+// ---- X: DRAFT campaigns (the lead's item 3) --------------------------------------------------------------------------------------------------
+// X documents `with_draft` (default false) for the campaign list and says nothing of drafts on the read of one campaign by ID, which is what the review makes
+// of a line item's parent. A campaign that read does not find is asked for once more with with_draft=true, so a DRAFT campaign (it serves nothing, and
+// covers an ACTIVE line item) is found whichever way the read by ID treats drafts. The fixture returns a DRAFT campaign only when with_draft is sent.
+const campaignReads = (f, id) => f.gets().filter(g => g.path === '/12/accounts/' + xAccount + '/campaigns/' + id);
+for (const [name, action, payload] of routes)
+  test(`x ${name}: a DRAFT campaign the read by ID leaves out is found with with_draft, and covers an ACTIVE line item`, async () => {
+    const f = xWorld({campaigns: {c1: 'DRAFT'}, hideDrafts: true});
+    try {
+      const prepared = await f.prepare(action, payload(['c1']));
+      assert.equal(prepared.success, true, short(prepared));
+      assert.deepEqual(
+        campaignReads(f, 'c1').map(g => g.query.with_draft),
+        [undefined, 'true'],
+        'read once as before, once more with with_draft',
+      );
+      assert.equal(prepared.data.execute_requirements.spend_change_confirmed, false, short(prepared));
+      // The review's state is the same at execute (the same two reads), so the write is sent as reviewed, with no spend flag.
+      const done = await f.execute(prepared, false);
+      assert.equal(done.success, true, short(done));
+      assert.equal(f.writes(), 1);
+    } finally {
+      f.close();
+    }
+  });
+test('x batch: a campaign the first read finds is read once, with no with_draft, DRAFT or not', async () => {
+  for (const status of ['DRAFT', 'PAUSED', 'ACTIVE']) {
+    const f = xWorld({campaigns: {c1: status}, hideDrafts: false});
+    try {
+      const prepared = await f.prepare(batchAction, creates(line('c1')));
+      assert.equal(prepared.success, true, status + ' ' + short(prepared));
+      assert.deepEqual(campaignReads(f, 'c1').map(g => g.query.with_draft), [undefined], status);
+    } finally {
+      f.close();
+    }
+  }
+});
+test('x batch: a campaign neither read finds is still STATE_NOT_FOUND, and nothing is sent', async () => {
+  const f = xWorld({campaigns: {}, hideDrafts: true});
+  try {
+    const refused = await f.prepare(batchAction, creates(line('nope')));
+    assert.equal(refused.error?.code, 'STATE_NOT_FOUND', short(refused));
+    assert.deepEqual(campaignReads(f, 'nope').map(g => g.query.with_draft), [undefined, 'true']);
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.close();
+  }
+});
+test('x batch: a with_draft that X refuses on the read by ID leaves the answer of the first read, not found', async () => {
+  const f = xWorld({campaigns: {c1: 'DRAFT'}, hideDrafts: true, rejectDraftParam: true});
+  try {
+    const refused = await f.prepare(batchAction, creates(line('c1')));
+    assert.equal(refused.error?.code, 'STATE_NOT_FOUND', short(refused));
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.close();
+  }
+  // A campaign that is not a DRAFT is never asked for twice, so the refusal of the parameter does not touch it.
+  const plain = xWorld({campaigns: {c1: 'PAUSED'}, hideDrafts: true, rejectDraftParam: true});
+  try {
+    const prepared = await plain.prepare(batchAction, creates(line('c1')));
+    assert.equal(prepared.success, true, short(prepared));
+    assert.equal(plain.writes(), 0);
+  } finally {
+    plain.close();
+  }
+});
+test('x batch: a DRAFT campaign enabled between prepare and execute changes the state and stops the write', async () => {
+  const f = xWorld({campaigns: {c1: 'DRAFT'}, hideDrafts: true});
+  try {
+    const prepared = await f.prepare(batchAction, creates(line('c1')));
+    assert.equal(prepared.success, true, short(prepared));
+    f.setCampaign('c1', 'ACTIVE');
+    const stopped = await f.execute(prepared, true);
+    assert.equal(stopped.error?.code, 'STATE_CHANGED', short(stopped));
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.close();
   }
 });
 

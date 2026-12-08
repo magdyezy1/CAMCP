@@ -41,6 +41,11 @@ state a shape, with synthetic IDs.
 - X2, X3: a line item may be created `ACTIVE` under a campaign the review reads `PAUSED` or `DRAFT` and needs no spend flag there (the shared rule of
   `src/paused-parents.ts`; `DRAFT` reads as paused because the package brief says so, and X3 is silent on it). Under an `ACTIVE` campaign the flag
   stays, and a campaign the review cannot read refuses the create.
+- X2: the review reads a line item's campaign by ID (`GET /12/accounts/:account_id/campaigns/:campaign_id`), for which the page lists `with_deleted` and
+  no `with_draft`; the list takes `with_draft`. A campaign that read does not find is asked for once more with `with_draft=true` (`readXEntityBatches` in
+  `src/x-entity-batches.ts`), so a `DRAFT` campaign is found if the read by ID leaves drafts out. If X returns a `DRAFT` campaign by ID anyway, the
+  second read is never made; if it fails, the first answer (not found) stands. The tests have a fixture that returns a `DRAFT` campaign only when
+  `with_draft` is sent, and one that refuses the parameter.
 - L2, L4, L6: a LinkedIn campaign created `ACTIVE` under a group the review reads `PAUSED` or `DRAFT`, and a creative created `ACTIVE` under a campaign
   it reads so, need no spend flag (L6 and L4: nothing is served while the parent is held). A `PAUSED` group create is accepted as before, though L2 does
   not mention it.
@@ -51,8 +56,9 @@ state a shape, with synthetic IDs.
 ## Still unpinned
 
 - X3: whether a `DRAFT` or `PAUSED` campaign stops its line items, and whether a `DRAFT` campaign can serve. AMCP follows the package brief; remove
-  `idle` from the X level in `src/provider-adapters.ts` to treat `DRAFT` as serving. Whether `with_draft` (default false) hides a `DRAFT` campaign from
-  AMCP's campaign read is not checked live.
+  `idle` from the X level in `src/provider-adapters.ts` to treat `DRAFT` as serving. Whether the read of a campaign by ID hides a `DRAFT` campaign
+  unless `with_draft` is sent, and whether X accepts `with_draft` on it, is not checked live: the review asks once more with it for a campaign it did
+  not find, and works whichever way X answers. One read-only GET of a `DRAFT` campaign by ID on an owner test account would settle it.
 - L2: whether LinkedIn accepts a campaign group created `PAUSED`.
 - L1, L3: the fields that cannot change once set are not removed from an update; LinkedIn refuses one that names them.
 - X1: nothing above 20 Tweets in one call has been tried against X.
