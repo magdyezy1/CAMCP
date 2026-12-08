@@ -43,8 +43,14 @@ import {xAnalyticsTime} from './x-report-jobs.js';
 import {xCatalogIngestion} from './x-catalog-ingestion.js';
 import {xAdPreviews} from './x-ad-previews.js';
 import {resolveXAttached, xWorkflowRefusal} from './x-attached.js';
-import {assertXCampaignCreate, xCampaignCreatePrerequisites, xCampaignCreateSnapshots} from './x-entity-batches.js';
+import {
+  assertXCampaignCreate,
+  assertXSingleLineItemRoute,
+  xCampaignCreatePrerequisites,
+  xCampaignCreateSnapshots,
+} from './x-entity-batches.js';
 import {xBulk} from './x-bulk-edits.js';
+import {activeUnderServingParent, pausedParentCover, servingChildImpact} from './paused-parents.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /** X's catalog reference gives products and product sets a "JSON body"; catalogs and feeds take parameters. */
@@ -103,6 +109,8 @@ export const xHooks: ProviderHooks = Object.freeze({
       // New campaigns and line items may start PAUSED or ACTIVE (owner 2026-12-02: X ads launch only active; an ACTIVE line item needs its
       // campaign read, src/x-entity-batches.ts); a targeting criterion follows its own contract.
       after(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
+        // goal and primary_web_event_tag are the batch family's (r25-m13-x-linkedin, L4-09 a): the single line item route would send them unverified.
+        assertXSingleLineItemRoute(plan);
         if (/^\/12\/accounts\/[^/]+\/(campaigns|line_items)$/.test(plan.path) && plan.method === 'POST')
           expect(body, 'entity_status', ['PAUSED', 'ACTIVE']);
         assertXTargeting(plan);
@@ -227,6 +235,11 @@ export const xHooks: ProviderHooks = Object.freeze({
     dependentReads: xTargetingDeleteParentRead,
     // A criterion's delete widens the audience; it stops no delivery (r25-gate49-findings B2).
     widensOnDelete: (plan: CompiledRequest) => xTargetingKind(plan) === 'delete',
+    // A line item created ACTIVE is covered by a paused campaign (src/paused-parents.ts, r25-m13-x-linkedin, L4-10): under one the review reads PAUSED
+    // (or DRAFT) it asks for no spend flag, under ACTIVE ones it asks, and says so in the review's impact. The batch's own impact (below) says it for a batch.
+    pausedChildCreation: pausedParentCover,
+    activatesUnderServingParent: activeUnderServingParent,
+    impact: (plan: CompiledRequest, state: unknown[]) => servingChildImpact('x', plan, state),
     // The one create of a campaign reads the funding instrument it names as a batch's Create does, at prepare and again at execute (r25-auto-finish, item 6).
     prerequisites: xCampaignCreatePrerequisites,
     snapshots: (plan: CompiledRequest, read: StateReadBuilder) =>

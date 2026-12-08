@@ -311,7 +311,11 @@ test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE c
   refused(() => assertXEntityBatch(xLine('ARCHIVED')), 'INVALID_X_ENTITY_BATCH');
   xEntityBatchPrerequisites(xLine('ACTIVE'), xState('ACTIVE'));
   xEntityBatchPrerequisites(xLine('ACTIVE'), xState('PAUSED'));
-  refused(() => xEntityBatchPrerequisites(xLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
+  // The campaign's status is judged by the shared paused-parent rule (r25-m13-x-linkedin moved it from the batch's own prerequisite): ACTIVE and PAUSED are
+  // read, anything else is unread. The same expectations as before, asked of the rule's owner.
+  validatePausedParents(xLine('ACTIVE'), xState('ACTIVE'));
+  validatePausedParents(xLine('ACTIVE'), xState('PAUSED'));
+  refused(() => validatePausedParents(xLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
   xEntityBatchPrerequisites(xLine('PAUSED'), xState(null));
   assert.equal(spendConfirmationError(xLine('ACTIVE'), xState('ACTIVE'))?.code, 'SPEND_CONFIRMATION_REQUIRED');
   const campaign = plan(
@@ -354,7 +358,10 @@ test('x: the single line item route reads its campaign when created ACTIVE, and 
   assert.equal(xCampaignCreateSnapshots(xSingleLine('PAUSED'), base), undefined, 'a paused create reads no campaign');
   xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState('ACTIVE'));
   xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState('PAUSED'));
-  refused(() => xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
-  refused(() => xCampaignCreatePrerequisites(xSingleLine('ACTIVE', 'not an id!'), xState('ACTIVE')), 'PARENT_SERVING');
+  // As above: the shared paused-parent rule judges the campaign's status (r25-m13-x-linkedin); a campaign that names no X ID is unread there.
+  validatePausedParents(xSingleLine('ACTIVE'), xState('ACTIVE'));
+  validatePausedParents(xSingleLine('ACTIVE'), xState('PAUSED'));
+  refused(() => validatePausedParents(xSingleLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
+  refused(() => validatePausedParents(xSingleLine('ACTIVE', 'not an id!'), xState('ACTIVE')), 'PARENT_SERVING');
   assert.equal(spendConfirmationError(xSingleLine('ACTIVE'), xState('ACTIVE'))?.code, 'SPEND_CONFIRMATION_REQUIRED');
 });

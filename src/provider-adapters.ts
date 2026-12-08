@@ -650,6 +650,15 @@ const metaRow = (states: unknown[], id: unknown): JsonObject | undefined =>
   states.find((s): s is JsonObject => parentRecord(s) && String(s.id) === String(id));
 const statusesOf = (rows: unknown, field: string) =>
   Array.isArray(rows) ? rows.map(r => (parentRecord(r) ? r[field] : undefined)) : [];
+/** A LinkedIn campaign group or campaign record the review read: the one with this ID that names its account (the account's own state does not). */
+const linkedinRow = (states: unknown[], id: string | undefined): JsonObject | undefined =>
+  id === undefined
+    ? undefined
+    : states.find((s): s is JsonObject => parentRecord(s) && String(s.id) === id && s.account !== undefined);
+const linkedinUrnId = (urn: unknown, kind: string) =>
+  typeof urn === 'string' ? new RegExp('^urn:li:' + kind + ':(\\d{1,20})$').exec(urn)?.[1] : undefined;
+/** X's campaign values that never serve (r25-m13-x-linkedin): DRAFT beside PAUSED, which the level's `paused` names. */
+const xIdle = ['DRAFT'] as const;
 /**
  * The facts of shared rules (ARC-01 phase B, wave 4c round 6: they were branches of src/paused-parents.ts and
  * src/budget-units.ts), by provider ID, moved unchanged; each adapter takes its ID's entry. `pausedParents` reads a POST
@@ -845,6 +854,86 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           },
         };
       return undefined;
+    },
+  },
+  // r25-m13-x-linkedin (L4-10; owner 2026-09-29, extended 2026-12-02): an X line item may start ACTIVE under a campaign the review reads PAUSED (or DRAFT), and
+  // under ACTIVE ones with spend_change_confirmed (`serving: 'confirm'`, as every other platform); a campaign it could not read still refuses. One level
+  // for the single route and for a batch's Create operations, which may name several campaigns: the parent row is the one reading of them all (any
+  // unread campaign unread, else any serving one serving, else paused). X campaigns are no level: they start PAUSED, or ACTIVE with the flag.
+  x: {
+    pausedParents: plan => {
+      const batch = /^\/12\/batch\/accounts\/[^/]+\/line_items$/.test(plan.path);
+      if (!batch && !/^\/12\/accounts\/[^/]+\/line_items$/.test(plan.path)) return undefined;
+      const creates = (): JsonObject[] =>
+        batch
+          ? (Array.isArray(plan.body) ? plan.body : []).flatMap(o =>
+              parentRecord(o) && o.operation_type === 'Create' && parentRecord(o.params) ? [o.params] : [],
+            )
+          : parentRecord(plan.body)
+            ? [plan.body]
+            : [];
+      return {
+        child: 'line item',
+        parent: 'campaign',
+        field: 'entity_status',
+        active: 'ACTIVE',
+        paused: 'PAUSED',
+        idle: xIdle,
+        serving: 'confirm',
+        statuses: () => creates().map(p => p.entity_status),
+        parentRow: (_, s) => {
+          const found = s.find(v => parentRecord(v) && parentRecord(v.parents)),
+            parents = parentRecord(found) && parentRecord(found.parents) ? found.parents : {};
+          const read = creates()
+            .filter(p => p.entity_status === 'ACTIVE')
+            .map(p => {
+              const row = typeof p.campaign_id === 'string' ? parents['p' + p.campaign_id] : undefined;
+              return parentRecord(row) && /^[a-z0-9]{1,32}$/.test(String(p.campaign_id))
+                ? row.entity_status
+                : undefined;
+            });
+          const idle = (v: unknown) =>
+            v === 'PAUSED' || (typeof v === 'string' && (xIdle as readonly string[]).includes(v));
+          if (!read.length || read.some(v => !idle(v) && v !== 'ACTIVE')) return undefined;
+          return {entity_status: read.every(idle) ? 'PAUSED' : 'ACTIVE'};
+        },
+      };
+    },
+  },
+  // r25-m13-x-linkedin (L4-25; owner 2026-09-29, extended 2026-12-02): a LinkedIn campaign may start ACTIVE under a campaign group, and a creative under a campaign,
+  // that the review reads PAUSED or DRAFT (LinkedIn: DRAFT is "not eligible for serving"; "parent entity status overrides creative intended status in effect",
+  // Create and Manage Creatives, li-lms-2026-11, read 2026-12-08), and under ACTIVE ones with spend_change_confirmed; a parent it could not read refuses.
+  // A creative's own status is `intendedStatus` and its parent's `status`: the level's field is the child's, and the parent's row is read into it.
+  linkedin: {
+    pausedParents: plan => {
+      const campaign = /^\/rest\/adAccounts\/[^/]+\/adCampaigns$/.test(plan.path);
+      if (!campaign && !/^\/rest\/adAccounts\/[^/]+\/creatives$/.test(plan.path)) return undefined;
+      return campaign
+        ? {
+            child: 'campaign',
+            parent: 'campaign group',
+            field: 'status',
+            active: 'ACTIVE',
+            paused: 'PAUSED',
+            idle: ['DRAFT'],
+            serving: 'confirm',
+            statuses: b => [b.status],
+            parentRow: (b, s) => linkedinRow(s, linkedinUrnId(b.campaignGroup, 'sponsoredCampaignGroup')),
+          }
+        : {
+            child: 'creative',
+            parent: 'campaign',
+            field: 'intendedStatus',
+            active: 'ACTIVE',
+            paused: 'PAUSED',
+            idle: ['DRAFT'],
+            serving: 'confirm',
+            statuses: b => [b.intendedStatus],
+            parentRow: (b, s) => {
+              const row = linkedinRow(s, linkedinUrnId(b.campaign, 'sponsoredCampaign'));
+              return row ? {intendedStatus: row.status} : undefined;
+            },
+          };
     },
   },
 };

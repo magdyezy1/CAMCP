@@ -10,6 +10,9 @@ import type {TransportResult} from './transport.js';
 import {violationSet} from './violation-set.js';
 
 const gateway = 'x_ads_native_action';
+// Promoted Tweets in one POST accounts/:account_id/promoted_tweets: X documents "up to 50" (Ads API v12, read 2026-12-08, docs/records/X-LINKEDIN-M13-PIN-2026-12-08.md);
+// AMCP reviews 20 (R2.5 M13, L4-14), so the review lists every one, the outcome and the read-back check every one, and a recovery plan chunks by it.
+const promotionTweets = 20;
 const native = /^[a-z0-9]{1,32}$/,
   snowflake = /^[0-9]{1,25}$/,
   mediaKey = /^[0-9]+_[0-9]+$/;
@@ -242,15 +245,16 @@ export function assertXCreative(p: CompiledRequest) {
       if (typeof b.line_item_id !== 'string' || !native.test(b.line_item_id)) invalid('Provide an exact line_item_id.');
     });
     set.rule('tweet_ids', () => {
-      if (typeof b.tweet_ids !== 'string') invalid('tweet_ids must contain 1–4 comma-separated string IDs.');
+      if (typeof b.tweet_ids !== 'string')
+        invalid('tweet_ids must contain 1–' + promotionTweets + ' comma-separated string IDs.');
       const ids = b.tweet_ids.split(',');
       if (
         !ids.length ||
-        ids.length > 4 ||
+        ids.length > promotionTweets ||
         new Set(ids).size !== ids.length ||
         ids.some((id: string) => !snowflake.test(id))
       )
-        invalid('Provide 1–4 unique decimal Tweet IDs without spaces.');
+        invalid('Provide 1–' + promotionTweets + ' unique decimal Tweet IDs without spaces.');
     });
   }
   set.done();
@@ -647,7 +651,7 @@ export function xCreativeImpact(
   const recovery: JsonObject[] = [];
   for (const [line, ids] of groups) {
     const values = [...ids].sort();
-    for (let i = 0; i < values.length; i += 4)
+    for (let i = 0; i < values.length; i += promotionTweets)
       recovery.push({
         tool: 'amcp_write',
         arguments: {
@@ -657,7 +661,7 @@ export function xCreativeImpact(
           arguments: {
             action: 'x_accounts_account_id_promoted_tweets_post',
             account_id: p.accountId,
-            payload: {line_item_id: line, tweet_ids: values.slice(i, i + 4).join(',')},
+            payload: {line_item_id: line, tweet_ids: values.slice(i, i + promotionTweets).join(',')},
           },
         },
       });

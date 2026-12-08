@@ -396,6 +396,11 @@ export interface CompiledRequest {
   plainFields?: true;
   /** Set by the review when it has settled a plain update's add and replace operations from its read, never by a caller; a later settle may not change them. */
   plainSettled?: true;
+  /**
+   * Set by a provider's `withoutReadOnly` compile hook (r25-m13-x-linkedin, L4-22), never by a caller: the fields of the caller's create or update that the provider
+   * sets itself and the compile left out of the body. The review lists them (`stripped_fields`) beside a warning, so that the body approved is the body sent.
+   */
+  strippedFields?: string[];
   /** Server-derived Criteo catalog request read of the selected account; never caller supplied. */
   criteoCatalogState?: {catalogId?: string; optional?: boolean};
   /** Server-derived DV360 Demand Gen ad group read of the selected advertiser; never caller supplied. */

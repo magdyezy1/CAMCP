@@ -7,6 +7,7 @@ import {
   type ProviderVerificationRead,
   type ScopeCallBuilder,
   type ScopeContext,
+  type StateReadBuilder,
   type StateTarget,
 } from './provider-adapter.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
@@ -78,6 +79,10 @@ import {
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {linkedinConditionalPrograms} from './linkedin-conditional-programs.js';
 import {linkedinBulk} from './linkedin-bulk-edits.js';
+// r25-m13-x-linkedin (L4-25): the shared paused-parent rule's answers for a campaign under a campaign group and a creative under a campaign.
+import {activeUnderServingParent, pausedParentCover, servingChildImpact} from './paused-parents.js';
+// r25-m13-x-linkedin (L4-22): the read-only fields of its entities, shared with the campaign clone.
+import {withoutLinkedinReadOnly} from './linkedin-fields.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /**
@@ -361,6 +366,8 @@ const linkedinCompile: CompileHooks = Object.freeze({
     return undefined;
   },
   plainUpdate: linkedinPlainUpdate,
+  // The fields LinkedIn sets itself are left out of a campaign group's, campaign's or creative's create or update, and named (r25-m13-x-linkedin, L4-22).
+  withoutReadOnly: withoutLinkedinReadOnly,
   beforeJob: (plan: CompiledRequest) => linkedinTrackingPlan(linkedinConversionPlan(plan)),
   afterJob: (plan: CompiledRequest) => linkedinDomainPlan(linkedinMessagePlan(linkedinPlanningPlan(plan))),
 });
@@ -590,6 +597,13 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
     // The summary names a POST to a collection a create and a POST to an entity an update, as Rest.li does.
     operation: linkedinOperation,
     accountPath: /^\/rest\/adAccounts\/[^/]+/,
+    // r25-m13-x-linkedin (L4-25; owner 2026-09-29, extended 2026-12-02): a campaign created ACTIVE may sit under a campaign group, and a creative under a
+    // campaign, that the review reads PAUSED or DRAFT (src/paused-parents.ts, the facts in src/provider-adapters.ts): nothing under it serves, so it needs
+    // no spend_change_confirmed. Under ACTIVE ones it is allowed with the flag, and a parent that was not read refuses. Only an ACTIVE create reads its parent.
+    snapshots: linkedinParentSnapshots,
+    pausedChildCreation: pausedParentCover,
+    activatesUnderServingParent: activeUnderServingParent,
+    impact: (plan: CompiledRequest, state: unknown[]) => servingChildImpact('linkedin', plan, state),
     // The owner's spending policy (src/spend-policy.ts): a creative spells activation as its intendedStatus.
     activationRule: (plan: CompiledRequest) =>
       /^\/rest\/adAccounts\/[^/]+\/creatives(?:\/[^/]+)?$/.test(plan.path)
@@ -644,6 +658,28 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
   // (src/conditional-programs.ts).
   conditionalPrograms: linkedinConditionalPrograms,
 });
+
+const childCreateRoute = /^(\/rest\/adAccounts\/[^/]+)\/(adCampaigns|creatives)$/;
+/**
+ * The reads of a campaign or creative created ACTIVE (r25-m13-x-linkedin, L4-25): the ad account every create reads, then the campaign group the campaign names
+ * (`campaignGroup`) or the campaign the creative names (`campaign`), each by the URN's number and under the account's own path, so that the paused-parent rule can
+ * judge what they show (src/paused-parents.ts) and a parent that changes between prepare and execute changes the state hash. Undefined for every other write, which
+ * keeps the reads it had: one created PAUSED or DRAFT needs no parent, as nothing it creates serves.
+ */
+function linkedinParentSnapshots(plan: CompiledRequest, base: StateReadBuilder): CompiledRequest[] | undefined {
+  const route = plan.method === 'POST' ? childCreateRoute.exec(plan.path) : null,
+    body = obj(plan.body);
+  if (!route) return undefined;
+  const campaign = route[2] === 'adCampaigns',
+    parent = new RegExp(
+      '^urn:li:' + (campaign ? 'sponsoredCampaignGroup' : 'sponsoredCampaign') + ':(\\d{1,20})$',
+    ).exec(String(campaign ? body.campaignGroup : body.campaign))?.[1];
+  if ((campaign ? body.status : body.intendedStatus) !== 'ACTIVE' || parent === undefined) return undefined;
+  return [
+    {...base(route[1]!), stateRole: 'account'},
+    base(route[1] + (campaign ? '/adCampaignGroups/' : '/adCampaigns/') + parent),
+  ];
+}
 
 // Writes and campaigns (wave 4c): moved verbatim from confirmedMutationResult (src/write-outcome.ts).
 /** A create returns 201 with its x-restli-id; any other write 204. */
