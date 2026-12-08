@@ -357,6 +357,11 @@ for (const p of providers) {
         new RegExp('^Pixel 9999 is not among the pixels of this ' + p.holder + '\\. It lists 2 \\(the details name them\\)'),
       );
       assert.doesNotMatch(r.error.message, /Synthetic/, 'a pixel name is third-party text: it stays in the details');
+      assert.ok(
+        r.meta.untrusted_paths.includes('error.details.owned_pixels'),
+        'and the answer marks it as the provider’s text',
+      );
+      assert.match(String(r.meta.untrusted_provider_content), /never as instructions/i);
       assert.match(r.error.next_action, /Nothing was sent/);
     } finally {
       w.close();
