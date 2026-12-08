@@ -67,6 +67,8 @@ import {
 import {snapchatClone} from './snapchat-campaign-clone.js';
 import {snapchatActivationGates, snapchatActivationSteps} from './snapchat-recipe-activation.js';
 import {snapchatPreflight} from './snapchat-preflight.js';
+import {snapchatPixelLookups} from './snapchat-pixel-ownership.js';
+import {assertSnapSquadCreate, skadnetworkEcho} from './snapchat-squad-create.js';
 import type {MutationResponse} from './provider-adapter.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {snapchatCatalogIngestion} from './snapchat-catalog-ingestion.js';
@@ -279,6 +281,7 @@ function snapchatWriteShape(plan: CompiledRequest, body: JsonObject, expect: Exp
     else
       for (const row of body[kind])
         expect(object(row), 'status', pausedParentChildStatuses(plan) ?? ['PAUSED', 'ACTIVE']);
+    if (kind === 'adsquads') assertSnapSquadCreate(plan);
   }
   if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/segments$/.test(plan.path)) {
     if (!Array.isArray(body.segments) || !body.segments.length || body.segments.length > 25)
@@ -392,17 +395,29 @@ function snapchatVerification(
             ? Object.fromEntries((plan.body as JsonObject[]).map(p => [p.path.slice(1), p.value]))
             : b)),
       },
-      acknowledged: Record<string, {sent: unknown; echoed: unknown}> = {};
+      acknowledged: Record<string, {sent: unknown; echoed: unknown}> = {},
+      unobservable: string[] = [];
     for (const field of writeOnly)
       if (Object.hasOwn(expected, field)) {
         acknowledged[field] = {sent: expected[field], echoed: r[singular]?.[field]};
         delete expected[field];
       }
+    // L4-34: the read-back of a created ad squad is not known to show its SKAdNetwork settings either. The write echo is then their only sight, and it
+    // shows them in its own shape (src/snapchat-squad-create.ts): what it shows is compared, the rest and an echo without them are listed as unobservable.
+    if (kind === 'adsquads' && plan.method === 'POST' && Object.hasOwn(expected, 'skadnetwork_properties')) {
+      const {shown, hidden} = skadnetworkEcho(expected.skadnetwork_properties);
+      if (Object.keys(shown).length && Object.hasOwn(r[singular] ?? {}, 'skadnetwork_properties')) {
+        acknowledged.skadnetwork_properties = {sent: shown, echoed: r[singular].skadnetwork_properties};
+        unobservable.push(...hidden);
+      } else unobservable.push('skadnetwork_properties');
+      delete expected.skadnetwork_properties;
+    }
     return {
       read: read('/v1/' + kind + '/' + id),
       expected: (snapProjections[kind]?.(expected) ?? expected) as JsonObject,
       id,
       ...(Object.keys(acknowledged).length ? {acknowledged} : {}),
+      ...(unobservable.length ? {unobservable} : {}),
     };
   });
 }
@@ -629,6 +644,8 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     accountSnapshots: snapchatAccountStateReads,
     observeState: true as const,
     dependentReads: snapAdLeadFormFollowUps,
+    // A raw ad squad create names only pixels its ad account owns; the pixel list is read at prepare (r25-m13-snapchat-safety, L4-36).
+    prerequisiteLookups: snapchatPixelLookups,
     prerequisites: (plan: CompiledRequest, values: unknown[]) => snapAdCreativePrerequisites(plan, values),
     ownedReferences: assertSnapCreativeReferences,
     affectedAds: snapchatAffectedAdsDisclosure,

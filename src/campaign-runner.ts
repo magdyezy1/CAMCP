@@ -4268,7 +4268,10 @@ export class CampaignRunner {
     const source = await clonePlan(this.call, actor, {...input, connection_id: connection.id}),
       built = structuredClone(source.steps), // changes.set edits the steps in place
       changed = applyCloneChanges(source.steps, input.changes),
-      notes = providerHooks(input.gateway)?.campaign?.clone?.finish?.(changed.steps, built) ?? [],
+      notes = [
+        ...(source.notes ?? []),
+        ...(providerHooks(input.gateway)?.campaign?.clone?.finish?.(changed.steps, built) ?? []),
+      ],
       allOrNothing = providerHooks(input.gateway)?.campaign?.clone?.allOrNothing,
       // Where the provider's clone can choose what to copy, that is offered beside dropping steps (round 2, the lead 2026-11-20).
       shrink = providerHooks(input.gateway)?.campaign?.clone?.shrinkAdvice;

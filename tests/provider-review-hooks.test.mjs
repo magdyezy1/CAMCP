@@ -179,6 +179,7 @@ test('each provider declares exactly the review hooks of the parts the review na
       'ownedReferences',
       // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): as Meta's, for an ad squad or ad.
       'pausedChildCreation',
+      'prerequisiteLookups', // r25-m13-snapchat-safety (L4-36): the pixels a raw ad squad create names, read before it is stored (src/snapchat-pixel-ownership.ts).
       'prerequisites',
       'recordCount',
       // r25-catalog-live-fixes (finding 2): a 200 answer whose every sub-request is ERROR with a reason applied nothing.

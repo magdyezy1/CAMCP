@@ -3,6 +3,7 @@ import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import type {CampaignPreflight} from './provider-adapter.js';
 import {snapAdPrerequisites} from './snapchat-ad-prerequisites.js';
+import {snapchatPixelNotOwned, snapchatSquadPixelIds} from './snapchat-pixel-ownership.js';
 
 // Snapchat's part of a campaign plan's preflight, its adapter's `campaign.preflight` (ARC-01 phase B, wave 4c: moved
 // verbatim from src/campaign-preflight.ts, which keeps every check a step passes and their order).
@@ -26,15 +27,7 @@ async function snapchatPixelsOwned(
   cache: Map<string, Set<string> | null>,
   standIns: ReadonlySet<string>,
 ): Promise<boolean | null | undefined> {
-  if (!/^\/v1\/campaigns\/[^/]+\/adsquads$/.test(plan.path)) return undefined;
-  const rows = (plan.body as JsonObject | undefined)?.adsquads,
-    wanted = [
-      ...new Set(
-        (Array.isArray(rows) ? rows : [])
-          .map((r: JsonObject) => r?.pixel_id)
-          .filter((id: unknown): id is string => typeof id === 'string' && !standIns.has(id)),
-      ),
-    ];
+  const wanted = snapchatSquadPixelIds(plan).filter(id => !standIns.has(id));
   if (!wanted.length) return undefined;
   const key = connectionId + ':' + account;
   if (!cache.has(key)) {
@@ -77,12 +70,7 @@ async function snapchatPixelsOwned(
   const owned = cache.get(key);
   if (!owned) return null;
   const missing = wanted.filter(id => !owned.has(id));
-  if (missing.length)
-    throw new MirrorError(
-      'SNAPCHAT_PIXEL_NOT_OWNED',
-      'Snapchat accepts only pixels owned by this ad account. Use an owned pixel, or share this pixel to the ad account in Snapchat Business Manager first.',
-      {pixel_ids: missing, owned_pixel_ids: [...owned].sort()},
-    );
+  if (missing.length) throw snapchatPixelNotOwned(missing, owned);
   return true;
 }
 /**

@@ -5,6 +5,7 @@ import {stable} from './security.js';
 import {isReviewVolatile} from './review-state-core.js';
 import {snapchatReviewVolatile} from './snapchat-review-volatile.js';
 import {servingChildImpact} from './paused-parents.js';
+import {snapchatSquadCreateNotices} from './snapchat-squad-create.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
@@ -76,11 +77,12 @@ function restateSnapchatReplacement(plan: CompiledRequest, state: unknown[]) {
 }
 /**
  * The money a campaign PUT clears by leaving it out (its adapter's `writes.omittedMoney`, r25-mf-caps). PUT /v1/adaccounts/{id}/campaigns
- * replaces whole records, and the repository's contract for every Snapchat PUT is that it can reset what it omits (ad squads and ads refuse
- * it, INCOMPLETE_SNAPCHAT_REPLACEMENT; creatives, above; segments). The audit could not confirm that Snapchat clears an omitted cap, so one
- * the reviewed campaign holds is judged as cleared, which fails closed whichever it does. A record the state does not show is judged as holding
- * both caps. shortcut: only the two money caps are judged, not every omitted setting; upgrade when campaign PUTs get a family that reads
- * the whole record, as ad squads have.
+ * replaces whole records, and the audit could not confirm that Snapchat keeps an omitted cap, so a cap the request leaves out of a campaign
+ * that holds one is judged as cleared, which fails closed whichever it does. A reviewed PUT has been through the impact hook first
+ * (`restateCampaigns`, below), which puts back every cap the campaign's live read holds (r25-restate-verbatim): for a campaign the state shows
+ * this then finds nothing. What it still names is a cap left out of a campaign the state does not show (judged as holding both caps) and the caps
+ * of a body that has not been through that hook (the spending policy's own tests). A campaign whose state shows no value for a cap has none to
+ * lose. Only the two money caps are judged here; the rest of a campaign the state shows is restated by `restateCampaigns`.
  */
 const campaignCaps = ['daily_budget_micro', 'lifetime_spend_cap_micro'];
 export function snapchatOmittedMoney(plan: CompiledRequest, state: unknown): string[] {
@@ -219,6 +221,9 @@ export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): Js
   }
   if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/segments$/.test(plan.path))
     return snapSegmentImpact(plan, state);
-  // r25-snap-shapes item 4: an ad squad or ad created ACTIVE under parents the review reads as serving.
-  return servingChildImpact('snapchat', plan, state);
+  // r25-snap-shapes item 4: an ad squad or ad created ACTIVE under parents the review reads as serving. An ad squad create that may not do what its
+  // author expects (a placement left to Snapchat, SKAdNetwork settings it may ignore) carries its notices (r25-m13-snapchat-safety, L4-33 and L4-34).
+  const serving = servingChildImpact('snapchat', plan, state),
+    notices = snapchatSquadCreateNotices(plan);
+  return notices.length ? {...(serving ?? {provider: 'snapchat'}), notices} : serving;
 }

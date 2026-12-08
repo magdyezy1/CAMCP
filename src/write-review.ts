@@ -1932,6 +1932,10 @@ export class WriteReviewService {
         ...requirements.reasons,
         {effect: 'status_ignored_on_create', reason: knownBehaviour.note},
       ];
+    // The notices a provider's impact carries ({effect, reason, next_action?}: a create that is valid but may not do what its author expects, with the step
+    // that remedies it): reasons beside the others, so the person approving on the website reads them too. They ask for no flag (r25-m13-snapchat-safety).
+    const impactNotices = creativeImpact?.notices;
+    if (Array.isArray(impactNotices)) requirements.reasons = [...requirements.reasons, ...impactNotices];
     // What the request left out and AMCP found (the Business Center a create goes to): one more reason beside the others, so that the
     // person approving on the website reads it too. It asks for no flag (r25-tiktok-bc-auto).
     if (typeof found?.message === 'string')

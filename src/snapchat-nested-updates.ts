@@ -153,6 +153,27 @@ const fields = (k: Kind) =>
   k.collection === 'ads' ? [...adIdentity, ...adMutable] : [...squadIdentity, ...squadMutable];
 const mutable = (k: Kind) => (k.collection === 'ads' ? adMutable : squadMutable);
 const at = (row: JsonObject, path: string) => row[path.slice(1)];
+/**
+ * An existing ad keeps its creative: the patch rule and the PUT's identity comparison both refuse a change of creative_id (r25-m13-snapchat-safety,
+ * L4-35). The way to another creative is a new ad under the same ad squad and then pausing this one, which the refusal says with the call shape. Only
+ * IDs are repeated in it, and only when they are well-formed.
+ */
+const newCreativeAd = (k: Kind, ad: unknown, creative: unknown): JsonObject => ({
+  next_action:
+    'To use ' +
+    (isId(creative) ? 'creative ' + creative : 'another creative') +
+    ', create a new ad under the same ad squad: snapchat_ad_create with path_params {ad_squad_id: "' +
+    k.parentId +
+    '"} and payload {ads: [{ad_squad_id: "' +
+    k.parentId +
+    '", creative_id: ' +
+    (isId(creative) ? '"' + creative + '"' : '<the new creative>') +
+    ', name, type, status: "PAUSED"}]}; then pause this ad with snapchat_ad_patch (path_params {ad_squad_id: "' +
+    k.parentId +
+    '", ad_id: "' +
+    (isId(ad) ? ad : '<this ad>') +
+    '"}, operation replace /status with "PAUSED").',
+});
 export function snapUpdateKind(p: CompiledRequest): Kind | undefined {
   if (
     p.gateway !== gateway ||
@@ -278,8 +299,16 @@ export function assertSnapUpdate(p: CompiledRequest) {
         if (!fields(k).includes(field))
           fail(field + ' is not a field of a Snapchat ' + (k.collection === 'ads' ? 'ad' : 'ad squad') + '.');
         if (op.op !== 'test' && (!mutable(k).includes(field) || preserved.includes(field))) {
-          // A field the PUT of this family accepts (it restates pixel_id, the placement and the like; an ad's creative_id) is changed there, never "impossible".
-          if (preserved.includes(field) || field === 'creative_id')
+          // An ad's creative_id is fixed: neither this patch nor the PUT changes it (L4-35), so the way out is a new ad, not the PUT.
+          if (field === 'creative_id')
+            fail(
+              'creative_id of an existing ad is not changed by a patch operation: an ad keeps the creative it was created with.',
+              false,
+              undefined,
+              newCreativeAd(k, k.target, op.value),
+            );
+          // A field the PUT of this family accepts (it restates pixel_id, the placement and the like) is changed there, never "impossible".
+          if (preserved.includes(field))
             fail(
               field +
                 ' is not changed by a patch operation: send it in the PUT update of this collection, which restates the other fields from the live read.',
@@ -511,7 +540,12 @@ function apply(p: CompiledRequest, state: JsonObject, checkTime: boolean): JsonO
         );
       for (const field of fields(k).filter(f => !mutable(k).includes(f) || preserved.includes(f)))
         if (stable(row[field] ?? null) !== stable(old[field] ?? null))
-          fail('Preserve immutable and additional-identity fields: ' + field);
+          fail(
+            'Preserve immutable and additional-identity fields: ' + field,
+            false,
+            undefined,
+            field === 'creative_id' ? newCreativeAd(k, row.id, row[field]) : {},
+          );
       updated = project(row, fields(k));
     } else {
       updated = structuredClone(old);
