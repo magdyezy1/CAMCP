@@ -166,7 +166,8 @@ export function googleCreated(
  * named resource exactly once, each under the parent the build gave it (a campaign on the budget it named, an ad group or
  * asset group in the campaign it named). A build is all or nothing, so some of the set is another's, and two of a name are
  * shown and never chosen between. The receipt names what was found at the operations that made it; the results of the
- * build's unnamed operations (keywords, ads, criteria) are not known to a lookup by name.
+ * build's unnamed operations (keywords, ads, criteria) are not known to a lookup by name. A build that edits beside its creates
+ * (r25-google-ad-edits-mixed) is found by what it created, and its receipt names each edited resource at its own index.
  */
 function googleBuildCreated(
   plan: CompiledRequest,
@@ -300,6 +301,8 @@ function googleBuildCreated(
     },
     receipt: found => ({
       mutateOperationResponses: build.operations.map((op, i) => {
+        // An edit a request makes beside its creates answers with the resource it edited: the build is all or nothing, so finding the creates is finding the edit.
+        if (op.name !== undefined) return {[op.result]: {resourceName: op.name}};
         const at = build.anchors.findIndex(a => a.op === i);
         return at >= 0 && found[at] ? {[op.result]: {resourceName: found[at]!.id}} : {};
       }),
