@@ -5,6 +5,7 @@ import {stable} from './security.js';
 import {isReviewVolatile} from './review-state-core.js';
 import {snapchatReviewVolatile} from './snapchat-review-volatile.js';
 import {servingChildImpact} from './paused-parents.js';
+import {snapchatSquadCreateNotices} from './snapchat-squad-create.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
@@ -219,6 +220,9 @@ export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): Js
   }
   if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/segments$/.test(plan.path))
     return snapSegmentImpact(plan, state);
-  // r25-snap-shapes item 4: an ad squad or ad created ACTIVE under parents the review reads as serving.
-  return servingChildImpact('snapchat', plan, state);
+  // r25-snap-shapes item 4: an ad squad or ad created ACTIVE under parents the review reads as serving. An ad squad create that may not do what its
+  // author expects (a placement left to Snapchat, SKAdNetwork settings it may ignore) carries its notices (r25-m13-snapchat-safety, L4-33 and L4-34).
+  const serving = servingChildImpact('snapchat', plan, state),
+    notices = snapchatSquadCreateNotices(plan);
+  return notices.length ? {...(serving ?? {provider: 'snapchat'}), notices} : serving;
 }
