@@ -124,6 +124,9 @@ test('each provider declares exactly the review hooks of the parts the review na
       'operation',
       'ownState',
       'parentChecks',
+      // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): the shared paused-parent cover, so an ad set or ad created ACTIVE under a parent the
+      // review reads PAUSED asks no spend flag (src/paused-parents.ts); a moved pin, as Snapchat's and Reddit's below.
+      'pausedChildCreation',
       // The rejected outcome (r25-fr-meta-fix B): a closed set of Graph error codes in a 4xx answer, src/meta-write-rejection.ts.
       'rejectionIsNonApplied',
       'snapshots',
@@ -174,6 +177,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'omittedMoney',
       'operation',
       'ownedReferences',
+      // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): as Meta's, for an ad squad or ad.
+      'pausedChildCreation',
       'prerequisites',
       'recordCount',
       // r25-catalog-live-fixes (finding 2): a 200 answer whose every sub-request is ERROR with a reason applied nothing.
@@ -236,7 +241,15 @@ test('each provider declares exactly the review hooks of the parts the review na
       'writePermission',
     ],
     // r25-snap-shapes (owner 2026-12-02): the spend flag and the disclosure of an ad group or ad created ACTIVE under parents read serving.
-    reddit_native_action: ['activatesUnderServingParent', 'bulk', 'impact', 'operation', 'writeScopes'],
+    // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): 'pausedChildCreation', as Meta's, for an ad group or ad.
+    reddit_native_action: [
+      'activatesUnderServingParent',
+      'bulk',
+      'impact',
+      'operation',
+      'pausedChildCreation',
+      'writeScopes',
+    ],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
     // r25-update-shapes: `impact` shows each field a whole-record PUT restated from the read (src/gtm-adapter.ts).
     // r25-name-uniqueness (lead 2026-12-04): 'nameLookup', a warning only (src/gtm-name-lookup.ts).

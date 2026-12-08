@@ -2050,7 +2050,8 @@ export interface WriteReviewHooks {
   /**
    * Whether a write creates only children that the review's state reads as under a PAUSED parent, so that nothing it creates can serve and
    * it needs no spend_change_confirmed (Google Ads, the owner's decision of 2026-11-19, R2.5 field fix r25-field-pausedspend: Q14's principle
-   * for TikTok's creates and Q26's for X's promotions under a paused parent). Asked only when the review's state is given: at prepare, and
+   * for TikTok's creates and Q26's for X's promotions under a paused parent; Meta, Snapchat, Reddit, X and LinkedIn answer it for a child
+   * created active, with `pausedParentCover` of src/paused-parents.ts, r25-m13-x-linkedin). Asked only when the review's state is given: at prepare, and
    * at execute with the state the review froze and, once the state check has passed, the one it read again. With no state (inspect, the
    * effect class of a bare plan, a plan's local compile) it is not asked, and the write asks as it always did. It only ever removes the
    * acknowledgement of a create the state shows cannot serve, never adds one, and answers false for anything it cannot read.

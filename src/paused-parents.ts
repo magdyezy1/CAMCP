@@ -20,6 +20,10 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * provider's `writes.activatesUnderServingParent` (src/preflight.ts) requires spend_change_confirmed and names the serving parents, and
  * the owner's allow_activation still refuses the child. A parent the review could not read still refuses (`parent_unread`), and a level
  * without the option behaves as before. Snapchat and Meta follow (r25-snap-shapes item 4, owner 2026-12-02).
+ *
+ * The opposite answer, a child created active under a parent the review reads PAUSED, asks for no flag: `pausedParentCover`, which Meta,
+ * Snapchat, Reddit, X and LinkedIn declare as `writes.pausedChildCreation` (Google's own is its own function, and TikTok's creates are exempt
+ * from the stateless match already, Q14).
  */
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const safeId = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && /^[\w-]{1,64}$/.test(String(v));
@@ -92,8 +96,10 @@ export const activeUnderServingParent = (plan: CompiledRequest, states: readonly
 /**
  * Whether a child is created active under a parent the review's state reads as paused (or idle: X's and LinkedIn's DRAFT), so that nothing it
  * creates can serve and it needs no spend_change_confirmed: the owner's decision of 2026-11-19 (Google's `writes.pausedChildCreation`, Q14's
- * principle for TikTok), here one answer for every provider whose level a parent covers (X's and LinkedIn's, r25-m13-x-linkedin). False for a child
- * that starts paused, a parent read as serving and one the review could not read: the paused-parent check refuses the last before the flag is asked.
+ * principle for TikTok), here one answer for every provider whose level a parent covers: X's and LinkedIn's (r25-m13-x-linkedin) and, by the
+ * lead's global fix of the same package, Meta's, Snapchat's and Reddit's. False for a child that starts paused, a parent read as serving and
+ * one the review could not read: the paused-parent check refuses the last before the flag is asked. The owner's allow_activation is no part
+ * of it: that switch still refuses the child (src/spend-policy.ts), under a paused parent too.
  */
 export const pausedParentCover = (plan: CompiledRequest, states: readonly unknown[]): boolean =>
   parentReading(plan, states)?.reading === 'paused';

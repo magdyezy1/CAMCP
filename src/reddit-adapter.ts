@@ -14,7 +14,7 @@ import {createsOnPost} from './family-kit.js';
 import {redditNextPage} from './reddit-paging.js';
 // Writes and campaigns (wave 4c).
 import type {TransportResult} from './transport.js';
-import {activeUnderServingParent, servingChildImpact} from './paused-parents.js';
+import {activeUnderServingParent, pausedParentCover, servingChildImpact} from './paused-parents.js';
 import {assertRedditWrite, assertRedditWriteScopes, validateRedditState} from './reddit-writes.js';
 import {
   authorizeRedditPlanningRead,
@@ -480,6 +480,9 @@ export const redditHooks: ProviderHooks = Object.freeze({
     operation: createsOnPost,
     // An ad group or ad created ACTIVE under parents the review reads ACTIVE serves at once: it asks for the spend flag (r25-snap-shapes item 4).
     activatesUnderServingParent: activeUnderServingParent,
+    // r25-m13-x-linkedin (owner 2026-11-19, on every provider the API allows): one created ACTIVE under a parent the review reads PAUSED (an ad: its
+    // ad group or its campaign) serves nothing, so it asks no spend flag, which `everyWriteConfirmsSpend` would otherwise ask. allow_activation still refuses it.
+    pausedChildCreation: pausedParentCover,
     impact: (plan: CompiledRequest, state: unknown[]) => servingChildImpact('reddit', plan, state),
   }),
   // Wave 4c round 6 (w4c-arc6-versions): its catalog has write actions, which its gateway previews or refuses

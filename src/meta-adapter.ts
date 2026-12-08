@@ -26,7 +26,12 @@ import {extendMetaPostWorkflow} from './meta-post-extensions.js';
 import {metaRuleActions} from './meta-rule-routes.js';
 import {metaActivityActions} from './meta-activities.js';
 import {metaCreativeFeaturesObserved} from './meta-creative-features.js';
-import {activeUnderServingParent, pausedParentChildStatuses, servingChildImpact} from './paused-parents.js';
+import {
+  activeUnderServingParent,
+  pausedParentChildStatuses,
+  pausedParentCover,
+  servingChildImpact,
+} from './paused-parents.js';
 import {currentMetaCapture, metaActionVersion, metaApiVersion, metaPrefix, metaRoute} from './meta-version.js';
 import {metaRejectionIsNonApplied} from './meta-write-rejection.js';
 import {MirrorError} from './errors.js';
@@ -652,6 +657,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
       metaCreativeImpact(plan, state) ?? servingChildImpact('meta', plan, state),
     // r25-snap-shapes item 4 (owner 2026-12-02): an ad set or ad created ACTIVE under parents the review reads ACTIVE asks for the spend flag.
     activatesUnderServingParent: activeUnderServingParent,
+    // r25-m13-x-linkedin (owner 2026-11-19, on every provider the API allows): an ad set or ad created ACTIVE under a parent the review reads
+    // PAUSED (an ad: its ad set or its campaign) serves nothing, so it asks no spend flag. The owner's allow_activation still refuses it.
+    pausedChildCreation: pausedParentCover,
     // An uncertain write's reconciliation (src/write-reconciliation.ts): a campaign, ad set or ad create found by name
     // and creation time, a node edit's ID as the receipt.
     createdLookup: metaCreated,
