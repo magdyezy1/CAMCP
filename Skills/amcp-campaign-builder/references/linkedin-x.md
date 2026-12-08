@@ -982,7 +982,11 @@ account (an account feature); the review works on line items that already exist.
 AMCP reads the line item (not deleted), its campaign, the existing associations of the line item,
 and the promotable users, the account media item or the scheduled Tweet. Promoted accounts and
 media creatives are ACTIVE at once and a scheduled promoted Tweet serves when its Tweet is published,
-so creation needs `spend_change_confirmed` and counts as activation under owner policies.
+so creation needs `spend_change_confirmed` and counts as activation under owner policies. Exception:
+when the review reads the line item or its campaign PAUSED or DRAFT, nothing it creates serves, so the
+review's `execute_requirements` ask no `spend_change_confirmed`, the creation counts as no activation
+under `allow_activation: false`, and its impact says why; a status AMCP did not read keeps the flag and
+the activation. Removals never needed the flag.
 Verification reads the association by ID (line item, user, media or scheduled Tweet, landing URL)
 or checks that it is deleted. `INVALID_X_LINE_ITEM_ASSOCIATION` names the field to correct.
 

@@ -1,6 +1,7 @@
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
+import {MirrorError} from './errors.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import {violationSet} from './violation-set.js';
 
@@ -9,7 +10,8 @@ import {violationSet} from './violation-set.js';
  * reference, "Promoted Accounts", "Media Creatives" and "Scheduled Promoted Tweets"; docs.x.com copy read on 2026-09-24 and
  * rechecked 2026-09-27). Each associates something with a line item and cannot be updated: POST creates the association
  * and DELETE removes it. Promoted accounts and media creatives are created ACTIVE, so they serve at once under an active
- * line item and campaign; a scheduled promoted Tweet serves once its scheduled Tweet is published.
+ * line item and campaign; a scheduled promoted Tweet serves once its scheduled Tweet is published. Under a line item or campaign the review reads PAUSED or
+ * DRAFT none serves (r25-x-promotion-paused): creating one then asks no spend_change_confirmed and is no activation (`xAssociationUnderIdleParents`).
  * - A promoted account associates a user (user_id) with a PROMOTED_ACCOUNT line item. X refuses other line items
  *   (INCOMPATIBLE_LINE_ITEM) and ineligible users, and ignores a user already promoted.
  * - A media creative associates an account media item with a line item, for in-stream (PREROLL) or Audience Platform image
@@ -34,6 +36,7 @@ const gateway = 'x_ads_native_action',
   snowflake = /^[1-9][0-9]{0,24}$/,
   removedStatuses = ['DELETED'];
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+const notFound = (e: unknown) => e instanceof MirrorError && e.code === 'UPSTREAM_ERROR' && e.status === 404;
 function invalid(message: string): never {
   return fail('INVALID_X_LINE_ITEM_ASSOCIATION', message);
 }
@@ -203,7 +206,17 @@ export async function readXAssociations(
     association = view(s.resource, d);
     lineItemId = String(d.line_item_id);
   }
-  const l = (await get(read(p, '/line_items/' + lineItemId, {with_deleted: true}))).data;
+  // r25-x-promotion-paused (as src/x-creative-writes.ts and src/x-entity-batches.ts): X documents `with_draft` (default false) for lists and says nothing of drafts
+  // on a read by ID, so a line item or campaign this read does not find (404) is asked for once more with it, and a DRAFT parent is found whichever way the read
+  // treats drafts. A failure of that second read keeps the first answer, so the review is never worse off than it was.
+  const parent = (path: string) =>
+    get(read(p, path, {with_deleted: true})).catch(e => {
+      if (!notFound(e)) throw e;
+      return get(read(p, path, {with_deleted: true, with_draft: true})).catch(() => {
+        throw e;
+      });
+    });
+  const l = (await parent('/line_items/' + lineItemId)).data;
   if (!object(l) || String(l.id) !== lineItemId)
     fail(
       'STATE_TARGET_MISMATCH',
@@ -212,9 +225,7 @@ export async function readXAssociations(
       409,
     );
   const campaignId = String(l.campaign_id ?? ''),
-    c = nativeId.test(campaignId)
-      ? (await get(read(p, '/campaigns/' + campaignId, {with_deleted: true}))).data
-      : undefined;
+    c = nativeId.test(campaignId) ? (await parent('/campaigns/' + campaignId)).data : undefined;
   if (!object(c) || String(c.id) !== campaignId) unverified('Line item ' + lineItemId + ' names no readable campaign.');
   const listed = await get(read(p, '/' + s.resource, {line_item_ids: lineItemId, count: 1000}));
   if (!Array.isArray(listed.data) || listed.next_cursor)
@@ -393,9 +404,28 @@ export function xAssociationPrerequisites(p: CompiledRequest, states: unknown[])
       {id: String(same.id)},
     );
 }
-/** New associations are ACTIVE and serve at once under an active line item and campaign. */
-export function xAssociationNeedsConfirmation(p: CompiledRequest): boolean {
-  return xAssociationKind(p)?.op === 'create';
+const idleStatus = (v: unknown) => v === 'PAUSED' || v === 'DRAFT';
+/**
+ * r25-x-promotion-paused (owner Q26; the lead's Risk 4: a fix applies wherever the API allows): a new association made under a line item or campaign the review
+ * reads PAUSED or DRAFT (X's own value for a parent that never serves) serves nothing until a reviewed update enables its parent, as a promoted Tweet does
+ * (src/x-creative-writes.ts, src/paused-parents.ts): either parent idle covers it, whatever the other says. A parent read ACTIVE, or one the review did
+ * not read (no status, or one AMCP does not know), covers nothing: such a create asks and activates as it always did. Only a create; `states[0]` is
+ * readXAssociations' {line, campaign, ...}. The shared level (`pausedParents` of the adapter) is not used: the generic state check of write-review.ts
+ * would also refuse a parent that serves or one it could not read, for a child that has no status of its own to start PAUSED, and read the campaign again.
+ */
+export function xAssociationUnderIdleParents(p: CompiledRequest, states: readonly unknown[]): boolean {
+  const s = states[0];
+  return (
+    xAssociationKind(p)?.op === 'create' &&
+    object(s) &&
+    object(s.line) &&
+    object(s.campaign) &&
+    (idleStatus(s.line.status) || idleStatus(s.campaign.status))
+  );
+}
+/** New associations are ACTIVE and serve at once under an active line item and campaign; with no state the answer is the one made without a review. */
+export function xAssociationNeedsConfirmation(p: CompiledRequest, states: readonly unknown[] = []): boolean {
+  return xAssociationKind(p)?.op === 'create' && !xAssociationUnderIdleParents(p, states);
 }
 export function xAssociationImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   const kind = xAssociationKind(p);
@@ -405,7 +435,10 @@ export function xAssociationImpact(p: CompiledRequest, state: unknown[]): JsonOb
     b = body(p),
     line = object(s.line) ? s.line : null,
     campaign = object(s.campaign) ? s.campaign : null;
-  const serving = kind.op === 'create' && line?.status === 'ACTIVE' && campaign?.status === 'ACTIVE';
+  const serving = kind.op === 'create' && line?.status === 'ACTIVE' && campaign?.status === 'ACTIVE',
+    idle = xAssociationUnderIdleParents(p, state),
+    idleEffect =
+      ', but the review reads its line item or campaign PAUSED or DRAFT, so nothing it creates serves until a reviewed update enables it, and it asks no spend_change_confirmed.';
   return {
     provider: 'x',
     scope: kind.resource,
@@ -435,12 +468,16 @@ export function xAssociationImpact(p: CompiledRequest, state: unknown[]): JsonOb
           ? 'Promotes the scheduled Tweet once it is published' +
             (serving
               ? '; the line item and its campaign are active, so it serves from then on.'
-              : ', while the line item and its campaign are active.')
+              : idle
+                ? idleEffect
+                : ', while the line item and its campaign are active.')
           : 'Creates an ACTIVE ' +
             labels[kind.resource] +
             (serving
               ? ' that serves at once: the line item and its campaign are active.'
-              : '; it serves once the line item and its campaign are active.')
+              : idle
+                ? idleEffect
+                : '; it serves once the line item and its campaign are active.')
         : 'Removes the ' + labels[kind.resource] + ' from the line item; it stops serving.',
     verification:
       kind.op === 'create'
@@ -537,5 +574,5 @@ export const xAssociationFamily: ReviewedFamily = defineFamily({
       'A new promoted account or media creative is ACTIVE and serves at once under an active line item and campaign. Review them and provide spend_change_confirmed=true.',
   },
   exemptFromSpendTextMatch: true,
-  activates: xAssociationNeedsConfirmation,
+  activates: (p, before) => xAssociationNeedsConfirmation(p, Array.isArray(before) ? before : []),
 });
