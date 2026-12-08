@@ -337,6 +337,13 @@ test('the cursor lists keep has_more and next_cursor, and a followed cursor neve
   assert.equal(assertPage(capabilities, 'capabilities', 'cursor'), true);
   const sections = await f.call('amcp_workspace', {action: 'dashboard', sections: ['accounts'], limit: 1});
   assertPage(sections.sections.accounts, 'dashboard accounts section', 'cursor');
+  // matrix (r25-m11-matrix): the two logins in pages of one; the followed cursor ends on a page that promises no next one.
+  const matrix = await f.call('amcp_workspace', {action: 'matrix', limit: 1});
+  assert.equal(assertPage(matrix, 'matrix', 'cursor'), true);
+  assert.equal(matrix.total, 2);
+  const lastMatrix = await f.call('amcp_workspace', {action: 'matrix', limit: 1, cursor: matrix.next_cursor});
+  assert.equal(assertPage(lastMatrix, 'matrix, last page', 'cursor'), false);
+  assert.notEqual(lastMatrix.rows[0].connection_id, matrix.rows[0].connection_id);
 });
 
 // Paged actions held to the same fields by their own suites, since their pages need provider reads (portfolio:
@@ -365,6 +372,7 @@ test('every paged AMCP action is held to the convention here, or named with the 
       'history',
       'capabilities',
       'dashboard',
+      'matrix',
     ],
     amcp_campaign: ['list'],
     amcp_reporting: ['get', 'list', 'allocation_candidates', 'search_exclusion_candidates'],
