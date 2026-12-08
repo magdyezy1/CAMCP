@@ -102,6 +102,9 @@ export const gtmWriteScopes = [
 export const googleAdsScope = google('adwords');
 export const dv360Scope = google('display-video');
 export const businessScope = google('business.manage');
+// The one OAuth scope of the Merchant API: it covers reads and writes alike, so AMCP's own refusal of every Merchant write
+// (src/google-merchant-native.ts), not the scope, keeps the gateway read only.
+export const merchantScope = google('content');
 export const snapchatScope = 'snapchat-marketing-api';
 export const microsoftManageScope = 'https://ads.microsoft.com/msads.manage';
 export const analyticsScopes = [google('analytics.readonly'), google('analytics')];
@@ -1104,6 +1107,28 @@ export const providerAdapters: readonly ProviderAdapter[] = Object.freeze([
       accountReadContract: true,
     },
   }),
+  // Merchant Center (R2.5 M15, read only). Its accounts are named accounts/{id} and compared by their digits; a sub-account is its
+  // own account. targetAccount (accounts.lfpStores.list) names another merchant, so it is compared with the bound account too.
+  adapter('google_merchant', 'google_merchant_native_action', {
+    account: {
+      kind: 'merchant_account',
+      fields: ['targetAccount'],
+      references: /\baccounts\/(\d+)/g,
+      path: /^\/[a-z]+\/v1(?:alpha)?\/accounts\/([^/:]+)/,
+    },
+    app: {stem: 'MERCHANT'},
+    renewal: {tokenEndpoint: 'https://oauth2.googleapis.com/token'},
+    grant: {
+      platform: 'google_merchant',
+      requestedRead: [merchantScope],
+      requestedWrite: [],
+      read: {all: [merchantScope]},
+      write: {all: [merchantScope]},
+      grantSource: 'token_response',
+      // One exact read of the selected account (accounts.get, src/workspace.ts readinessPlan).
+      accountReadContract: true,
+    },
+  }),
   // Meta ad account IDs are compared without the act_ prefix of their Graph node form.
   adapter('meta', 'meta_native_action', {
     account: {
@@ -1440,6 +1465,7 @@ export const grantOrder: readonly string[] = Object.freeze([
   'gsc',
   'apple',
   'google_business',
+  'google_merchant',
   'criteo',
   'sheets',
   'drive',

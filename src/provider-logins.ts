@@ -14,6 +14,7 @@ import {searchConsoleLogin} from './google-search-console-login.js';
 import {appleLogin} from './apple-login.js';
 import {dv360Login} from './dv360-login.js';
 import {googleBusinessLogin} from './google-business-login.js';
+import {googleMerchantLogin} from './google-merchant-login.js';
 import {redditLogin} from './reddit-login.js';
 import {wooCommerceLogin} from './woocommerce-login.js';
 
@@ -42,6 +43,7 @@ export const registeredProviderLogins: readonly ProviderLogin[] = Object.freeze(
   appleLogin,
   dv360Login,
   googleBusinessLogin,
+  googleMerchantLogin,
   redditLogin,
 ]);
 /** The providers whose logins are set up with a key on their own website page, not a website platform's OAuth flow. */

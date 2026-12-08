@@ -135,6 +135,7 @@ export const errorRemedyFunctions = Object.freeze(['errorRemedy', 'workflowRemed
 export const providerRemedyModules = Object.freeze([
   'src/google-remedies.ts',
   'src/google-business-remedies.ts',
+  'src/google-merchant-remedies.ts',
   'src/linkedin-remedies.ts',
   'src/meta-remedies.ts',
   'src/microsoft-remedies.ts',

@@ -287,6 +287,24 @@
           "declared_at": null
         }
       ]
+    },
+    "google_merchant": {
+      "approvals": [
+        {
+          "id": "merchant_api_developer_registration",
+          "label": "Merchant API developer registration of the Cloud project that owns AMCP's Google OAuth client, with the Merchant API enabled on it",
+          "status": "undeclared",
+          "value": null,
+          "declared_at": null
+        },
+        {
+          "id": "merchant_alpha_reviews_allowlist",
+          "label": "Google allow-listing of that Cloud project for the v1alpha reviews methods (product reviews and merchant reviews)",
+          "status": "undeclared",
+          "value": null,
+          "declared_at": null
+        }
+      ]
     }
   }
 }

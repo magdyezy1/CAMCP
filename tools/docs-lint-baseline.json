@@ -766,10 +766,16 @@
       "raised": [
         "reference_words 169283 → 169329"
       ]
+    },
+    {
+      "reason": "R2.5 M15 Merchant Center: list_accounts can answer the kind merchant_account, one word added to docs/workflows/HOME-AND-NAVIGATION.md (measured 169283 -> 169284 on its own base; merged after r25-live63-fixes)",
+      "raised": [
+        "reference_words 169329 → 169330"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 169329
+    "reference_words": 169330
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

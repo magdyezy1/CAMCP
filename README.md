@@ -21,21 +21,21 @@ At a glance, generated from the code by `npm run docs:index` (`npm run check` fa
 
 - <!-- fact:reviewed_families -->187<!-- /fact --> reviewed write families and
   <!-- fact:campaign_recipes -->22<!-- /fact --> guided campaign recipes;
-- <!-- fact:tools_writes -->25<!-- /fact --> MCP tools on a deployment with reviewed writes
-  (<!-- fact:tools_read_only -->25<!-- /fact --> on a read-only one) and <!-- fact:mcp_guides -->13<!-- /fact --> guide
+- <!-- fact:tools_writes -->26<!-- /fact --> MCP tools on a deployment with reviewed writes
+  (<!-- fact:tools_read_only -->26<!-- /fact --> on a read-only one) and <!-- fact:mcp_guides -->13<!-- /fact --> guide
   resources for AI clients;
-- <!-- fact:ledger_actions -->3,416<!-- /fact --> catalogued provider actions in the
+- <!-- fact:ledger_actions -->3,552<!-- /fact --> catalogued provider actions in the
   [action ledger](docs/implementation/ACTION-CONTRACT-COVERAGE.json), each with its contract status;
-- <!-- fact:providers_active -->17<!-- /fact --> active provider adapters; <!-- fact:providers_parked -->Criteo, WooCommerce and Amazon Ads<!-- /fact -->
+- <!-- fact:providers_active -->18<!-- /fact --> active provider adapters; <!-- fact:providers_parked -->Criteo, WooCommerce and Amazon Ads<!-- /fact -->
   are parked and not offered.
 
 ## What it does
 
-- **Connections.** Website OAuth for <!-- fact:website_platforms -->16<!-- /fact --> platforms with your own app
+- **Connections.** Website OAuth for <!-- fact:website_platforms -->17<!-- /fact --> platforms with your own app
   credentials (Google Ads, Meta, TikTok, Snapchat, LinkedIn, X, Microsoft Advertising, Apple Ads, Reddit, Display &
-  Video 360, GA4, Google Tag Manager, Search Console, Business Profile once Google approves the project, and Google
-  Drive and Sheets), several logins per provider and explicit account selection: the selected accounts are the
-  boundary of every read and write. See [the deployment guide](docs/DEPLOY-RAILWAY.md#3-register-provider-apps).
+  Video 360, GA4, Google Tag Manager, Search Console, Business Profile once Google approves the project, Merchant
+  Center (read only), and Google Drive and Sheets), several logins per provider and explicit account selection: the
+  selected accounts are the boundary of every read and write. See [the deployment guide](docs/DEPLOY-RAILWAY.md#3-register-provider-apps).
 - **Reviewed changes.** One change path for the website and AI clients, with owner spending policies, idempotency,
   read-back verification and recovery of uncertain writes. See [write operations](docs/WRITE-OPERATIONS.md).
 - **Campaigns, media and commerce.** Guided paused launches, campaign plans with preflight and step recovery, media

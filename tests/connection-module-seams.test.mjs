@@ -102,6 +102,7 @@ test('provider revocation takes its endpoint from Google’s OAuth steps, for ev
     'google_ads_native_action',
     'google_business_native_action',
     'google_drive_native_action',
+    'google_merchant_native_action',
     'google_search_console_native_action',
     'google_sheets_native_action',
     'gtm_native_action',

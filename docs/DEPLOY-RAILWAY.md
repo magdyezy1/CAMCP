@@ -78,7 +78,7 @@ Add these service variables:
 | `MIRROR_ALLOW_WRITES` | `true` for reviewed write support; `false` for reads and dry runs only |
 | `AMCP_PROVIDER_VALIDATION` | Optional, default `false`. With writes off, `true` allows provider validation (`validate_provider`), which applies nothing but uses write permission; see [WRITE-OPERATIONS](WRITE-OPERATIONS.md#provider-validation) |
 | `AMCP_PROVIDER_JOBS` | Optional, default `false`. `true` allows provider report and export jobs with writes off and for readers, on accounts granted report jobs in Connections; see [WRITE-OPERATIONS](WRITE-OPERATIONS.md#provider-report-and-export-jobs) |
-| `AMCP_PROVIDERS` | Optional, unset by default. Parked providers (Amazon Ads, Criteo, WooCommerce) are not offered: absent from `tools/list` (<!-- fact:tools_writes -->25<!-- /fact --> tools with reviewed writes) and the website, and every call is refused with `GATEWAY_NOT_OFFERED`. A comma-separated list of provider IDs (`amazon,criteo,woocommerce`) offers them again; see [architecture](review/ARCHITECTURE.md#9-provider-adapters) |
+| `AMCP_PROVIDERS` | Optional, unset by default. Parked providers (Amazon Ads, Criteo, WooCommerce) are not offered: absent from `tools/list` (<!-- fact:tools_writes -->26<!-- /fact --> tools with reviewed writes) and the website, and every call is refused with `GATEWAY_NOT_OFFERED`. A comma-separated list of provider IDs (`amazon,criteo,woocommerce`) offers them again; see [architecture](review/ARCHITECTURE.md#9-provider-adapters) |
 | `AMCP_WIRE_CONTRACTS` | Optional, default `shadow`: pinned vendor request schemas record differences only. Keep `shadow` until 14 days show no `wire_contract_violations` (write violations) and no `wire_contract_check_failures`, then `enforce` (`wire_contract_read_violations` does not block it); see [WRITE-OPERATIONS](WRITE-OPERATIONS.md#pinned-vendor-contracts) |
 | `AMCP_RUN_WORKER` | `true` |
 | `AMCP_DATA_MOUNT` | Optional: `/data` when `RAILWAY_VOLUME_MOUNT_PATH` is not supplied; the start-up volume guard requires one of them |
@@ -236,6 +236,7 @@ scopes.
 | Apple Ads | none: server-side client credentials | `AMCP_APPLE_CLIENT_ID`, `AMCP_APPLE_CLIENT_SECRET` | — | or `AMCP_APPLE_TEAM_ID`, `AMCP_APPLE_KEY_ID` and `AMCP_APPLE_PRIVATE_KEY` instead of the secret |
 | Display & Video 360 | `https://amcp.shop/api/auth/dv360/callback` | `AMCP_DV360_CLIENT_ID`, `AMCP_DV360_CLIENT_SECRET` | the Google client (`AMCP_GOOGLE_CLIENT_ID`) | — |
 | Google Business Profile | `https://amcp.shop/api/auth/google_business/callback` | `AMCP_GBP_CLIENT_ID`, `AMCP_GBP_CLIENT_SECRET` | the Google client, once `AMCP_GBP_API_APPROVED=true` | — |
+| Google Merchant Center | `https://amcp.shop/api/auth/google_merchant/callback` | `AMCP_MERCHANT_CLIENT_ID`, `AMCP_MERCHANT_CLIENT_SECRET` | the Google client (`AMCP_GOOGLE_CLIENT_ID`) | — |
 | Reddit | `https://amcp.shop/api/auth/reddit/callback` | `AMCP_REDDIT_CLIENT_ID`, `AMCP_REDDIT_CLIENT_SECRET` | — | `AMCP_REDDIT_USER_AGENT` (optional; a default names AMCP) |
 <!-- doc-facts:oauth-platforms:end -->
 

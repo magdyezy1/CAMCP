@@ -154,7 +154,7 @@
                 "gateways": ["meta_native_action", "<more>"],
                 "usage": "<text>",
                 "amcp_surface": {
-                  "tool_count": 25,
+                  "tool_count": 26,
                   "tools": "<array>",
                   "surface_revision": "<identity>",
                   "help_call": "<object>",
@@ -848,7 +848,7 @@
                 "gateways": ["meta_native_action", "<more>"],
                 "usage": "<text>",
                 "amcp_surface": {
-                  "tool_count": 25,
+                  "tool_count": 26,
                   "tools": "<array>",
                   "surface_revision": "<identity>",
                   "help_call": "<object>",
@@ -1107,7 +1107,7 @@
                 "gateways": ["meta_native_action", "<more>"],
                 "usage": "<text>",
                 "amcp_surface": {
-                  "tool_count": 25,
+                  "tool_count": 26,
                   "tools": "<array>",
                   "surface_revision": "<identity>",
                   "help_call": "<object>",

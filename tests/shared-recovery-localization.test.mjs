@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 252 shared recovery hints keep exact native tool fields and quantities', () => {
+test('all 255 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -248,12 +248,15 @@ test('all 252 shared recovery hints keep exact native tool fields and quantities
   // Package r25-pixel-ownership (2026-12-08) adds two remedies, one to TikTok's own table (src/tiktok-remedies.ts: TIKTOK_PIXEL_NOT_OWNED) and one to Meta's
   // (src/meta-remedies.ts: META_PIXEL_NOT_OWNED), none to src/errors.ts: two different sentences, since the TikTok one sends the pixel's owner to TikTok and the Meta one to
   // Business Manager. Measured with this test's own inspectors: 250 + 2 = 252 in all, 189 in src/errors.ts (unchanged), and 249 + 2 = 251 without the inventory hint.
-  assert.equal(hints.size, 252);
+  // Package r25-m15-merchant-reads (2026-12-08) adds three remedies to Google Merchant Center's own table (src/google-merchant-remedies.ts), none to src/errors.ts: the ones of
+  // MERCHANT_WRITES_NOT_ENABLED, MERCHANT_DISCOVERY_ONLY and MERCHANT_ALPHA_NOT_ALLOWLISTED, three different sentences. Merged after pixel ownership and measured on the
+  // merged tree: 252 + 3 = 255 in all, 189 in src/errors.ts (unchanged), and 251 + 3 = 254 without the inventory hint.
+  assert.equal(hints.size, 255);
   assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 189);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 251);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 254);
 });
 test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();

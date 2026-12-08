@@ -251,9 +251,11 @@ test('the platforms with a write family are each covered, or cannot delete throu
     assert.ok(covered.has(a.gateway), a.gateway + ' declares a deletion and has a case above');
   // Not in the table, with the reason: Google Business, GA4, Search Console, Drive, Sheets and Adjust have no campaign, ad group or ad to
   // end; GTM deletes workspace entities by its own family hooks (src/gtm-*.ts), which the same compile asks; Criteo, WooCommerce and Amazon
-  // are parked (no write family is reachable through a plan).
+  // are parked (no write family is reachable through a plan); Google Merchant Center reads only (R2.5 M15): every write is refused
+  // while compiling, so no plan holds one.
   const reasons = new Set([
     'google_business',
+    'google_merchant',
     'ga4',
     'gsc',
     'drive',

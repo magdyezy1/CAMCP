@@ -715,6 +715,48 @@ Money.currency; total installs include tap and view installs. Authentication obt
 access token with a signed client assertion, without a browser authorization-code flow or
 refresh token. Renewal uses the configured server-side Apple identity.
 
+## Merchant Center — google_merchant_native_action
+
+Read only. The tool reads products and their statuses, data sources, account and product
+issues, programs, regions, shipping and return settings and reports through Merchant API v1.
+Connect on the website: the login lists the Merchant accounts it reaches (a sub-account is an
+account of its own, listed with the account that manages it) and the person selects the ones
+AMCP may read. Nobody types an ID. Every call takes the `account_id` of a selected account,
+which fills the account name of `path_params`; a path, query or report text that names another
+account is refused before anything is sent. `accounts_lfpStores_list` also names a
+`targetAccount`, which must be the selected account too.
+
+`LIST_ACTIONS` and `DESCRIBE_ACTION` show all 136 actions. 58 run: the GET reads and three POST
+reads, `accounts_reports_search`, `issueresolution_renderaccountissues` and
+`issueresolution_renderproductissues`, whose bodies only choose a query or a rendering. The
+rest are listed and described but never run; a row whose `runs` is false is one of them.
+
+- `MERCHANT_WRITES_NOT_ENABLED`: a write or a product studio action. Nothing was sent or saved,
+  also through `amcp_write` inspect and prepare. Writes wait for the owner's separate approval
+  and no argument works around that. Read with an action whose `runs` is true, or change it in
+  Merchant Center.
+- `MERCHANT_DISCOVERY_ONLY`: `accounts_list`, `accounts_listSubaccounts` and the Google Cloud
+  registration lookup list accounts across the whole login. The website runs them when it
+  syncs the login; `list_accounts` shows the bound accounts.
+- `MERCHANT_ALPHA_NOT_ALLOWLISTED`: Google refused a v1alpha reviews read for AMCP's Cloud
+  project. Only the owner can ask Google to allow the project; retrying or reconnecting does
+  not help, and the v1 reads of the same account are unaffected.
+
+Product status and issues are in the report table `product_view`, read with a Merchant Query
+Language query, one table per query. This call is shaped from Google's guide and the pinned
+reports document and has not been run on a live account:
+
+```json
+{"action": "accounts_reports_search", "account_id": "1234567890", "payload": {
+  "query": "SELECT id, offer_id, title, aggregated_reporting_context_status, item_issues FROM product_view WHERE aggregated_reporting_context_status = 'NOT_ELIGIBLE_OR_DISAPPROVED'",
+  "pageSize": 100}}
+```
+
+Page with `payload.pageToken` from the answer's `nextPageToken`, or set `aggregate_pages`.
+Answers are scrubbed before anything keeps them: e-mail addresses, phone numbers, user names,
+secrets, reviewer names and the login in a link are removed, and `personal_data` counts what the
+last page held.
+
 ## Connection status and Business Profile retirement
 
 Use `ga4_native_action` with operation `ga4_connection_ops`,

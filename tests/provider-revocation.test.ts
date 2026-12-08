@@ -351,6 +351,7 @@ test('only an administrator may revoke, refused before the token is read; every 
       'google_search_console_native_action',
       'dv360_native_action',
       'google_business_native_action',
+      'google_merchant_native_action',
       'google_sheets_native_action',
       'google_drive_native_action',
     ])

@@ -104,6 +104,7 @@ test('each advertising provider’s exact account read is the route the shared s
     'google_search_console_native_action',
     'apple_ads_native_action',
     'google_business_native_action',
+    'google_merchant_native_action',
     'adjust_native_action',
     'google_sheets_native_action',
     'unknown_native_action',
@@ -137,6 +138,8 @@ test('measurement and Apple resources have their own readiness reads; every othe
       '/v1/accounts/42',
       {},
     ],
+    // R2.5 M15: Merchant Center reads the selected account itself (accounts.get on the stable v1 sub-API).
+    ['google_merchant_native_action', '42', 'https://merchantapi.googleapis.com', '/accounts/v1/accounts/42', {}],
   ];
   for (const [gateway, id, origin, path, query] of cases) {
     const p = readinessPlan(gateway, id);
@@ -144,6 +147,16 @@ test('measurement and Apple resources have their own readiness reads; every othe
     assert.deepEqual(route(p), {method: 'GET', path, origin, query, headers: {}}, gateway + ' ' + id);
   }
   assert.throws(() => readinessPlan('google_business_native_action', 'accounts/42'), refusal('ASSET_ID_INVALID'));
+  // Merchant Center words its own refusal of an ID that is no account number (not Business Profile's).
+  for (const id of ['accounts/42', '042', 'abc', '42/../7', ''])
+    assert.throws(
+      () => readinessPlan('google_merchant_native_action', id),
+      e =>
+        refusal('ASSET_ID_INVALID')(e) &&
+        /Merchant Center account/.test(e.message) &&
+        !/Business Profile/.test(e.message),
+      'merchant ' + JSON.stringify(id),
+    );
   // The others read their account exactly as plan preflight and reports do.
   for (const gateway of ['meta_native_action', 'google_ads_native_action', 'linkedin_native_action'])
     assert.deepEqual(readinessPlan(gateway, '123'), accountPlan(gateway, '123'), gateway);
@@ -155,6 +168,7 @@ test('measurement and Apple resources have their own readiness reads; every othe
     'apple_ads_native_action',
     'ga4_native_action',
     'google_business_native_action',
+    'google_merchant_native_action',
     'google_search_console_native_action',
     'gtm_native_action',
   ]);
@@ -182,6 +196,9 @@ test('measurement and Apple resources have their own readiness reads; every othe
   assert.equal(names('google_business_native_action')('42', {name: 'locations/42'}), false);
   assert.equal(names('apple_ads_native_action')('7', {result: {id: 7}}), true);
   assert.equal(names('apple_ads_native_action')('7', {id: 8}), false);
+  assert.equal(names('google_merchant_native_action')('42', {name: 'accounts/42'}), true);
+  assert.equal(names('google_merchant_native_action')('42', {name: 'accounts/421'}), false);
+  assert.equal(names('google_merchant_native_action')('42', {accountId: '42'}), false, 'only the resource name counts');
 });
 
 test('each provider’s account read response holds the account where its adapter says', () => {
@@ -218,6 +235,15 @@ test('each provider’s account read response holds the account where its adapte
     name: 'Biz',
   });
   assert.deepEqual(accountMetadata('google_business_native_action', {name: 'accounts/1'}), {});
+  // A Merchant Center account is named by accountName and zoned by timeZone.id; it carries no currency.
+  const merchant = {name: 'accounts/1', accountName: 'Shop', timeZone: {id: 'Africa/Cairo'}, languageCode: 'en'};
+  assert.deepEqual(accountMetadata('google_merchant_native_action', merchant), {
+    name: 'Shop',
+    timezone: 'Africa/Cairo',
+  });
+  assert.equal(accountTimezone('google_merchant_native_action', merchant), 'Africa/Cairo');
+  assert.equal(accountCurrency('google_merchant_native_action', merchant), null);
+  assert.deepEqual(accountMetadata('google_merchant_native_action', {name: 'accounts/1'}), {});
   // Arrays and non-objects hold no account.
   assert.deepEqual(accountMetadata('meta_native_action', [account]), {});
   assert.deepEqual(accountMetadata('snapchat_native_action', {adaccounts: []}), {});

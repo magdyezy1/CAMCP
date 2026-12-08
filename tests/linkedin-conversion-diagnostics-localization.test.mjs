@@ -146,9 +146,11 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-media-staging-2 (2026-12-07) adds one hint to src/errors.ts (a temporary Drive or link download refusal, which never suggests sharing): 249 + 1 = 250 in all, 248 + 1 = 249 without the inventory hint.
   // Package r25-pixel-ownership (2026-12-08) adds two remedies, one to TikTok's own table (src/tiktok-remedies.ts: TIKTOK_PIXEL_NOT_OWNED) and one to Meta's (src/meta-remedies.ts:
   // META_PIXEL_NOT_OWNED), none to src/errors.ts, as tests/shared-recovery-localization.test.mjs counts them: 250 + 2 = 252 in all, 249 + 2 = 251 without the inventory hint.
-  assert.equal(hints.size, 252);
+  // Package r25-m15-merchant-reads (2026-12-08) adds three remedies to Google Merchant Center's own table (src/google-merchant-remedies.ts), merged after pixel ownership:
+  // 252 + 3 = 255 in all, 251 + 3 = 254 without the inventory hint.
+  assert.equal(hints.size, 255);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 251);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 254);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);

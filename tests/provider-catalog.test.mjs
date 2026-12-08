@@ -181,15 +181,18 @@ test('the help tool’s extension gateways are the providers whose tool and cata
     );
   const self = {name: 'amcp_tool_help', description: 'Help.', inputSchema: {type: 'object'}},
     context = {registry, options: strict, listed: () => [self], firstParty: () => []};
-  assert.deepEqual(toolHelp(context, {}).amcp_extensions, {gateways: ['microsoft_ads_native_action']});
+  // Microsoft Advertising and, since R2.5 M15, Google Merchant Center, each with a tool and catalog of AMCP's own.
+  assert.deepEqual(toolHelp(context, {}).amcp_extensions, {
+    gateways: ['google_merchant_native_action', 'microsoft_ads_native_action'],
+  });
   assert.equal(
     toolHelp(context, {gateway: 'amcp_tool_help'}).amcp_arguments.gateway,
     // r25-toolhelp-enum: the sentence says what a client that checks tools/list sends instead.
-    'A gateway of this tool’s schema. Accepted beyond it, for a client that does not check tools/list: the AMCP tools and microsoft_ads_native_action; a client that checks asks an AMCP tool for {action:"help"} and an extension gateway for LIST_ACTIONS.',
+    'A gateway of this tool’s schema. Accepted beyond it, for a client that does not check tools/list: the AMCP tools and google_merchant_native_action, microsoft_ads_native_action; a client that checks asks an AMCP tool for {action:"help"} and an extension gateway for LIST_ACTIONS.',
   );
   assert.deepEqual(
     registeredProviderHooks.filter(h => h.catalog?.own).map(h => h.gateway),
-    ['microsoft_ads_native_action'],
+    ['google_merchant_native_action', 'microsoft_ads_native_action'],
   );
 });
 

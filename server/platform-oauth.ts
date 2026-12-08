@@ -303,6 +303,25 @@ export const platforms: PlatformDefinition[] = [
     alsoSelectable: ['business_accounts'],
     reviewedWrites: true,
   },
+  // Merchant Center (R2.5 M15) reuses the shared Google OAuth client and is read only: AMCP refuses every Merchant write.
+  // The person picks the Merchant accounts (a sub-account is its own account) on the website; nobody types an ID.
+  {
+    id: 'google_merchant',
+    name: 'Google Merchant Center',
+    kind: 'Shopping product data',
+    description:
+      'Connect Merchant Center accounts and read products, product statuses, data sources, issues and reports.',
+    logo: '▤',
+    gateway: gatewayOf('google_merchant'),
+    env: appStemOf('google_merchant'),
+    authorize: oauthOf('google_merchant').authorize,
+    token: oauthOf('google_merchant').token,
+    scopes: requested('google_merchant'),
+    pkce: true,
+    assetKinds: ['merchant_accounts'],
+    selectionKind: 'merchant_accounts',
+    reviewedWrites: false,
+  },
   // Reddit exchanges and refreshes with HTTP Basic authentication and requires a descriptive
   // User-Agent on every token call; both are its OAuth steps (src/reddit-login.ts) and src/auth.ts's.
   {

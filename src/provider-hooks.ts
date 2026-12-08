@@ -2,6 +2,7 @@ import type {ProviderHooks} from './provider-adapter.js';
 import {providerOf} from './provider-adapters.js';
 import {googleAdsHooks} from './google-ads-adapter.js';
 import {googleBusinessHooks} from './google-business-adapter.js';
+import {googleMerchantHooks} from './google-merchant-adapter.js';
 import {metaHooks} from './meta-adapter.js';
 import {tiktokHooks} from './tiktok-adapter.js';
 import {snapchatHooks} from './snapchat-adapter.js';
@@ -35,6 +36,7 @@ import type {ProviderJobFacts} from './provider-adapter.js';
 export const registeredProviderHooks: readonly ProviderHooks[] = Object.freeze([
   googleAdsHooks,
   googleBusinessHooks,
+  googleMerchantHooks,
   metaHooks,
   tiktokHooks,
   snapchatHooks,

@@ -34,6 +34,7 @@ const labels = {
   funding_instruments: 'Funding instruments',
   conversion_actions: 'Conversion actions',
   merchant_center_links: 'Merchant Center links',
+  merchant_accounts: 'Merchant Center accounts',
   ga4_links: 'GA4 links',
   youtube_channel_links: 'YouTube channel links',
   uet_tags: 'UET tags',
@@ -1400,7 +1401,7 @@ function renderWorkspaceSettings() {
     platforms
       .map(p => {
         const apple = p.authType === 'client_credentials',
-          googleMeasurement = ['ga4', 'gtm', 'gsc'].includes(p.id);
+          googleMeasurement = ['ga4', 'gtm', 'gsc', 'google_merchant'].includes(p.id);
         const variables = apple
           ? `AMCP_APPLE_CLIENT_ID<br>AMCP_APPLE_TEAM_ID<br>AMCP_APPLE_KEY_ID<br>AMCP_APPLE_PRIVATE_KEY`
           : 'AMCP_' +

@@ -68,6 +68,8 @@ export const vendorOrigins: Record<string, string> = {
   adjust_native_action: 'https://automate.adjust.com',
   // Microsoft Advertising's Campaign Management service (src/microsoft-native.ts microsoftOrigin).
   microsoft_ads_native_action: 'https://campaign.api.bingads.microsoft.com',
+  // Google's Merchant API, one host for every sub-API (src/google-merchant-actions.ts merchantOrigin); reads only.
+  google_merchant_native_action: 'https://merchantapi.googleapis.com',
 };
 const additionalOrigins: Record<string, string[]> = {
   // Snapchat's Public Profile API host (r25-snapchat-profiles, owner 2026-12-01); its wire profile admits three GET routes only.

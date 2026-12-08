@@ -20,6 +20,7 @@ const gateways = [
   'ga4_native_action',
   'gtm_native_action',
   'google_business_native_action',
+  'google_merchant_native_action',
   'google_search_console_native_action',
   'snapchat_native_action',
   'linkedin_native_action',

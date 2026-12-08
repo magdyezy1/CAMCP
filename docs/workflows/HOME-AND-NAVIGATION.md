@@ -84,7 +84,8 @@ click only.
 One account-metadata resolver (`src/account-metadata.ts`, CON-05) names accounts in `list_accounts`, `recipe_context`
 and `capabilities`: the last live account read, then the login's cached discovery listing, then nothing. Each carries
 `metadata {source: live_account_read | cached_discovery, checked_at}` (or `null`) and `list_accounts` a `kind`
-(`ad_account`, `analytics_property`, `tag_account`, `search_property`, `business_profile`, `destination`). Sheets
+(`ad_account`, `analytics_property`, `tag_account`, `search_property`, `business_profile`, `merchant_account`,
+`destination`). Sheets
 and Drive bindings are destinations: `list_accounts` lists them only when `platform` asks for `sheets` or `drive`, and
 never suggests an account `check` for them. A connection's label is never shown as an account name.
 
