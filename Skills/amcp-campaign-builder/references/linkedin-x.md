@@ -110,7 +110,9 @@ LinkedIn's hierarchy is account → **campaign group** → **campaign** → crea
 
 Confirm the Page/organization, post author, media owner and ad-account association. A member-owned media URN cannot be silently substituted for an organization-owned creative. AMCP's media workflow requires a scoped owner and returns the provider's native URN. Poll video status and follow upload finalization before creative attachment. A dark post followed by sponsorship is a separate content/publication operation from the ad itself.
 
-LinkedIn creatives use intendedStatus: PAUSED or DRAFT at creation; campaigns and campaign groups use status. A top-level creative status is refused. Activation through patch.$set.intendedStatus still requires spending confirmation and an owner policy that permits activation. Read the created creative by the x-restli-id response header; an empty 201 body is normal. This exact-ID verification does not need a collection finder.
+LinkedIn creatives use intendedStatus (PAUSED, DRAFT or ACTIVE at creation); campaigns and campaign groups use status. A top-level creative status is refused. A creative created ACTIVE under a campaign AMCP reads PAUSED or DRAFT, and a campaign created ACTIVE under a campaign group it reads PAUSED or DRAFT, serves nothing until its parent is enabled (the parent's status overrides the child's), so that create needs no spending confirmation; under an ACTIVE parent it does, and a parent AMCP cannot read refuses the create (`PARENT_SERVING`, `parent_unread`). The parent is read again at execute, so one enabled in between stops the write (`STATE_CHANGED`). Activation through patch.$set.intendedStatus still requires spending confirmation and an owner policy that permits activation. Read the created creative by the x-restli-id response header; an empty 201 body is normal. This exact-ID verification does not need a collection finder.
+
+LinkedIn sets some fields itself: a group's `id`, `backfilled`, `servingStatuses`, `allowedCampaignTypes`, `test` and `accountInfo`; a campaign's `id`, `servingStatuses`, `test`, `accountInfo`, `campaignGroupInfo`, `associatedEntityInfo`, `version` and `versionTag`; a creative's `id`, `account`, `isServing`, `review`, `metadata`, `servingHoldReasons` and audit fields. A create or update copied from a read is sent without them: inspect and prepare list them as `stripped_fields` with a warning, and the body shown is the body sent. A field that looks like LinkedIn's but that no page lists for that entity (a campaign's `isTest`, a creative's `version`) is refused with `INVALID_PARAMETER` and a `suggested_request` that omits it, and so is an update left with nothing to change (Microsoft Learn, li-lms-2026-11, read 2026-12-08).
 
 Batch deletion: `linkedin_rest_ad_accounts_ad_account_id_ad_campaign_groups_delete` with
 `query: {ids: ["<group ID>", ...]}` deletes DRAFT campaign groups, and
@@ -802,7 +804,7 @@ Use one explicit connection_id and account throughout. Inspect each route locall
 1. Import the Drive file with amcp_media prepare; execute the reviewed upload, then check status. If processing finishes without library registration, follow prepare_library and execute that separate review. Registration sends media_key, name and file_name; **no media_category**. The upload protocol still needs its own media category. Keep the complete media_key including its prefix; wait for account-library TRANSCODE_COMPLETED.
 2. Prepare x_accounts_account_id_cards_post with the payload below. Preserve component order. Use a headline of at most 70 characters and a name of at most 80. Omit card_type; the format is derived. This contract qualifies single image/video website cards; carousel, app, poll and conversation formats need separate qualification. X cards use JSON, unlike other form-encoded X writes.
 3. Discover x_accounts_account_id_promotable_users_get; ask only if the business identity is ambiguous. Prepare x_accounts_account_id_tweet_post with as_user_id, text, card_uri, nullcast: true and optional name. Select a FULL promotable user; retweets-only permission is insufficient. Use the card response's URI and the Tweet response's **string id_str**, never a rounded numeric ID. Tweet text is conservatively limited to 280 code points by this contract; provider-specific weighting still applies.
-4. Prepare x_accounts_account_id_promoted_tweets_post with line_item_id and tweet_ids. The latter is a comma-separated string, limited to **four per AMCP review**; X documentation permits a larger batch. Promotion creates an ACTIVE association and can serve immediately under an active parent. It has no qualified pause/update route. Do not send entity_status: PAUSED or promise it prevents delivery. Keeping the nullcast Tweet unpromoted stages the ad. Execution needs confirmed: true and spend_change_confirmed: true; owner activation policies apply even when the payload contains no status.
+4. Prepare x_accounts_account_id_promoted_tweets_post with line_item_id and tweet_ids. The latter is a comma-separated string, limited to **20 per AMCP review**; X documentation permits up to 50. Promotion creates an ACTIVE association and can serve immediately under an active parent. It has no qualified pause/update route. Do not send entity_status: PAUSED or promise it prevents delivery. Keeping the nullcast Tweet unpromoted stages the ad. Execution needs confirmed: true and spend_change_confirmed: true; owner activation policies apply even when the payload contains no status.
 5. Use amcp_campaign verify with the original review_id. Verification reads promoted_tweets with exactly one line_item_ids value, checks every promotion/Tweet/parent tuple, and performs up to three read-only visibility attempts. A pending result (X_PROMOTION_NOT_VISIBLE) is not a failed mutation or permission to submit again. Follow its read-only continuation. Serving approval, delivery and conversion measurement need separate checks.
 
 Example card payload, with symbolic values that must be replaced by actual reviewed business inputs and returned media identity:
@@ -1193,13 +1195,18 @@ or line items of the selected account in one request (X accepts 40; 20 is the AM
 payload is the native ordered array of `{operation_type, params}` items, all of one type:
 
 - `Create` takes the parameters of the single create. A campaign needs `funding_instrument_id`,
-  `name` and `entity_status: PAUSED`, with optional `budget_optimization`, daily and total
+  `name` and `entity_status` (`PAUSED` or `ACTIVE`), with optional `budget_optimization`, daily and total
   budgets and `purchase_order_number`. A line item needs `campaign_id`, `objective`,
-  `product_type`, comma-separated `placements` and `entity_status: PAUSED`, with the documented
+  `product_type`, comma-separated `placements` and `entity_status` (`PAUSED` or `ACTIVE`), with the documented
   optional fields (times with their zone, bid strategy and amount, budgets, goal, pay_by,
   frequency cap, app store identifiers, domain, IAB `categories`, `primary_web_event_tag`,
-  `advertiser_user_id`, `audience_expansion`, `standard_delivery`). Activation is a separate
-  reviewed update.
+  `advertiser_user_id`, `audience_expansion`, `standard_delivery`). A line item created ACTIVE
+  under a campaign AMCP reads PAUSED or DRAFT serves nothing, so that create needs no
+  `spend_change_confirmed`; under an ACTIVE campaign it does, and a campaign AMCP cannot read
+  refuses the create (`PARENT_SERVING`, `parent_unread`). `goal` and `primary_web_event_tag` are
+  set here only: the single line item create and update (`x_accounts_account_id_line_items_post`,
+  `x_accounts_account_id_line_items_line_item_id_put`) refuse them with `UNSUPPORTED_PARAMETER`
+  and name this call with the one-operation payload to send (`suggested_request`).
 - `Update` names `campaign_id` or `line_item_id` and at least one field of the single update.
 - `Delete` names only the ID. X cannot restore a deleted campaign or line item, and owner
   deletion policies apply although the request is a POST.
