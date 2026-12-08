@@ -831,6 +831,10 @@ const instants = [
   ['2026-12-31T23:59:00+0400', '', false],
   // A date the calendar does not have names no moment: the text is compared as it is.
   ['2026-02-30T10:00:00Z', '2026-03-02T10:00:00Z', false],
+  ['2026-04-31T10:00:00Z', '2026-05-01T10:00:00Z', false],
+  ['2026-13-01T10:00:00Z', '2027-01-01T10:00:00Z', false],
+  ['2026-12-00T10:00:00Z', '2026-11-30T10:00:00Z', false],
+  ['2028-02-29T10:00:00Z', '2028-02-29T14:00:00+0400', true],
   ['2026-12-31T25:00:00Z', '2027-01-01T01:00:00Z', false],
   ['tomorrow', 'tomorrow', true],
   ['tomorrow', 'today', false],
@@ -892,6 +896,7 @@ test('placement, device, gender and locale lists read back as sets: another orde
     assert.deepEqual(check([...sent.slice(0, -1), other]), [path], key + ': a member different');
     assert.deepEqual(check([...sent, sent[0]]), [path], key + ': a member twice');
     assert.deepEqual(check([...sent.slice(0, -1), sent[0]]), [path], key + ': a member repeated for another');
+    assert.deepEqual(check([sent.join('\n')]), [path], key + ': one member that holds the others');
     assert.deepEqual(check([]), [path], key + ': an empty list');
     assert.deepEqual(verifyBody({targeting: {[key]: sent}}, {targeting: {}}), [path], key + ': left out');
   }

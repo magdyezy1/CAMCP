@@ -135,13 +135,8 @@ function instantOf(v: unknown): number | undefined {
   const n = (i: number) => Number(m[i] ?? 0),
     day = new Date(Date.UTC(n(1), n(2) - 1, n(3), n(4), n(5), n(6), Number((m[7] ?? '').padEnd(3, '0')))),
     offset = (m[8] === '-' ? -1 : 1) * (n(9) * 60 + n(10));
-  return n(4) < 24 &&
-    n(5) < 60 &&
-    n(6) < 60 &&
-    n(9) < 24 &&
-    n(10) < 60 &&
-    day.getUTCMonth() === n(2) - 1 &&
-    day.getUTCDate() === n(3)
+  // A day the month does not have (30 February) rolls into the next month, so the month check alone refuses it.
+  return n(4) < 24 && n(5) < 60 && n(6) < 60 && n(9) < 24 && n(10) < 60 && day.getUTCMonth() === n(2) - 1
     ? day.getTime() - offset * 60000
     : undefined;
 }
