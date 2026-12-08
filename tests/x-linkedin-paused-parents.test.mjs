@@ -369,7 +369,11 @@ test('x batch: a campaign the first read finds is read once, with no with_draft,
     try {
       const prepared = await f.prepare(batchAction, creates(line('c1')));
       assert.equal(prepared.success, true, status + ' ' + short(prepared));
-      assert.deepEqual(campaignReads(f, 'c1').map(g => g.query.with_draft), [undefined], status);
+      assert.deepEqual(
+        campaignReads(f, 'c1').map(g => g.query.with_draft),
+        [undefined],
+        status,
+      );
     } finally {
       f.close();
     }
@@ -380,7 +384,10 @@ test('x batch: a campaign neither read finds is still STATE_NOT_FOUND, and nothi
   try {
     const refused = await f.prepare(batchAction, creates(line('nope')));
     assert.equal(refused.error?.code, 'STATE_NOT_FOUND', short(refused));
-    assert.deepEqual(campaignReads(f, 'nope').map(g => g.query.with_draft), [undefined, 'true']);
+    assert.deepEqual(
+      campaignReads(f, 'nope').map(g => g.query.with_draft),
+      [undefined, 'true'],
+    );
     assert.equal(f.writes(), 0);
   } finally {
     f.close();
