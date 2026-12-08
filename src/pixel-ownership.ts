@@ -10,8 +10,8 @@ import type {JsonObject} from './types.js';
  * - The list proves a pixel wrong only when it is whole. A pixel that is missing while the provider says more pages follow proves nothing, so that check is
  *   UNDECIDED: the review says it was not done and the provider decides when the write is sent (src/undecided-prerequisite.ts). A list that cannot be read
  *   is undecided the same way. Neither is ever a refusal.
- * - No rule beyond the account's own list is invented: a pixel that list returns counts as usable, whoever owns it (Meta lists the pixels shared to the ad
- *   account), and no business-level list is consulted.
+ * - No rule beyond the account's own list is invented: a pixel that list returns counts as usable, whoever owns it (whether Meta's list includes pixels
+ *   shared from elsewhere is not documented), and no business-level list is consulted.
  */
 export interface ListedPixel {
   readonly id: string;
