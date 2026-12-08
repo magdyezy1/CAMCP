@@ -49,6 +49,7 @@ import {
   googleAdsVersion,
 } from './google-version.js';
 import {adaptGoogleLegacy, googleLegacyCoverage} from './google-legacy.js';
+import {isAdPath, maskList, refuseAdMask} from './google-ad-mask.js';
 // Wave 4c round 6 (w4c-arc6-versions): its version's request paths and configuration warning.
 import {googleAdsPath, googleDeveloperTokenWarning} from './google-version.js';
 import legacyMapping from './google-legacy-mapping.json' with {type: 'json'};
@@ -432,6 +433,7 @@ export function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect
     'INVALID_MUTATION',
     'TEMP_ID_CHAIN_TOO_LONG',
     'PAUSED_CREATION_REQUIRED',
+    'INVALID_UPDATE_MASK',
   ]);
   // A chain over the limit is the same fact as an over-long list, said with its own code: the count rule runs only when the chain rule held.
   const chained = set.rule('operations', () => assertChainWithin(body.operations, chainLimits.oneService, plan.action));
@@ -455,6 +457,16 @@ export function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect
     for (const [i, op] of operations.entries())
       if (isObjectOp(op) && op.create)
         set.rule('operations[' + i + '].create.status', () => expect(op.create, 'status', ['PAUSED', 'ENABLED']));
+  // r25-google-ad-edits-mixed (Refusal B): the pinned v25 document marks AdGroupAd.ad Immutable, so an update of an ad group ad that names the ad goes to
+  // AdService (google-ad-mask.ts), which the refusal says with the call.
+  if (/\/adGroupAds:mutate$/.test(plan.path))
+    for (const [i, op] of operations.entries())
+      if (isObjectOp(op) && isObjectOp(op.update)) {
+        const mask = op.update_mask ?? op.updateMask;
+        set.rule('operations[' + i + '].update_mask', () => {
+          if (maskList(mask).some(isAdPath)) refuseAdMask(op.update, mask, 'operations[' + i + '].update_mask');
+        });
+      }
   set.rule('partial_failure', () => {
     if (body.partial_failure === true || body.partialFailure === true)
       fail(

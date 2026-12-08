@@ -2,6 +2,7 @@ import mapping from './google-legacy-mapping.json' with {type: 'json'};
 import {MirrorError} from './errors.js';
 import {assertProviderAliasAvailable} from './retired-provider-actions.js';
 import {googleAdsRequestChange} from './google-version.js';
+import {adAsAdService, refuseAdMask} from './google-ad-mask.js';
 import {guardInput, stable as stableJson} from './security.js';
 import type {Registry} from './catalog.js';
 import type {Action, CompiledRequest, JsonObject} from './types.js';
@@ -289,6 +290,8 @@ function maskFor(type: string, resource: JsonObject, input: unknown): string {
       const part = parts[i]!,
         d = schema(current),
         f = d.fields?.[part];
+      // r25-google-ad-edits-mixed (Refusal B): the ad of an ad group ad is Immutable; the refusal names the AdService call that changes it (google-ad-mask.ts).
+      if (f?.immutable && part === 'ad' && current.endsWith('.AdGroupAd')) refuseAdMask(resource, input, 'update_mask');
       if (!f || f.outputOnly || f.immutable || part === 'resource_name')
         error('INVALID_UPDATE_MASK', 'Mask contains an unknown, immutable or output-only field.', {
           field: raw,
@@ -941,6 +944,13 @@ export function adaptGoogleLegacy(registry: Registry, input: JsonObject): Google
   ) {
     ({action, body} = keywords(registry, data, account, name));
   } else if (name === 'UPDATE_AD') {
+    // r25-google-ad-edits-mixed: the ad as GAQL names it (`resource.ad`, mask `ad.final_urls`) is AdService's update of the ad's own field (`final_urls`), never
+    // the ad group ad's, whose `ad` is Immutable: where the request is only that change, it takes that route (google-ad-mask.ts).
+    const asAd = adAsAdService(normalized(obj(data.resource, 'resource')), data.update_mask ?? data.updateMask);
+    if (asAd) {
+      const {updateMask: _camel, ...kept} = data;
+      data = {...kept, resource: asAd.resource, update_mask: asAd.mask};
+    }
     const resource = normalized(obj(data.resource, 'resource'));
     const association = ['status', 'start_date_time', 'end_date_time', 'ad_group_ad_asset_automation_settings'];
     const supplied = Object.keys(resource).filter(k => k !== 'resource_name');

@@ -420,6 +420,95 @@
     {
       "gateway": "google_ads_native_action",
       "arguments": {
+        "action": "google_ads_v23_google_ads_mutate",
+        "account_id": "123",
+        "payload": {
+          "mutate_operations": [
+            {
+              "ad_operation": {
+                "update": {
+                  "resource_name": "customers/123/ads/555",
+                  "final_urls": [
+                    "https://example.com/new-landing"
+                  ]
+                },
+                "update_mask": "final_urls"
+              }
+            }
+          ],
+          "partial_failure": false
+        }
+      }
+    },
+    {
+      "gateway": "google_ads_native_action",
+      "arguments": {
+        "action": "google_ads_v23_google_ads_mutate",
+        "account_id": "123",
+        "payload": {
+          "mutate_operations": [
+            {
+              "ad_operation": {
+                "update": {
+                  "resource_name": "customers/123/ads/555",
+                  "final_urls": [
+                    "https://example.com/new-landing"
+                  ]
+                },
+                "update_mask": "final_urls"
+              }
+            },
+            {
+              "ad_group_ad_operation": {
+                "create": {
+                  "ad_group": "customers/123/adGroups/301",
+                  "status": "PAUSED",
+                  "ad": {
+                    "responsive_search_ad": {
+                      "headlines": [
+                        {
+                          "text": "Client headline one"
+                        },
+                        {
+                          "text": "Client headline two"
+                        },
+                        {
+                          "text": "Client headline three"
+                        }
+                      ],
+                      "descriptions": [
+                        {
+                          "text": "Client description one."
+                        },
+                        {
+                          "text": "Client description two."
+                        }
+                      ]
+                    },
+                    "final_urls": [
+                      "https://example.com/new-landing"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "ad_group_ad_operation": {
+                "update": {
+                  "resource_name": "customers/123/adGroupAds/301~556",
+                  "status": "PAUSED"
+                },
+                "update_mask": "status"
+              }
+            }
+          ],
+          "partial_failure": false
+        }
+      }
+    },
+    {
+      "gateway": "google_ads_native_action",
+      "arguments": {
         "action": "google_ads_v23_bidding_strategy_mutate_bidding_strategies",
         "account_id": "123",
         "payload": {
