@@ -7,8 +7,8 @@
     "bytesSlack": 512
   },
   "mcp_surface": {
-    "tools": 25,
-    "tools_list_bytes": 98936,
+    "tools": 26,
+    "tools_list_bytes": 100848,
     "instructions_bytes": 1543
   },
   "task_measures": {
