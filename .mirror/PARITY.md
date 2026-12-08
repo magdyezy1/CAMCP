@@ -12,7 +12,7 @@ Production readiness: **not achieved**. Reviewed campaign-management writes are 
 | commerce_native_action | 2 | 0 | 0 | No |
 | criteo_native_action | 9 | 0 | 107 | No |
 | dv360_native_action | 173 | 0 | 173 | No |
-| ga4_native_action | 10 | 0 | 40 | No |
+| ga4_native_action | 10 | 0 | 53 | No |
 | google_ads_native_action | 456 | 171 | 0 | No |
 | google_business_native_action | 10 | 0 | 51 | No |
 | google_search_console_native_action | 3 | 0 | 10 | No |

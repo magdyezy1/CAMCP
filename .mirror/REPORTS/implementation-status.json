@@ -13,9 +13,9 @@
     },
     {
       "gateway": "reddit_native_action",
-      "actions": 89,
+      "actions": 100,
       "independent_routes": 2,
-      "reviewed_mutation_actions": 13,
+      "reviewed_mutation_actions": 24,
       "write_scope": "Classic campaigns, ad groups, existing-post ads and saved Reddit targeting audiences",
       "live_qualified": false
     }
@@ -27,7 +27,7 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 608,
+      "modules": 610,
       "write_path_codes": 546,
       "documented_codes": 372,
       "family_codes": 131,
@@ -212,7 +212,7 @@
       "denominator_kind": "operation_count",
       "catalog_complete": true,
       "captured_http_routes": 0,
-      "vendor_documented_routes": 40,
+      "vendor_documented_routes": 53,
       "legacy_adapters": 0,
       "live_mirror_verified": false,
       "production_ready": false,
@@ -361,9 +361,9 @@
   ],
   "live_read_samples": [],
   "delegated_routes": {
-    "mapped": 364,
+    "mapped": 377,
     "independent_routes": 2,
-    "json_compilable": 363,
+    "json_compilable": 376,
     "gaps": []
   },
   "google_legacy": {
