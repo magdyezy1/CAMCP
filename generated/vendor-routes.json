@@ -73,6 +73,76 @@
       "document_sha256": "23172e0c28f6a9e46265e3939ff3c83723049cf59e59ea8293ff6c8865db206f",
       "revision": "20261007"
     },
+    "merchant-accounts-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=accounts_v1",
+      "document_sha256": "6b807459127b6e244c9f98b038951454c7bab00fba7e7a1630aacba3315deff0",
+      "revision": "20261205"
+    },
+    "merchant-products-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=products_v1",
+      "document_sha256": "03e990d3006229483e84893c44c503cb981cefab95bb272dec0ce392014cd7b8",
+      "revision": "20261205"
+    },
+    "merchant-datasources-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=datasources_v1",
+      "document_sha256": "3bf6cdfa31d1d56686a1fb1a7900ae4ecb9aad990b689e0483d8983e35aa067d",
+      "revision": "20261205"
+    },
+    "merchant-reports-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=reports_v1",
+      "document_sha256": "8915a1ec632dcb265ce531d0ac28e694442cbaf20b5501444d90d7c85da029f1",
+      "revision": "20261205"
+    },
+    "merchant-issueresolution-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=issueresolution_v1",
+      "document_sha256": "93da3530010f0962495176213cb0dfb2510d0d21349cdcbc89642937e3a00649",
+      "revision": "20261205"
+    },
+    "merchant-inventories-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=inventories_v1",
+      "document_sha256": "067ef5bf4d8c6776564fb54c1e3b0f7ab756a0095dec4b94363ca40a26b8317f",
+      "revision": "20261205"
+    },
+    "merchant-promotions-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=promotions_v1",
+      "document_sha256": "2bce14e34609b5da4479e4a2f06c72abeb6268a016e739792bb0174e8e79f2da",
+      "revision": "20261205"
+    },
+    "merchant-quota-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=quota_v1",
+      "document_sha256": "4f6750ca69a71ca8cb18e6376fca85605a17fddf4b9b2315737b36d179c61ea7",
+      "revision": "20261205"
+    },
+    "merchant-notifications-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=notifications_v1",
+      "document_sha256": "13e86f86318754ceb491f1435a709eecea34e1bde6f39a9ff429013770541c6f",
+      "revision": "20261205"
+    },
+    "merchant-lfp-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=lfp_v1",
+      "document_sha256": "45d763fa1033c2d3f6172e400e78c3f5d7e94e3c3dfdb33f2f7920b5e1ffc70b",
+      "revision": "20261205"
+    },
+    "merchant-conversions-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=conversions_v1",
+      "document_sha256": "f5ea64f9ade7f8b76163fe868478c62573db074f346f3035148b9d440192cb7f",
+      "revision": "20261205"
+    },
+    "merchant-ordertracking-v1": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=ordertracking_v1",
+      "document_sha256": "9e7f753ce563bfdb61bfcc517f9d51c7b00d4a27eb77850121e68fd66773f9a2",
+      "revision": "20261205"
+    },
+    "merchant-reviews-v1alpha": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=reviews_v1alpha",
+      "document_sha256": "608108009682bec5b61833fe178ea15714cd44cd912f4031090ae5a1e0664024",
+      "revision": "20261205"
+    },
+    "merchant-productstudio-v1alpha": {
+      "source": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+      "document_sha256": "a517bea5419d101ca7d5d13b40b45007aaae49a6448a8e81f2b4fb27bd71adb3",
+      "revision": "20261205"
+    },
     "criteo-retail-2026-07": {
       "source": "https://api.criteo.com/2026-07/retailmedia/open-api-specifications.json",
       "document_sha256": "7f3e140be8b35e5d13acb49439f9848413a2a2ff7ec9b267788c0d1823c55e7e",

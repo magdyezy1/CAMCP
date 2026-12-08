@@ -1,0 +1,775 @@
+{
+  "source": "https://merchantapi.googleapis.com/$discovery/rest?version=productstudio_v1alpha",
+  "captured_at": "2026-12-08T10:21:29.019Z",
+  "evidence": "VENDOR_DOCUMENTED_NOT_AMCP_OBSERVED",
+  "document_sha256": "a517bea5419d101ca7d5d13b40b45007aaae49a6448a8e81f2b4fb27bd71adb3",
+  "document": {
+    "auth": {
+      "oauth2": {
+        "scopes": {
+          "https://www.googleapis.com/auth/content": {
+            "description": "Manage your product listings and accounts for Google Shopping"
+          }
+        }
+      }
+    },
+    "description": "Merchant API is the primary way merchants and partners send product, inventory, and pricing updates to Merchant Center. Its suite of specialized sub-APIs helps merchants grow across Google with promotions, loyalty, order tracking, issue resolution, and competitive insights.",
+    "baseUrl": "https://merchantapi.googleapis.com/",
+    "batchPath": "batch",
+    "kind": "discovery#restDescription",
+    "name": "merchantapi",
+    "discoveryVersion": "v1",
+    "schemas": {
+      "OutputSpec": {
+        "id": "OutputSpec",
+        "type": "object",
+        "properties": {
+          "attributeSeparator": {
+            "description": "Optional. Character used to separate attributes in the generated title. For example, '|', '-', ','.",
+            "type": "string"
+          },
+          "targetLanguage": {
+            "description": "Optional. The language for output titles/descriptions. For example. 'German', 'es', 'FR'. Default is 'en'.",
+            "type": "string"
+          },
+          "workflowId": {
+            "type": "string",
+            "description": "Optional. The workflow to execute for the provided product data. Workflows may populate the response's title, description, or both. Currently supported workflow_ids are: \"title\", \"description\", and \"tide\""
+          },
+          "editorialChanges": {
+            "description": "Optional. Any editorial changes for the generated product data. For example, replace Small with \"S\", do not modify color if already present.",
+            "type": "string"
+          },
+          "tone": {
+            "type": "string",
+            "description": "Optional. The tone of the output generated text. Supported tones are: \"playful\", \"formal\", \"persuasive\", and \"conversational\""
+          },
+          "attributeOrder": {
+            "type": "array",
+            "description": "Optional. The order that generated attributes should be placed in the generated title. Eg., if the attribute order is [\"brand\", \"product\", \"size\"], the generated title will have brand first, followed by the product name, and then size information after that.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Configuration parameters that directly influence what content is generated, and how that content is rendered in the final response."
+      },
+      "TitleExample": {
+        "description": "A hand-crafted example of a product title improvement. These examples are provided to the AI to improve its quality and guide it towards required outputs.",
+        "type": "object",
+        "id": "TitleExample",
+        "properties": {
+          "titleFormat": {
+            "type": "string",
+            "description": "Required. The attributes or approximate attributes that make up the title. For example, title \"Google GShoe M\" title_format can be \"brand | product | size\"."
+          },
+          "finalProductInfo": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Required. A map in the same format as product_info but with all improvements included. For example, {\"brand\": \"Dresses4All\", \"product\": \"dress\", \"color\": \"red\", ...}. The order of attributes in this map may be used to guide the order in which they appear in the final generated title. For instance, the above will become: Dresses4All dress | red"
+          },
+          "productInfo": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Required. A map containing all existing product information. For example: {\"title\": \"dress\", \"description\": \"A red dress\", \"brand\": \"Dresses4All\"} Any information that you might use to populate your product feed."
+          },
+          "category": {
+            "description": "Required. The product's category. This helps the AI understand when certain examples are more relevant than others.",
+            "type": "string"
+          }
+        }
+      },
+      "GenerateProductImageBackgroundResponse": {
+        "type": "object",
+        "properties": {
+          "generatedImage": {
+            "description": "The generated output image.",
+            "$ref": "GeneratedImage"
+          }
+        },
+        "id": "GenerateProductImageBackgroundResponse",
+        "description": "Response message for the GenerateProductImageBackground method."
+      },
+      "ProductTextGenerationMetadata": {
+        "properties": {
+          "metadata": {
+            "additionalProperties": {
+              "type": "any",
+              "description": "Properties of the object."
+            },
+            "description": "Metadata is a pretty loose concept. The data is modeled as a map here to indicate that there is no guaranteed structure to the output past a simple K:V association. The first use-case is to track words added/removed/changed in generations.",
+            "type": "object"
+          }
+        },
+        "type": "object",
+        "id": "ProductTextGenerationMetadata",
+        "description": "Wrapper data type for any metadata associated with text generation."
+      },
+      "GenerateProductImageBackgroundRequest": {
+        "id": "GenerateProductImageBackgroundRequest",
+        "properties": {
+          "config": {
+            "$ref": "GenerateImageBackgroundConfig",
+            "description": "Required. Configuration parameters for the generation of the background."
+          },
+          "outputConfig": {
+            "$ref": "OutputImageConfig",
+            "description": "Optional. Configuration for how the output image should be returned."
+          },
+          "inputImage": {
+            "description": "Required. The input image.",
+            "$ref": "InputImage"
+          }
+        },
+        "type": "object",
+        "description": "Request message for the GenerateProductImageBackground method."
+      },
+      "UpscaleProductImageRequest": {
+        "description": "Request message for the UpscaleProductImage method.",
+        "type": "object",
+        "id": "UpscaleProductImageRequest",
+        "properties": {
+          "inputImage": {
+            "$ref": "InputImage",
+            "description": "Required. The input image."
+          },
+          "outputConfig": {
+            "description": "Optional. Configuration for how the output image should be returned.",
+            "$ref": "OutputImageConfig"
+          }
+        }
+      },
+      "GenerateImageBackgroundConfig": {
+        "type": "object",
+        "id": "GenerateImageBackgroundConfig",
+        "properties": {
+          "productDescription": {
+            "description": "Required. Example: \"Hat on a baseball field\" \"Hat\" = product description Description of product.",
+            "type": "string"
+          },
+          "backgroundDescription": {
+            "type": "string",
+            "description": "Required. Example: \"Hat on a baseball field\" \"on a baseball field\" = background description Description of wanted background."
+          }
+        },
+        "description": "Client provided input configuration for generating the background."
+      },
+      "Image": {
+        "type": "object",
+        "description": "Product image represented as bytes directly or a URI.",
+        "id": "Image",
+        "properties": {
+          "uri": {
+            "description": "Generally web-requestable URI.",
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "format": "byte",
+            "description": "Raw bytes for the image."
+          }
+        }
+      },
+      "GenerateProductTextSuggestionsResponse": {
+        "description": "Response message for the GenerateProductTextSuggestions method.",
+        "id": "GenerateProductTextSuggestionsResponse",
+        "type": "object",
+        "properties": {
+          "title": {
+            "$ref": "ProductTextGenerationSuggestion",
+            "description": "Generated title suggestion."
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Any other generated attributes."
+          },
+          "description": {
+            "$ref": "ProductTextGenerationSuggestion",
+            "description": "Generated description suggestion."
+          },
+          "metadata": {
+            "$ref": "ProductTextGenerationMetadata",
+            "description": "Additional info that clients may want to audit surrounding the generation."
+          }
+        }
+      },
+      "GeneratedImage": {
+        "properties": {
+          "generationTime": {
+            "format": "google-datetime",
+            "type": "string",
+            "description": "The timestamp when the image was generated."
+          },
+          "imageBytes": {
+            "format": "byte",
+            "type": "string",
+            "description": "Raw bytes for the image."
+          },
+          "name": {
+            "description": "Identifier. The unique key for the image.",
+            "type": "string"
+          },
+          "uri": {
+            "description": "Generally web-requestable URI of the generated image. This is a temporary URI and will expire after 29 days. A URI may not be populated immediately after generation. Use get or list api using image_id to get the URI.",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "description": "Represents a generated image object.",
+        "id": "GeneratedImage"
+      },
+      "GenerateProductTextSuggestionsRequest": {
+        "type": "object",
+        "properties": {
+          "outputSpec": {
+            "description": "Optional. Configuration parameters that directly influence what content is generated, and how that content is rendered in the final response.",
+            "$ref": "OutputSpec"
+          },
+          "productInfo": {
+            "description": "Required. Available information about the product. Used to inform the genAI models.",
+            "$ref": "ProductInfo"
+          },
+          "titleExamples": {
+            "items": {
+              "$ref": "TitleExample"
+            },
+            "type": "array",
+            "description": "Optional. Provide some hand-crafted examples of title improvements that are unique to your use case. This is a general tool that handles multiple product categories, but your brand identity may require custom functionality. Feel free to specify that here."
+          },
+          "lowQualityTitleFilteringEnabled": {
+            "type": "boolean",
+            "description": "Optional. If set to true, low-quality generated titles will be filtered out."
+          }
+        },
+        "description": "Request message for the GenerateProductTextSuggestions method.",
+        "id": "GenerateProductTextSuggestionsRequest"
+      },
+      "OutputImageConfig": {
+        "type": "object",
+        "description": "Configuration for how the output image should be returned.",
+        "id": "OutputImageConfig",
+        "properties": {
+          "returnImageUri": {
+            "description": "Optional. If true, returns the output images as serving uris instead of bytes.",
+            "type": "boolean"
+          }
+        }
+      },
+      "ProductTextGenerationSuggestion": {
+        "description": "Text generated for a product, optionally including its quality score.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text generated"
+          },
+          "changeSummary": {
+            "description": "A brief summarization of all the changes that have been made.",
+            "type": "string"
+          },
+          "score": {
+            "description": "The quality score associated with the generation. Heuristic implemented according to the feedgen team's implementation styles.",
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "type": "object",
+        "id": "ProductTextGenerationSuggestion"
+      },
+      "RgbColor": {
+        "type": "object",
+        "id": "RgbColor",
+        "description": "Represents a color in RGB format.",
+        "properties": {
+          "blue": {
+            "format": "int32",
+            "type": "integer",
+            "description": "Optional. Values in [0, 255]."
+          },
+          "red": {
+            "format": "int32",
+            "description": "Optional. Values in [0, 255].",
+            "type": "integer"
+          },
+          "green": {
+            "description": "Optional. Values in [0, 255].",
+            "format": "int32",
+            "type": "integer"
+          }
+        }
+      },
+      "RemoveProductImageBackgroundResponse": {
+        "properties": {
+          "generatedImage": {
+            "description": "The generated output image.",
+            "$ref": "GeneratedImage"
+          }
+        },
+        "id": "RemoveProductImageBackgroundResponse",
+        "description": "Response message for the RemoveProductImageBackground method.",
+        "type": "object"
+      },
+      "UpscaleProductImageResponse": {
+        "properties": {
+          "generatedImage": {
+            "description": "The generated output image.",
+            "$ref": "GeneratedImage"
+          }
+        },
+        "description": "Response message for the UpscaleProductImage method.",
+        "id": "UpscaleProductImageResponse",
+        "type": "object"
+      },
+      "RemoveImageBackgroundConfig": {
+        "properties": {
+          "backgroundColor": {
+            "description": "Optional. If set, the result of background removal will be an RGB image with this given color as the background, instead of an RGBA 4-channel transparent image.",
+            "$ref": "RgbColor"
+          }
+        },
+        "id": "RemoveImageBackgroundConfig",
+        "type": "object",
+        "description": "Client provided input configuration for removing the background."
+      },
+      "InputImage": {
+        "properties": {
+          "imageBytes": {
+            "description": "Raw image bytes.",
+            "format": "byte",
+            "type": "string"
+          },
+          "imageUri": {
+            "type": "string",
+            "description": "Public uri of the image."
+          }
+        },
+        "type": "object",
+        "id": "InputImage",
+        "description": "Represents an input image."
+      },
+      "ProductInfo": {
+        "id": "ProductInfo",
+        "properties": {
+          "productAttributes": {
+            "description": "Required. A mapping of all available product attributes. This may include title, description, brand, gender, color, size, etc.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "productImage": {
+            "$ref": "Image",
+            "description": "Optional. Image associated with the product."
+          }
+        },
+        "type": "object",
+        "description": "Available information about the product. Used to inform the genAI models."
+      },
+      "ProductChange": {
+        "properties": {
+          "regionCode": {
+            "type": "string",
+            "description": "Countries that have the change (if applicable). Represented in the ISO 3166 format."
+          },
+          "oldValue": {
+            "description": "The old value of the changed resource or attribute. If empty, it means that the product was created. Will have one of these values : (`approved`, `pending`, `disapproved`, ``)",
+            "type": "string"
+          },
+          "newValue": {
+            "type": "string",
+            "description": "The new value of the changed resource or attribute. If empty, it means that the product was deleted. Will have one of these values : (`approved`, `pending`, `disapproved`, ``)"
+          },
+          "reportingContext": {
+            "enum": [
+              "REPORTING_CONTEXT_ENUM_UNSPECIFIED",
+              "SHOPPING_ADS",
+              "DISCOVERY_ADS",
+              "DEMAND_GEN_ADS",
+              "DEMAND_GEN_ADS_DISCOVER_SURFACE",
+              "VIDEO_ADS",
+              "DISPLAY_ADS",
+              "LOCAL_INVENTORY_ADS",
+              "VEHICLE_INVENTORY_ADS",
+              "FREE_LISTINGS",
+              "FREE_LISTINGS_UCP_CHECKOUT",
+              "FREE_LOCAL_LISTINGS",
+              "FREE_LOCAL_VEHICLE_LISTINGS",
+              "YOUTUBE_AFFILIATE",
+              "YOUTUBE_SHOPPING",
+              "CLOUD_RETAIL",
+              "LOCAL_CLOUD_RETAIL",
+              "PRODUCT_REVIEWS",
+              "MERCHANT_REVIEWS",
+              "YOUTUBE_CHECKOUT",
+              "RENTAL_ADS"
+            ],
+            "enumDescriptions": [
+              "Not specified.",
+              "[Shopping ads](https://support.google.com/merchants/answer/6149970).",
+              "Deprecated: Use `DEMAND_GEN_ADS` instead. [Discovery and Demand Gen ads](https://support.google.com/merchants/answer/13389785).",
+              "[Demand Gen ads](https://support.google.com/merchants/answer/13389785).",
+              "[Demand Gen ads on Discover surface](https://support.google.com/merchants/answer/13389785).",
+              "[Video ads](https://support.google.com/google-ads/answer/6340491).",
+              "[Display ads](https://support.google.com/merchants/answer/6069387).",
+              "[Local inventory ads](https://support.google.com/merchants/answer/3271956).",
+              "[Vehicle inventory ads](https://support.google.com/merchants/answer/11544533).",
+              "[Free product listings](https://support.google.com/merchants/answer/9199328).",
+              "[Free product listings on UCP checkout](https://developers.google.com/merchant/ucp).",
+              "[Free local product listings](https://support.google.com/merchants/answer/9825611).",
+              "[Free local vehicle listings](https://support.google.com/merchants/answer/11544533).",
+              "[Youtube Affiliate](https://support.google.com/youtube/answer/13376398).",
+              "[YouTube Shopping](https://support.google.com/merchants/answer/13478370).",
+              "[Cloud retail](https://cloud.google.com/solutions/retail).",
+              "[Local cloud retail](https://cloud.google.com/solutions/retail).",
+              "[Product Reviews](https://support.google.com/merchants/answer/14620732).",
+              "[Merchant Reviews](https://developers.google.com/merchant-review-feeds).",
+              "YouTube Checkout .",
+              "Real Estate Rental Ads. ."
+            ],
+            "type": "string",
+            "enumDeprecated": [
+              false,
+              false,
+              true,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ],
+            "description": "Reporting contexts that have the change (if applicable). Currently this field supports only (`SHOPPING_ADS`, `LOCAL_INVENTORY_ADS`, `YOUTUBE_SHOPPING`, `YOUTUBE_CHECKOUT`, `YOUTUBE_AFFILIATE`) from the enum value [ReportingContextEnum](/merchant/api/reference/rest/Shared.Types/ReportingContextEnum)"
+          }
+        },
+        "description": "The change that happened to the product including old value, new value, country code as the region code and reporting context.",
+        "type": "object",
+        "id": "ProductChange"
+      },
+      "ProductStatusChangeMessage": {
+        "id": "ProductStatusChangeMessage",
+        "description": "The message that the merchant will receive to notify about product status change event. For more information, see [Product status changes](https://developers.google.com/merchant/api/guides/notifications/product-status-changes).",
+        "type": "object",
+        "properties": {
+          "attribute": {
+            "type": "string",
+            "description": "The attribute in the resource that changed, in this case it will be always `Status`.",
+            "enumDescriptions": [
+              "Unspecified attribute",
+              "Status of the changed entity"
+            ],
+            "enum": [
+              "ATTRIBUTE_UNSPECIFIED",
+              "STATUS"
+            ]
+          },
+          "changes": {
+            "items": {
+              "$ref": "ProductChange"
+            },
+            "description": "A message to describe the change that happened to the product",
+            "type": "array"
+          },
+          "account": {
+            "type": "string",
+            "description": "The target account that owns the entity that changed. Format : `accounts/{merchant_id}`"
+          },
+          "resourceType": {
+            "description": "The resource that changed, in this case it will always be `Product`.",
+            "enumDescriptions": [
+              "Unspecified resource",
+              "Resource type : product",
+              "Account service"
+            ],
+            "enum": [
+              "RESOURCE_UNSPECIFIED",
+              "PRODUCT",
+              "ACCOUNT_SERVICE"
+            ],
+            "type": "string"
+          },
+          "resource": {
+            "description": "The product name. Format: `accounts/{account}/products/{product}`",
+            "type": "string"
+          },
+          "managingAccount": {
+            "type": "string",
+            "description": "The account that manages the merchant's account. can be the same as merchant id if it is standalone account. Format : `accounts/{service_provider_id}`"
+          },
+          "expirationTime": {
+            "description": "Optional. The product expiration time. This field will not be set if the notification is sent for a product deletion event.",
+            "type": "string",
+            "format": "google-datetime"
+          },
+          "eventTime": {
+            "type": "string",
+            "description": "The time at which the event was generated. If you want to order the notification messages you receive you should rely on this field not on the order of receiving the notifications.",
+            "format": "google-datetime"
+          },
+          "resourceId": {
+            "type": "string",
+            "description": "The product id."
+          }
+        }
+      },
+      "RemoveProductImageBackgroundRequest": {
+        "properties": {
+          "inputImage": {
+            "$ref": "InputImage",
+            "description": "Required. The input image."
+          },
+          "config": {
+            "description": "Optional. Configuration parameters for the removal of the background.",
+            "$ref": "RemoveImageBackgroundConfig"
+          },
+          "outputConfig": {
+            "description": "Optional. Configuration for how the output image should be returned.",
+            "$ref": "OutputImageConfig"
+          }
+        },
+        "description": "Request message for the RemoveProductImageBackground method.",
+        "type": "object",
+        "id": "RemoveProductImageBackgroundRequest"
+      }
+    },
+    "servicePath": "",
+    "mtlsRootUrl": "https://merchantapi.mtls.googleapis.com/",
+    "fullyEncodeReservedExpansion": true,
+    "basePath": "",
+    "ownerName": "Google",
+    "ownerDomain": "google.com",
+    "protocol": "rest",
+    "parameters": {
+      "oauth_token": {
+        "type": "string",
+        "location": "query",
+        "description": "OAuth 2.0 token for the current user."
+      },
+      "key": {
+        "location": "query",
+        "type": "string",
+        "description": "API key. Your API key identifies your project and provides you with API access, quota, and reports. Required unless you provide an OAuth 2.0 token."
+      },
+      "quotaUser": {
+        "location": "query",
+        "type": "string",
+        "description": "Available to use for quota purposes for server-side applications. Can be any arbitrary string assigned to a user, but should not exceed 40 characters."
+      },
+      "access_token": {
+        "description": "OAuth access token.",
+        "type": "string",
+        "location": "query"
+      },
+      "callback": {
+        "location": "query",
+        "description": "JSONP",
+        "type": "string"
+      },
+      "uploadType": {
+        "type": "string",
+        "location": "query",
+        "description": "Legacy upload protocol for media (e.g. \"media\", \"multipart\")."
+      },
+      "alt": {
+        "enum": [
+          "json",
+          "media",
+          "proto"
+        ],
+        "default": "json",
+        "type": "string",
+        "enumDescriptions": [
+          "Responses with Content-Type of application/json",
+          "Media download with context-dependent Content-Type",
+          "Responses with Content-Type of application/x-protobuf"
+        ],
+        "description": "Data format for response.",
+        "location": "query"
+      },
+      "fields": {
+        "description": "Selector specifying which fields to include in a partial response.",
+        "location": "query",
+        "type": "string"
+      },
+      "upload_protocol": {
+        "description": "Upload protocol for media (e.g. \"raw\", \"multipart\").",
+        "type": "string",
+        "location": "query"
+      },
+      "$.xgafv": {
+        "type": "string",
+        "enumDescriptions": [
+          "v1 error format",
+          "v2 error format"
+        ],
+        "location": "query",
+        "description": "V1 error format.",
+        "enum": [
+          "1",
+          "2"
+        ]
+      },
+      "prettyPrint": {
+        "description": "Returns response with indentations and line breaks.",
+        "location": "query",
+        "default": "true",
+        "type": "boolean"
+      }
+    },
+    "icons": {
+      "x32": "http://www.google.com/images/icons/product/search-32.gif",
+      "x16": "http://www.google.com/images/icons/product/search-16.gif"
+    },
+    "revision": "20261205",
+    "canonicalName": "Merchant",
+    "id": "merchantapi:productstudio_v1alpha",
+    "version_module": true,
+    "title": "Merchant API",
+    "resources": {
+      "accounts": {
+        "resources": {
+          "textSuggestions": {
+            "methods": {
+              "generateProductTextSuggestions": {
+                "request": {
+                  "$ref": "GenerateProductTextSuggestionsRequest"
+                },
+                "httpMethod": "POST",
+                "parameters": {
+                  "name": {
+                    "pattern": "^accounts/[^/]+$",
+                    "description": "Required. The name of the account to generate text suggestions for. This acts as a container for the request and does not affect the generation itself, as this is a stateless API. Format: accounts/{account}",
+                    "type": "string",
+                    "location": "path",
+                    "required": true
+                  }
+                },
+                "scopes": [
+                  "https://www.googleapis.com/auth/content"
+                ],
+                "response": {
+                  "$ref": "GenerateProductTextSuggestionsResponse"
+                },
+                "flatPath": "productstudio/v1alpha/accounts/{accountsId}:generateProductTextSuggestions",
+                "path": "productstudio/v1alpha/{+name}:generateProductTextSuggestions",
+                "parameterOrder": [
+                  "name"
+                ],
+                "description": "GenerateProductTextSuggestions generates a set of candidate text completions (e.g., product titles, descriptions) based on provided product information. This endpoint leverages GenAI models to create suggestions for improving existing product text or generating new content.",
+                "id": "merchantapi.accounts.textSuggestions.generateProductTextSuggestions"
+              }
+            }
+          },
+          "generatedImages": {
+            "methods": {
+              "upscaleProductImage": {
+                "httpMethod": "POST",
+                "parameters": {
+                  "name": {
+                    "required": true,
+                    "description": "Required. The account for which to generate an image. This acts as a container for the request and does not affect the generation itself. Format: accounts/{account}",
+                    "pattern": "^accounts/[^/]+$",
+                    "location": "path",
+                    "type": "string"
+                  }
+                },
+                "request": {
+                  "$ref": "UpscaleProductImageRequest"
+                },
+                "description": "UpscaleProductImage generates a new image where the resolution of the original image is enhanced.",
+                "response": {
+                  "$ref": "UpscaleProductImageResponse"
+                },
+                "path": "productstudio/v1alpha/{+name}/generatedImages:upscaleProductImage",
+                "flatPath": "productstudio/v1alpha/accounts/{accountsId}/generatedImages:upscaleProductImage",
+                "parameterOrder": [
+                  "name"
+                ],
+                "scopes": [
+                  "https://www.googleapis.com/auth/content"
+                ],
+                "id": "merchantapi.accounts.generatedImages.upscaleProductImage"
+              },
+              "removeProductImageBackground": {
+                "request": {
+                  "$ref": "RemoveProductImageBackgroundRequest"
+                },
+                "response": {
+                  "$ref": "RemoveProductImageBackgroundResponse"
+                },
+                "id": "merchantapi.accounts.generatedImages.removeProductImageBackground",
+                "flatPath": "productstudio/v1alpha/accounts/{accountsId}/generatedImages:removeProductImageBackground",
+                "parameters": {
+                  "name": {
+                    "type": "string",
+                    "description": "Required. The account for which to generate an image. This acts as a container for the request and does not affect the generation itself. Format: accounts/{account}",
+                    "pattern": "^accounts/[^/]+$",
+                    "location": "path",
+                    "required": true
+                  }
+                },
+                "path": "productstudio/v1alpha/{+name}/generatedImages:removeProductImageBackground",
+                "httpMethod": "POST",
+                "parameterOrder": [
+                  "name"
+                ],
+                "scopes": [
+                  "https://www.googleapis.com/auth/content"
+                ],
+                "description": "RemoveProductImageBackground generates a new image where the background of the original image is removed."
+              },
+              "generateProductImageBackground": {
+                "description": "GenerateProductImageBackground generates a new image where the background of the original image is replaced by an AI generated scene based on provided product information and a text prompt.",
+                "request": {
+                  "$ref": "GenerateProductImageBackgroundRequest"
+                },
+                "response": {
+                  "$ref": "GenerateProductImageBackgroundResponse"
+                },
+                "flatPath": "productstudio/v1alpha/accounts/{accountsId}/generatedImages:generateProductImageBackground",
+                "id": "merchantapi.accounts.generatedImages.generateProductImageBackground",
+                "path": "productstudio/v1alpha/{+name}/generatedImages:generateProductImageBackground",
+                "httpMethod": "POST",
+                "parameters": {
+                  "name": {
+                    "pattern": "^accounts/[^/]+$",
+                    "description": "Required. The account for which to generate an image. This acts as a container for the request and does not affect the generation itself. Format: accounts/{account}",
+                    "type": "string",
+                    "location": "path",
+                    "required": true
+                  }
+                },
+                "scopes": [
+                  "https://www.googleapis.com/auth/content"
+                ],
+                "parameterOrder": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "documentationLink": "https://developers.google.com/merchant/api",
+    "version": "productstudio_v1alpha",
+    "rootUrl": "https://merchantapi.googleapis.com/"
+  }
+}

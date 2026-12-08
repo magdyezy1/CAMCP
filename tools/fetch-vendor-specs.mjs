@@ -21,6 +21,21 @@ const sources = {
   // document. Refresh it with `node tools/fetch-vendor-specs.mjs --refresh datamanager-v1` (a public Discovery GET),
   // review the difference and commit it with generated/vendor-routes.json, whose sourceIntegrity records its digest.
   'datamanager-v1': service('datamanager', 'v1'),
+  // Merchant API (R2.5 M15): one Discovery document per sub-API; reviews and product studio are published only as v1alpha.
+  'merchant-accounts-v1': service('merchantapi', 'accounts_v1'),
+  'merchant-products-v1': service('merchantapi', 'products_v1'),
+  'merchant-datasources-v1': service('merchantapi', 'datasources_v1'),
+  'merchant-reports-v1': service('merchantapi', 'reports_v1'),
+  'merchant-issueresolution-v1': service('merchantapi', 'issueresolution_v1'),
+  'merchant-inventories-v1': service('merchantapi', 'inventories_v1'),
+  'merchant-promotions-v1': service('merchantapi', 'promotions_v1'),
+  'merchant-quota-v1': service('merchantapi', 'quota_v1'),
+  'merchant-notifications-v1': service('merchantapi', 'notifications_v1'),
+  'merchant-lfp-v1': service('merchantapi', 'lfp_v1'),
+  'merchant-conversions-v1': service('merchantapi', 'conversions_v1'),
+  'merchant-ordertracking-v1': service('merchantapi', 'ordertracking_v1'),
+  'merchant-reviews-v1alpha': service('merchantapi', 'reviews_v1alpha'),
+  'merchant-productstudio-v1alpha': service('merchantapi', 'productstudio_v1alpha'),
   'criteo-retail-2026-07': 'https://api.criteo.com/2026-07/retailmedia/open-api-specifications.json',
   'reddit-v3': 'https://ads-api.reddit.com/api/v3/openapi.json',
 };
