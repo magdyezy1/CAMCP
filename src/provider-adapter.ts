@@ -2121,6 +2121,15 @@ export interface WriteReviewHooks {
    * choices), or undefined; refuses a replacement that would reset what it omits.
    */
   impact?(plan: CompiledRequest, state: unknown[]): JsonObject | undefined;
+  /**
+   * What the account row the review already read says about writing under it (r25-live63-fixes item 3, gate 63's live check of 2026-12-08: Meta
+   * accepted every create on an ad account reported UNSETTLED and refused every later edit and delete): notices ({effect, reason, next_action?}, as an
+   * impact's `notices`) when the row holds a status the provider lists as one in which it may refuse edits, or undefined. src/write-impact.ts adds
+   * them to whatever impact a family or the provider gives (or makes one of them alone), so the review shows them beside its other reasons. It reads
+   * nothing, refuses nothing and asks for no flag; a review whose state holds no account row (a node edit that reads only its node) gets none. Only
+   * where the provider documents the statuses: none of the others does.
+   */
+  accountNotices?(plan: CompiledRequest, state: readonly unknown[]): JsonObject[] | undefined;
   // A long request's parts under one approval (src/write-groups.ts splittableBatch).
   /**
    * The record list a request's payload is split along into parts of 25 under one approval (Google Ads' operations,

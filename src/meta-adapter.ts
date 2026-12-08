@@ -77,6 +77,7 @@ import {metaAdSetAudienceChoice} from './meta-contracts.js';
 import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
+import {metaAccountNotices} from './meta-account-status.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
 import {metaTargetingAsSent, metaTimesAsSent} from './meta-targeting-readback.js';
 import {
@@ -688,6 +689,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
       metaTargetingPatchImpact(plan, state) ??
       metaCreativeImpact(plan, state) ??
       servingChildImpact('meta', plan, state),
+    // r25-live63-fixes item 3: an ad account Meta reports in a status that may refuse edits and deletes (UNSETTLED, DISABLED, ...) is said in the review,
+    // joined to whatever impact a family or this provider gives; a notice only (src/meta-account-status.ts).
+    accountNotices: metaAccountNotices,
     // r25-snap-shapes item 4 (owner 2026-12-02): an ad set or ad created ACTIVE under parents the review reads ACTIVE asks for the spend flag.
     activatesUnderServingParent: activeUnderServingParent,
     // r25-m13-x-linkedin (owner 2026-11-19, on every provider the API allows): an ad set or ad created ACTIVE under a parent the review reads

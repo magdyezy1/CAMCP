@@ -44,6 +44,15 @@ Meta's v26.0 changelog (read 2026-09-29) adds behavior the SDK comparison cannot
 - Delivery estimates no longer return `daily_outcomes_curve`, `budget_guardrail` or `estimate_dau` (every version, since
   2026-10-27): a delivery_estimate read that names one in `fields` is refused with `META_FIELD_UNAVAILABLE`;
   `date_format` and root `?ids=` requests are refused.
+- Ad account status (gate 63's live check, 2026-12-08): an ad account Meta reported as UNSETTLED (`account_status` 3)
+  accepted every create and refused every later edit and delete, so what the check made could not be removed. The review of
+  a create or an account setting edit under an account whose `account_status` is 2 DISABLED, 3 UNSETTLED, 7
+  PENDING_RISK_REVIEW, 8 PENDING_SETTLEMENT, 100 PENDING_CLOSURE or 101 CLOSED carries the notice
+  `account_status_may_refuse_edits` (beside its other reasons, and in `creative_impact.notices`). Tell the user before they
+  rely on removing what a create makes. It asks for no flag and refuses nothing, and it costs no request: the edit or
+  delete of a campaign, ad set or ad reads no ad account, so its review has none. Meta's refusal itself (code 200, subcode
+  2490592 or 4841021) is `PROVIDER_ACCOUNT_NOT_WRITABLE`: the account's administrator or billing owner resolves the status
+  in Meta (billing or account quality); reauthorizing does not help. Its remedy says whether the write may have been applied.
 
 Advantage+ creative features (Meta's Standard Enhancements page, read 2026-10-08): from Marketing API v22.0 the
 `standard_enhancements` bundle is no longer switched on or off as a whole; a creative opts in to or out of each
