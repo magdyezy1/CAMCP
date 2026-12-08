@@ -659,6 +659,11 @@ const linkedinUrnId = (urn: unknown, kind: string) =>
   typeof urn === 'string' ? new RegExp('^urn:li:' + kind + ':(\\d{1,20})$').exec(urn)?.[1] : undefined;
 /** X's campaign values that never serve (r25-m13-x-linkedin): DRAFT beside PAUSED, which the level's `paused` names. */
 const xIdle = ['DRAFT'] as const;
+/** The line item or campaign of an X promotion as the family's own state holds it ({line_item, campaign}, src/x-creative-writes.ts): the record with this ID. */
+const xPromotionRow = (states: unknown[], key: 'line_item' | 'campaign', id: unknown): JsonObject | undefined => {
+  const row = states.map(s => (parentRecord(s) ? s[key] : undefined)).find(parentRecord);
+  return row && String(row.id) === String(id) ? row : undefined;
+};
 /**
  * The facts of shared rules (ARC-01 phase B, wave 4c round 6: they were branches of src/paused-parents.ts and
  * src/budget-units.ts), by provider ID, moved unchanged; each adapter takes its ID's entry. `pausedParents` reads a POST
@@ -860,8 +865,31 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
   // under ACTIVE ones with spend_change_confirmed (`serving: 'confirm'`, as every other platform); a campaign it could not read still refuses. One level
   // for the single route and for a batch's Create operations, which may name several campaigns: the parent row is the one reading of them all (any
   // unread campaign unread, else any serving one serving, else paused). X campaigns are no level: they start PAUSED, or ACTIVE with the flag.
+  // r25-x-promotion-paused (L4-08, owner Q26): a second level, a promotion (POST promoted_tweets). It is a create of a child X makes ACTIVE (its body names no status) under
+  // a line item and that line item's campaign, which the X creative family's own state reads: either read PAUSED or DRAFT covers it (no flag, no activation); under two ACTIVE
+  // ones, or one it could not read, the family keeps asking and activating as before, so the level has no `serving: 'confirm'` (its own flag and message stay).
   x: {
     pausedParents: plan => {
+      if (/^\/12\/accounts\/[^/]+\/promoted_tweets$/.test(plan.path))
+        return {
+          child: 'promoted Tweet',
+          parent: 'line item',
+          field: 'entity_status',
+          active: 'ACTIVE',
+          paused: 'PAUSED',
+          idle: xIdle,
+          statuses: () => ['ACTIVE'],
+          parentRow: (body, states) => xPromotionRow(states, 'line_item', body.line_item_id),
+          // `read` is never called: the creative family's own state reads the campaign (family.state skips write-review's follow-up read).
+          campaign: {
+            id: parent => parent.campaign_id,
+            read: (parentRead, id) => ({
+              ...parentRead,
+              path: parentRead.path.replace(/\/line_items\/[^/]+$/, '/campaigns/' + id),
+            }),
+            row: (states, id) => xPromotionRow(states, 'campaign', id),
+          },
+        };
       const batch = /^\/12\/batch\/accounts\/[^/]+\/line_items$/.test(plan.path);
       if (!batch && !/^\/12\/accounts\/[^/]+\/line_items$/.test(plan.path)) return undefined;
       const creates = (): JsonObject[] =>

@@ -3,6 +3,7 @@ import {assertNoMethodOverride} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal, stateReadOf} from './family-kit.js';
+import {pausedParentCover} from './paused-parents.js';
 import {stable, sha256} from './security.js';
 import {xAccountState} from './x-identity-state.js';
 import type {CompiledRequest, JsonObject} from './types.js';
@@ -44,6 +45,7 @@ const legacyFields: Record<string, string[]> = {
 const writeOnly = ['poster_media_key', 'unlocked_image_media_key', 'unlocked_video_media_key'];
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail: OneCodeRefusal = familyCodeError('X_CREATIVE_STATE_UNVERIFIED');
+const notFound = (e: unknown) => e instanceof MirrorError && e.code === 'UPSTREAM_ERROR' && e.status === 404;
 type Kind =
   'card_create' | 'card_update' | 'card_delete' | 'tweet_create' | 'tweet_rename' | 'library_create' | 'promotion';
 export function xCreativeKind(p: CompiledRequest): Kind | undefined {
@@ -74,7 +76,7 @@ export const xPromotion = (p: CompiledRequest) => xCreativeKind(p) === 'promotio
 export function xCreativeWarnings(p: CompiledRequest): string[] {
   if (xPromotion(p))
     return [
-      'X promotion creates an ACTIVE association and may serve immediately under an active line item/campaign. There is no qualified paused promotion or promotion-update contract. Keep the nullcast Tweet unpromoted to stage it. Execution requires spend_change_confirmed=true.',
+      'X promotion creates an ACTIVE association and may serve immediately under an active line item/campaign. There is no qualified paused promotion or promotion-update contract. Keep the nullcast Tweet unpromoted to stage it. Execution requires spend_change_confirmed=true, unless the review reads the line item or its campaign PAUSED or DRAFT: nothing serves under one, so it asks no flag and counts as no activation.',
     ];
   if (xCreativeEdit(p))
     return [
@@ -381,8 +383,17 @@ export function xReader(p: CompiledRequest, send: Read) {
     }
     throw new MirrorError('X_CREATIVE_DISCOVERY_LIMIT', 'Creative discovery exceeded the page limit.');
   };
-  const single = async (suffix: string, id: string, key = 'id', withDeleted = false) => {
-    const d = await data(suffix, withDeleted ? {with_deleted: true} : {}),
+  // r25-x-promotion-paused (the lead's Risk 3, as src/x-entity-batches.ts reads a campaign): X documents `with_draft` (default false) for lists and says
+  // nothing of drafts on a read by ID, so a parent (`draft`) this read does not find is asked for once more with it, and a DRAFT line item or campaign, which
+  // serves nothing, is found whichever way the read treats drafts. A failure of that second read keeps the first answer, so the review is never worse off.
+  const single = async (suffix: string, id: string, key = 'id', withDeleted = false, draft = false) => {
+    const query: JsonObject = withDeleted ? {with_deleted: true} : {},
+      d = await data(suffix, query).catch(e => {
+        if (!draft || !notFound(e)) throw e;
+        return data(suffix, {...query, with_draft: true}).catch(() => {
+          throw e;
+        });
+      }),
       row = /^\/cards\/(?:(?:poll|image_conversation|video_conversation)\/)?[a-z0-9]+$/.test(suffix)
         ? oneCard(d.data)
         : d.data;
@@ -548,12 +559,12 @@ export async function readXCreativeState(p: CompiledRequest, send: Read): Promis
     states.push({card: cards[0], promotable_user: b.as_user_id});
   }
   if (kind === 'promotion') {
-    const parent = await read.single('/line_items/' + b.line_item_id, b.line_item_id);
+    const parent = await read.single('/line_items/' + b.line_item_id, b.line_item_id, 'id', false, true);
     if (typeof parent.campaign_id !== 'string' || !native.test(parent.campaign_id))
       fail('X did not identify the parent campaign.');
     states.push({
       line_item: parent,
-      campaign: await read.single('/campaigns/' + parent.campaign_id, parent.campaign_id),
+      campaign: await read.single('/campaigns/' + parent.campaign_id, parent.campaign_id, 'id', false, true),
     });
     const tweets = await read.tweets(b.tweet_ids.split(','));
     states.push({tweets: tweets.map(tweetView).sort((a, b) => a.id_str!.localeCompare(b.id_str!))});
@@ -673,7 +684,7 @@ export function xCreativeImpact(
     automatic_repromotion: false,
     warning: xCreativeWarnings(p)[0],
     recovery_requirement:
-      'Read each line item first. Re-promote only confirmed missing associations after a fresh review and spend confirmation. Original promoted IDs and vendor idempotence are not guaranteed.',
+      'Read each line item first. Re-promote only confirmed missing associations after a fresh review and, where that review asks for one, spend confirmation. Original promoted IDs and vendor idempotence are not guaranteed.',
   };
   if (usage.length && !override)
     throw new MirrorError(
@@ -821,6 +832,20 @@ export async function verifyXCreative(
   };
 }
 
+/**
+ * r25-x-promotion-paused (L4-08, owner Q26): why a promotion whose line item or campaign the review reads PAUSED or DRAFT asks no spend flag and is no
+ * activation (src/paused-parents.ts `pausedParentCover`, the one rule). Undefined for every other request: its flag and activation stay as they were.
+ */
+function xPromotionImpact(p: CompiledRequest, states: unknown[]): JsonObject | undefined {
+  if (!xPromotion(p) || !pausedParentCover(p, states)) return;
+  return {
+    provider: 'x',
+    may_affect_serving: false,
+    effect:
+      'Creates the promoted Tweet association(s) ACTIVE, but the review reads their line item or its campaign PAUSED or DRAFT, so nothing it promotes serves until a reviewed update enables it.',
+  };
+}
+
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const xCreativeFamily: ReviewedFamily = defineFamily({
   name: 'x_creatives',
@@ -836,7 +861,7 @@ export const xCreativeFamily: ReviewedFamily = defineFamily({
     readXCreativeState(plan, readers.guarded('Creative dependency checks must be read-only.').read),
   impact: (plan, state, review) => {
     const x = xCreativeImpact(plan, state, review.creativeEditConfirmed, review.connectionId);
-    return x && {provider: 'x', ...x};
+    return x ? {provider: 'x', ...x} : xPromotionImpact(plan, state);
   },
   outcome: xCreativeOutcome,
   verify: async (plan, v) => {
@@ -848,12 +873,15 @@ export const xCreativeFamily: ReviewedFamily = defineFamily({
     }
     return {status: verified.status, checks: verified.checks};
   },
+  // r25-x-promotion-paused (L4-08, owner Q26): a promotion under a line item or campaign the review reads PAUSED or DRAFT never gets here (X's
+  // `writes.pausedChildCreation` answers first, src/preflight.ts), so this asks for one under ACTIVE parents, one whose parent could not be read, and with no state.
   spendConfirmation: {
     needed: plan => xPromotion(plan),
     message:
       'X promotion may serve immediately. Review the parent delivery state and provide spend_change_confirmed=true.',
   },
-  activates: plan => !!xPromotion(plan),
+  // The owner's allow_activation=false refuses a promotion on the same terms: not one under a PAUSED or DRAFT parent (Q26), always when the review reads no such parent.
+  activates: (plan, before) => !!xPromotion(plan) && !pausedParentCover(plan, Array.isArray(before) ? before : []),
   destructive: plan => !!xCreativeEdit(plan),
   warnings: plan => xCreativeWarnings(plan),
   creativeEditConfirmation: plan => !!xCreativeEdit(plan),

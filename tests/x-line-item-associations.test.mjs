@@ -6,6 +6,7 @@ import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
  * Promoted accounts, media creatives and scheduled promoted Tweets of X Ads line items, Ads API v12 (Campaign Management
@@ -144,6 +145,8 @@ function setup(mode = '') {
     },
   };
   const calls = [];
+  // r25-x-promotion-paused (with_draft): a DRAFT line item or campaign the plain read by ID does not find, as X may answer, and X rejecting the with_draft parameter itself.
+  const controls = {hideDrafts: false, rejectDraftParam: false, badRead: false};
   let writes = 0,
     next = 5;
   const transport = new NativeTransport(async (url, init) => {
@@ -164,7 +167,22 @@ function setup(mode = '') {
       if (suffix === '/promotable_users') return reply(users);
       let m = /^\/(line_items|campaigns|account_media|scheduled_tweets)\/(\w+)$/.exec(suffix);
       if (m) {
-        const src = {line_items: lines, campaigns, account_media: media, scheduled_tweets: scheduled}[m[1]];
+        const src = {line_items: lines, campaigns, account_media: media, scheduled_tweets: scheduled}[m[1]],
+          draft = u.searchParams.get('with_draft') === 'true';
+        if (draft && controls.rejectDraftParam)
+          return Response.json(
+            {
+              errors: [{code: 'INVALID_PARAMETER', message: 'with_draft is not a parameter of this read'}],
+              request: {params: {}},
+            },
+            {status: 400},
+          );
+        if (controls.badRead && !draft && m[1] === 'line_items')
+          return Response.json(
+            {errors: [{code: 'INVALID_PARAMETER', message: 'The read is not valid'}], request: {params: {}}},
+            {status: 400},
+          );
+        if (controls.hideDrafts && src[m[2]]?.entity_status === 'DRAFT' && !draft) return missing();
         return src[m[2]] ? reply(src[m[2]]) : missing();
       }
       m = /^\/(promoted_accounts|media_creatives|scheduled_promoted_tweets)(?:\/(\w+))?$/.exec(suffix);
@@ -224,7 +242,7 @@ function setup(mode = '') {
       actor,
     );
   const verify = p => service.call('amcp_campaign', {action: 'verify', review_id: p.data.review_id}, actor);
-  return {store, calls, rows, prepare, execute, verify, writes: () => writes};
+  return {store, calls, rows, lines, campaigns, controls, prepare, execute, verify, writes: () => writes};
 }
 const ok = r => {
   assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
@@ -284,6 +302,8 @@ test('preroll and banner media creatives follow the landing URL rules, are creat
       ).error?.message ?? '',
       /preroll call to action/,
     );
+    // r25-x-promotion-paused: a media creative under a PAUSED line item is no activation (the tests below); this one is about a line item that serves.
+    x.lines.clicks.entity_status = 'ACTIVE';
     saveSpendPolicy(x.store, admin, {gateway, account_id: account, confirmed: true, policy: {allow_activation: false}});
     assert.equal(
       (await x.prepare(actions.media, {line_item_id: 'clicks', account_media_id: 'm1'})).error?.code,
@@ -299,6 +319,8 @@ test('a scheduled Tweet is promoted once after confirmation and verifies; publis
   try {
     // r25-approval-modes: this test is about the spending gate; the default is never.
     saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    // r25-x-promotion-paused: the gate is asked under a line item that serves; under a PAUSED one (the fixture's) it asks nothing (the tests below).
+    x.lines.tweets.entity_status = 'ACTIVE';
     const p = ok(await x.prepare(actions.schedule, {line_item_id: 'tweets', scheduled_tweet_id: '870358555227860992'})),
       impact = p.data.creative_impact;
     assert.equal(impact.scope, 'scheduled_promoted_tweets');
@@ -437,5 +459,276 @@ test('a receipt for another line item is a failure that is never resubmitted, an
     assert.equal(rows.length, 1, action);
     assert.equal(rows[0].status, 'reviewed_write_family', action);
     assert.equal(rows[0].family, 'x_line_item_associations', action);
+  }
+});
+
+// R2.5 r25-x-promotion-paused (L4-08, owner Q26; the lead's Risk 4: the rule applies wherever the API allows): a new association is created ACTIVE, so it asks for
+// spend_change_confirmed and counts as an activation only under a line item AND a campaign that both read ACTIVE. Under one the review reads PAUSED or DRAFT nothing it
+// creates serves; under one whose status the review did not read, it asks and activates as it always did. A removal asks no flag, under any parent, as before.
+const creates = {
+  'promoted account': [actions.promote, {line_item_id: 'follow', user_id: '756201191646691328'}, 'follow'],
+  'media creative': [actions.media, {line_item_id: 'clicks', account_media_id: 'm1'}, 'clicks'],
+  'scheduled promoted Tweet': [
+    actions.schedule,
+    {line_item_id: 'tweets', scheduled_tweet_id: '870358555227860992'},
+    'tweets',
+  ],
+};
+const spending = x =>
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+const noActivation = {gateway, account_id: account, confirmed: true, policy: {allow_activation: false}};
+const parents = (x, line, status, campaign) => {
+  x.lines[line].entity_status = status;
+  x.campaigns.camp1.entity_status = campaign;
+};
+const asksFlag = p => p.data.execute_requirements.spend_change_confirmed;
+const idle = [
+  ['a PAUSED line item', 'PAUSED', 'ACTIVE'],
+  ['an ACTIVE line item under a PAUSED campaign', 'ACTIVE', 'PAUSED'],
+  ['a DRAFT line item', 'DRAFT', 'ACTIVE'],
+  ['an ACTIVE line item under a DRAFT campaign', 'ACTIVE', 'DRAFT'],
+  // One parent read idle covers the create whatever the other says (the shared rule's reading, src/paused-parents.ts).
+  ['a PAUSED line item whose campaign status was not given', 'PAUSED', undefined],
+];
+const unread = [
+  ['a line item whose status was not given', undefined, 'ACTIVE'],
+  ['a campaign whose status was not given', 'ACTIVE', undefined],
+  ['a campaign with a status AMCP does not know', 'ACTIVE', 'ARCHIVED'],
+];
+const reads = (x, resource) =>
+  x.calls.filter(c => c.method === 'GET' && c.path.endsWith(resource)).map(c => c.query.with_draft);
+
+for (const [what, [action, payload, line]] of Object.entries(creates))
+  for (const [name, status, campaign] of idle)
+    test('a ' + what + ' under ' + name + ' asks for no spend flag, says why, and is created once', async () => {
+      const x = setup();
+      try {
+        spending(x);
+        parents(x, line, status, campaign);
+        const p = ok(await x.prepare(action, payload));
+        assert.equal(asksFlag(p), false, JSON.stringify(p.data.execute_requirements));
+        assert.equal(p.data.creative_impact.may_affect_serving, false);
+        assert.match(p.data.creative_impact.effect, /PAUSED or DRAFT, so nothing it creates serves/);
+        ok(await x.execute(p));
+        assert.equal(x.writes(), 1);
+        assert.equal(ok(await x.verify(p)).data.status, 'verified');
+      } finally {
+        x.store.close();
+      }
+    });
+
+for (const [what, [action, payload, line]] of Object.entries(creates))
+  test(
+    'a ' +
+      what +
+      ' under an ACTIVE line item and campaign still asks for the spend flag: execute without it is refused and nothing is sent',
+    async () => {
+      const x = setup();
+      try {
+        spending(x);
+        parents(x, line, 'ACTIVE', 'ACTIVE');
+        const p = ok(await x.prepare(action, payload));
+        assert.equal(asksFlag(p), true, JSON.stringify(p.data.execute_requirements));
+        assertRefused(await x.execute(p), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+        ok(await x.execute(p, {spend_change_confirmed: true}));
+        assert.equal(x.writes(), 1);
+      } finally {
+        x.store.close();
+      }
+    },
+  );
+
+for (const [name, status, campaign] of unread)
+  test('an association under ' + name + ' keeps asking for the spend flag and counting as an activation', async () => {
+    for (const [what, [action, payload, line]] of Object.entries(creates)) {
+      const x = setup();
+      try {
+        spending(x);
+        parents(x, line, status, campaign);
+        const p = ok(await x.prepare(action, payload));
+        assert.equal(asksFlag(p), true, what + ': ' + JSON.stringify(p.data.execute_requirements));
+        assertRefused(await x.execute(p), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+        saveSpendPolicy(x.store, admin, noActivation);
+        assertRefused(await x.prepare(action, payload), 'POLICY_ACTIVATION_FORBIDDEN', {writes: x.writes});
+      } finally {
+        x.store.close();
+      }
+    }
+  });
+
+test('allow_activation false lets an association under a PAUSED or DRAFT parent through and refuses one under ACTIVE parents', async () => {
+  for (const [what, [action, payload, line]] of Object.entries(creates)) {
+    for (const [name, status, campaign] of idle) {
+      const x = setup();
+      try {
+        saveSpendPolicy(x.store, admin, noActivation);
+        parents(x, line, status, campaign);
+        ok(await x.execute(ok(await x.prepare(action, payload))));
+        assert.equal(x.writes(), 1, what + ' under ' + name);
+      } finally {
+        x.store.close();
+      }
+    }
+    const x = setup();
+    try {
+      saveSpendPolicy(x.store, admin, noActivation);
+      parents(x, line, 'ACTIVE', 'ACTIVE');
+      assertRefused(await x.prepare(action, payload), 'POLICY_ACTIVATION_FORBIDDEN', {writes: x.writes});
+    } finally {
+      x.store.close();
+    }
+  }
+});
+
+test('an association reviewed under a PAUSED or DRAFT parent fails with STATE_CHANGED once its parents read ACTIVE, flag or not', async () => {
+  for (const [what, [action, payload, line]] of Object.entries(creates))
+    for (const [name, status, campaign] of idle) {
+      const x = setup();
+      try {
+        spending(x);
+        parents(x, line, status, campaign);
+        const p = ok(await x.prepare(action, payload));
+        assert.equal(asksFlag(p), false, what + ' under ' + name);
+        parents(x, line, 'ACTIVE', 'ACTIVE');
+        for (const extra of [{}, {spend_change_confirmed: true}]) {
+          const changed = await x.execute(p, extra);
+          assertRefused(changed, 'STATE_CHANGED', {writes: x.writes});
+          assert.match(JSON.stringify(changed.error.details.changed_fields), /status/, what + ' under ' + name);
+        }
+      } finally {
+        x.store.close();
+      }
+    }
+});
+
+test('removing an association asks for no spend flag under ACTIVE or PAUSED parents, as before', async () => {
+  const removals = [
+    [actions.unpromote, {promoted_account_id: 'pa1'}, 'follow'],
+    [actions.unmedia, {media_creative_id: 'mc1'}, 'video'],
+    [actions.unschedule, {scheduled_promoted_tweet_id: 'spt1'}, 'tweets'],
+  ];
+  for (const [action, params, line] of removals)
+    for (const [status, campaign] of [
+      ['ACTIVE', 'ACTIVE'],
+      ['PAUSED', 'ACTIVE'],
+    ]) {
+      const x = setup();
+      try {
+        spending(x);
+        parents(x, line, status, campaign);
+        const p = ok(await x.prepare(action, undefined, params));
+        assert.equal(
+          asksFlag(p),
+          false,
+          action + ' under ' + status + ': ' + JSON.stringify(p.data.execute_requirements),
+        );
+        ok(await x.execute(p));
+        assert.equal(x.writes(), 1);
+      } finally {
+        x.store.close();
+      }
+    }
+});
+
+// The lead's Risk 3 and 4 (r25-x-promotion-paused): X documents `with_draft` (default false) for lists and says nothing of drafts on a read by ID (the batch family asks for a
+// campaign once more with it, src/x-entity-batches.ts), so a DRAFT line item or campaign the plain read does not find (404) is read again with it, once, and still covers.
+for (const [name, lineStatus, campaignStatus, hidden, other] of [
+  ['line item', 'DRAFT', 'ACTIVE', '/line_items/follow', '/campaigns/camp1'],
+  ['campaign', 'ACTIVE', 'DRAFT', '/campaigns/camp1', '/line_items/follow'],
+])
+  test(
+    'a DRAFT ' +
+      name +
+      ' that the plain read by ID does not find is read again with with_draft, and still covers the association',
+    async () => {
+      const x = setup();
+      try {
+        spending(x);
+        x.controls.hideDrafts = true;
+        parents(x, 'follow', lineStatus, campaignStatus);
+        const p = ok(await x.prepare(...creates['promoted account'].slice(0, 2)));
+        assert.deepEqual(reads(x, hidden), [undefined, 'true']);
+        assert.deepEqual(reads(x, other), [undefined]);
+        assert.equal(asksFlag(p), false, JSON.stringify(p.data.execute_requirements));
+        ok(await x.execute(p));
+        assert.equal(x.writes(), 1);
+      } finally {
+        x.store.close();
+      }
+    },
+  );
+
+test('a line item and campaign that the plain read finds are read once each, without with_draft', async () => {
+  const x = setup();
+  try {
+    x.controls.hideDrafts = true;
+    parents(x, 'follow', 'PAUSED', 'ACTIVE');
+    ok(await x.prepare(...creates['promoted account'].slice(0, 2)));
+    assert.deepEqual(reads(x, '/line_items/follow'), [undefined]);
+    assert.deepEqual(reads(x, '/campaigns/camp1'), [undefined]);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a line item that X finds neither with nor without with_draft is refused as before, after the one retry, and nothing is sent', async () => {
+  const x = setup();
+  try {
+    assertRefused(await x.prepare(actions.promote, {line_item_id: 'nosuch', user_id: '12345'}), 'UPSTREAM_ERROR', {
+      writes: x.writes,
+      message: /HTTP 404/,
+    });
+    assert.deepEqual(reads(x, '/line_items/nosuch'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a read that fails with something other than not found is not read again with with_draft, and nothing is sent', async () => {
+  const x = setup();
+  try {
+    x.controls.badRead = true;
+    assertRefused(await x.prepare(...creates['promoted account'].slice(0, 2)), 'UPSTREAM_ERROR', {
+      writes: x.writes,
+      message: /HTTP 400/,
+    });
+    assert.deepEqual(reads(x, '/line_items/follow'), [undefined]);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a with_draft that X rejects leaves the first answer, so a hidden DRAFT line item is refused as it was and nothing is sent', async () => {
+  const x = setup();
+  try {
+    x.controls.hideDrafts = true;
+    x.controls.rejectDraftParam = true;
+    parents(x, 'follow', 'DRAFT', 'ACTIVE');
+    assertRefused(await x.prepare(...creates['promoted account'].slice(0, 2)), 'UPSTREAM_ERROR', {
+      writes: x.writes,
+      message: /HTTP 404/,
+    });
+    assert.deepEqual(reads(x, '/line_items/follow'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a hidden DRAFT line item that was reviewed covered and then reads ACTIVE fails with STATE_CHANGED, flag or not, and nothing is sent', async () => {
+  const x = setup();
+  try {
+    spending(x);
+    x.controls.hideDrafts = true;
+    parents(x, 'follow', 'DRAFT', 'ACTIVE');
+    const p = ok(await x.prepare(...creates['promoted account'].slice(0, 2)));
+    assert.equal(asksFlag(p), false, JSON.stringify(p.data.execute_requirements));
+    parents(x, 'follow', 'ACTIVE', 'ACTIVE');
+    for (const extra of [{}, {spend_change_confirmed: true}]) {
+      const changed = await x.execute(p, extra);
+      assertRefused(changed, 'STATE_CHANGED', {writes: x.writes});
+      assert.match(JSON.stringify(changed.error.details.changed_fields), /status/);
+    }
+  } finally {
+    x.store.close();
   }
 });

@@ -11,7 +11,9 @@ import {NativeTransport, oauth1} from '../src/transport.js';
 import {WriteVerifier} from '../src/write-verification.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {xCreativeOutcome, xReader} from '../src/x-creative-writes.js';
-import type {Actor, JsonObject} from '../src/types.js';
+import {pausedParentCover} from '../src/paused-parents.js';
+import type {Actor, CompiledRequest, JsonObject} from '../src/types.js';
+import {assertRefused} from './helpers/assert-refused.js';
 
 const gateway = 'x_ads_native_action',
   account = '123',
@@ -81,10 +83,12 @@ function fixture(file = ':memory:') {
     tweets = new Map<string, JsonObject>(),
     library = new Map<string, JsonObject>(),
     ads: JsonObject[] = [];
-  const items = [
+  const items: JsonObject[] = [
     {id: 'line1', campaign_id: 'campaign1', entity_status: 'ACTIVE'},
     {id: 'line2', campaign_id: 'campaign1', entity_status: 'PAUSED'},
   ];
+  // r25-x-promotion-paused: the campaign of both line items, which a test may pause, draft, blank or take away.
+  const campaigns = new Map<string, JsonObject>([['campaign1', {id: 'campaign1', entity_status: 'ACTIVE'}]]);
   const calls: {method: string; path: string; query: JsonObject; body: JsonObject; type: string | null}[] = [];
   const controls = {
     linePages: false,
@@ -96,6 +100,12 @@ function fixture(file = ':memory:') {
     cardArray: true,
     readHook: undefined as (() => void) | undefined,
     metrics: 0,
+    // r25-x-promotion-paused (with_draft): a DRAFT line item or campaign the plain read by ID does not find, as X may answer; a row that is not there
+    // at all answers 404 (not an empty 200); and X rejecting the with_draft parameter itself.
+    hideDrafts: false,
+    missing404: false,
+    rejectDraftParam: false,
+    badRead: false,
   };
   const seed = () => {
     library.set(mediaKey, {
@@ -186,9 +196,20 @@ function fixture(file = ':memory:') {
               next_cursor: controls.repeatCursor || !url.searchParams.has('cursor') ? 'next' : null,
             })
           : Response.json({data: items});
-      if (suffix.startsWith('/line_items/'))
-        return Response.json({data: items.find(i => i.id === suffix.split('/').at(-1))});
-      if (suffix === '/campaigns/campaign1') return Response.json({data: {id: 'campaign1', entity_status: 'ACTIVE'}});
+      if (suffix.startsWith('/line_items/') || suffix.startsWith('/campaigns/')) {
+        const id = suffix.split('/').at(-1)!,
+          row = suffix.startsWith('/line_items/') ? items.find(i => i.id === id) : campaigns.get(id),
+          draft = url.searchParams.get('with_draft') === 'true',
+          answer = (status: number, code: string, message: string) =>
+            Response.json({errors: [{code, message}], request: {params: {}}}, {status});
+        if (draft && controls.rejectDraftParam)
+          return answer(400, 'INVALID_PARAMETER', 'with_draft is not a parameter of this read');
+        if (controls.badRead && !draft) return answer(400, 'INVALID_PARAMETER', 'The read is not valid');
+        if (controls.hideDrafts && row?.entity_status === 'DRAFT' && !draft)
+          return answer(404, 'NOT_FOUND', 'Not found');
+        if (controls.missing404 && !row) return answer(404, 'NOT_FOUND', 'Not found');
+        return Response.json({data: row});
+      }
       if (suffix === '/promoted_tweets') {
         if (controls.failList)
           return Response.json({
@@ -313,6 +334,7 @@ function fixture(file = ':memory:') {
     library,
     ads,
     items,
+    campaigns,
     seed,
     prepare,
     execute,
@@ -917,6 +939,274 @@ test('durable X campaign plans preflight symbolic media/card IDs and execute onl
     assert.equal(latest.state, 'complete');
     assert.equal(x.ads.length, 1);
     assert.equal(x.calls.filter(c => c.path.endsWith('/cards') && c.method === 'POST').length, 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+// R2.5 r25-x-promotion-paused (L4-08, owner Q26; the shared paused-parent rule, src/paused-parents.ts): a promotion creates its association ACTIVE, so it asks for
+// spend_change_confirmed and counts as an activation only under a line item AND a campaign that both read ACTIVE. Under one read PAUSED or DRAFT nothing it
+// promotes serves; under one whose status the review did not read, it asks and activates as it always did. The fixture's line1 is the line item reviewed.
+const parents = (x: ReturnType<typeof fixture>, line: unknown, campaign: unknown) => {
+  x.items[0]!.entity_status = line;
+  x.campaigns.get('campaign1')!.entity_status = campaign;
+};
+const asksFlag = (review: JsonObject) => review.execute_requirements.spend_change_confirmed;
+const noActivation = {gateway, account_id: account, confirmed: true, policy: {allow_activation: false}};
+const covered = [
+  ['a PAUSED line item', 'PAUSED', 'ACTIVE'],
+  ['an ACTIVE line item under a PAUSED campaign', 'ACTIVE', 'PAUSED'],
+  ['a DRAFT line item', 'DRAFT', 'ACTIVE'],
+  ['an ACTIVE line item under a DRAFT campaign', 'ACTIVE', 'DRAFT'],
+  // One parent read idle covers the promotion whatever the other says: nothing under a PAUSED line item serves (the shared rule's reading).
+  ['a PAUSED line item whose campaign status was not given', 'PAUSED', undefined],
+] as const;
+const unread = [
+  ['a line item whose status was not given', undefined, 'ACTIVE'],
+  ['a campaign whose status was not given', 'ACTIVE', undefined],
+  ['a campaign with a status AMCP does not know', 'ACTIVE', 'ARCHIVED'],
+] as const;
+
+for (const [name, line, campaign] of covered)
+  test('a promotion under ' + name + ' asks for no spend flag, says why, and is sent once', async () => {
+    const x = fixture();
+    try {
+      x.seed();
+      parents(x, line, campaign);
+      const review = await prepared(x.prepare(promotion));
+      assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+      assert.equal(review.creative_impact.may_affect_serving, false);
+      assert.match(review.creative_impact.effect, /PAUSED or DRAFT, so nothing it promotes serves/);
+      assert.match(review.request.warnings.join(' '), /asks no flag and counts as no activation/);
+      succeeded(await x.execute(review));
+      assert.equal(x.writes().length, 1);
+      assert.equal((await x.verify(review)).status, 'verified');
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('a promotion under an ACTIVE line item and campaign still asks for the spend flag: execute without it is refused and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    const review = await prepared(x.prepare(promotion));
+    assert.equal(asksFlag(review), true, JSON.stringify(review.execute_requirements));
+    assertRefused(await x.execute(review), 'SPEND_CONFIRMATION_REQUIRED', {
+      writes: () => x.writes().length,
+      message: /X promotion may serve immediately/,
+    });
+    succeeded(await x.execute(review, {spend_change_confirmed: true}));
+    assert.equal(x.writes().length, 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+for (const [name, line, campaign] of unread)
+  test('a promotion under ' + name + ' keeps asking for the spend flag and counting as an activation', async () => {
+    const x = fixture();
+    try {
+      x.seed();
+      parents(x, line, campaign);
+      const review = await prepared(x.prepare(promotion));
+      assert.equal(asksFlag(review), true, JSON.stringify(review.execute_requirements));
+      assert.equal(review.creative_impact, undefined);
+      assertRefused(await x.execute(review), 'SPEND_CONFIRMATION_REQUIRED', {writes: () => x.writes().length});
+      saveSpendPolicy(x.store, admin, noActivation);
+      assertRefused(await x.prepare(promotion), 'POLICY_ACTIVATION_FORBIDDEN', {writes: () => x.writes().length});
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('allow_activation false lets a promotion under a PAUSED or DRAFT parent through and refuses one under ACTIVE parents', async () => {
+  for (const [name, line, campaign] of covered) {
+    const x = fixture();
+    try {
+      x.seed();
+      saveSpendPolicy(x.store, admin, noActivation);
+      parents(x, line, campaign);
+      succeeded(await x.execute(await prepared(x.prepare(promotion))));
+      assert.equal(x.writes().length, 1, name);
+    } finally {
+      x.store.close();
+    }
+  }
+  const x = fixture();
+  try {
+    x.seed();
+    saveSpendPolicy(x.store, admin, noActivation);
+    assertRefused(await x.prepare(promotion), 'POLICY_ACTIVATION_FORBIDDEN', {writes: () => x.writes().length});
+  } finally {
+    x.store.close();
+  }
+});
+
+for (const [name, line, campaign] of covered)
+  test('a promotion reviewed under ' + name + ' fails with STATE_CHANGED once its parents read ACTIVE', async () => {
+    const x = fixture();
+    try {
+      x.seed();
+      parents(x, line, campaign);
+      const review = await prepared(x.prepare(promotion));
+      assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+      parents(x, 'ACTIVE', 'ACTIVE');
+      for (const extra of [{}, {spend_change_confirmed: true}]) {
+        const changed = await x.execute(review, extra);
+        assertRefused(changed, 'STATE_CHANGED', {writes: () => x.writes().length});
+        assert.match(JSON.stringify(changed.error.details.changed_fields), /entity_status/);
+      }
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('a promotion whose line item or campaign X does not return is refused at prepare, as before, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    const missing = await x.prepare({...promotion, payload: {...promotion.payload, line_item_id: 'missing'}});
+    assertRefused(missing, 'X_CREATIVE_STATE_UNVERIFIED', {writes: () => x.writes().length});
+    x.campaigns.clear();
+    assertRefused(await x.prepare(promotion), 'X_CREATIVE_STATE_UNVERIFIED', {writes: () => x.writes().length});
+  } finally {
+    x.store.close();
+  }
+});
+
+// The reader refuses a row of another ID before the level sees it, so only the level itself can show that it answers for the line item and the campaign the request
+// names and for no other row of the state (src/provider-adapters.ts `xPromotionRow`).
+test('the promotion level reads only the line item and the campaign the request names', () => {
+  const plan = {
+    gateway,
+    method: 'POST',
+    path: prefix + '/promoted_tweets',
+    body: {line_item_id: 'line1', tweet_ids: tweetId},
+  } as unknown as CompiledRequest;
+  const state = (line: JsonObject, campaign: JsonObject) => [
+    {line_item: {campaign_id: 'campaign1', ...line}, campaign},
+  ];
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line1', entity_status: 'PAUSED'}, {id: 'campaign1', entity_status: 'ACTIVE'})),
+    true,
+  );
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line1', entity_status: 'ACTIVE'}, {id: 'campaign1', entity_status: 'PAUSED'})),
+    true,
+  );
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line9', entity_status: 'PAUSED'}, {id: 'campaign1', entity_status: 'ACTIVE'})),
+    false,
+  );
+  assert.equal(
+    pausedParentCover(plan, state({id: 'line1', entity_status: 'ACTIVE'}, {id: 'campaign9', entity_status: 'PAUSED'})),
+    false,
+  );
+});
+
+// The lead's Risk 3 (r25-x-promotion-paused): X documents `with_draft` (default false) for lists and says nothing of drafts on a read by ID (the batch family asks for
+// a campaign once more with it, src/x-entity-batches.ts), so a DRAFT line item or campaign the plain read does not find is read again with it, once, and still covers.
+const withDraft = (x: ReturnType<typeof fixture>, resource: string) =>
+  x.calls.filter(c => c.method === 'GET' && c.path.endsWith(resource)).map(c => c.query.with_draft);
+
+for (const [name, line, campaign, hidden, other] of [
+  ['line item', 'DRAFT', 'ACTIVE', '/line_items/line1', '/campaigns/campaign1'],
+  ['campaign', 'ACTIVE', 'DRAFT', '/campaigns/campaign1', '/line_items/line1'],
+] as const)
+  test(
+    'a DRAFT ' +
+      name +
+      ' that the plain read by ID does not find is read again with with_draft, and still covers the promotion',
+    async () => {
+      const x = fixture();
+      try {
+        x.seed();
+        x.controls.hideDrafts = true;
+        parents(x, line, campaign);
+        const review = await prepared(x.prepare(promotion));
+        assert.deepEqual(withDraft(x, hidden), [undefined, 'true']);
+        assert.deepEqual(withDraft(x, other), [undefined]);
+        assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+        assert.equal(review.creative_impact.may_affect_serving, false);
+        succeeded(await x.execute(review));
+        assert.equal(x.writes().length, 1);
+      } finally {
+        x.store.close();
+      }
+    },
+  );
+
+test('a line item and campaign that the plain read finds are read once each, without with_draft', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.hideDrafts = true;
+    parents(x, 'PAUSED', 'ACTIVE');
+    await prepared(x.prepare(promotion));
+    assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined]);
+    assert.deepEqual(withDraft(x, '/campaigns/campaign1'), [undefined]);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a line item that X finds neither with nor without with_draft is refused as before, after the one retry, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.missing404 = true;
+    const refused = await x.prepare({...promotion, payload: {...promotion.payload, line_item_id: 'missing'}});
+    assertRefused(refused, 'UPSTREAM_ERROR', {writes: () => x.writes().length, message: /HTTP 404/});
+    assert.deepEqual(withDraft(x, '/line_items/missing'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a read that fails with something other than not found is not read again with with_draft, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.badRead = true;
+    assertRefused(await x.prepare(promotion), 'UPSTREAM_ERROR', {
+      writes: () => x.writes().length,
+      message: /HTTP 400/,
+    });
+    assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined]);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a with_draft that X rejects leaves the first answer, so a hidden DRAFT line item is refused as it was and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.hideDrafts = true;
+    x.controls.rejectDraftParam = true;
+    parents(x, 'DRAFT', 'ACTIVE');
+    assertRefused(await x.prepare(promotion), 'UPSTREAM_ERROR', {writes: () => x.writes().length, message: /HTTP 404/});
+    assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a hidden DRAFT line item that was reviewed covered and then reads ACTIVE fails with STATE_CHANGED, flag or not, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.hideDrafts = true;
+    parents(x, 'DRAFT', 'ACTIVE');
+    const review = await prepared(x.prepare(promotion));
+    assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+    parents(x, 'ACTIVE', 'ACTIVE');
+    for (const extra of [{}, {spend_change_confirmed: true}]) {
+      const changed = await x.execute(review, extra);
+      assertRefused(changed, 'STATE_CHANGED', {writes: () => x.writes().length});
+      assert.match(JSON.stringify(changed.error.details.changed_fields), /entity_status/);
+    }
   } finally {
     x.store.close();
   }

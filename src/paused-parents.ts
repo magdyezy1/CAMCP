@@ -8,7 +8,8 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * Google's item 6 in google-paused-parents.ts). Each platform's child create reads its parent in the review
  * (write-snapshots.ts): Snapchat the campaign or ad squad in the path, Meta the campaign_id or adset_id, TikTok the
  * campaign or ad group by ID, X the campaign a line item names, LinkedIn the campaign group of a campaign and the campaign of a creative
- * (r25-m13-x-linkedin: X and LinkedIn read it for an active child only). A child may start active when that read shows the parent paused: nothing under a
+ * (r25-m13-x-linkedin: X and LinkedIn read it for an active child only; r25-x-promotion-paused: an X promotion is a child of its line item and that line
+ * item's campaign, which the X creative family reads). A child may start active when that read shows the parent paused: nothing under a
  * paused parent serves, and enabling the parent is its own reviewed activation. An ad whose ad squad, ad set or ad
  * group serves is also covered by a paused campaign: only then does the review read that campaign as well, named by
  * the parent's own record. Under serving parents, or ones the review could not read, the child still starts paused.
@@ -96,7 +97,7 @@ export const activeUnderServingParent = (plan: CompiledRequest, states: readonly
 /**
  * Whether a child is created active under a parent the review's state reads as paused (or idle: X's and LinkedIn's DRAFT), so that nothing it
  * creates can serve and it needs no spend_change_confirmed: the owner's decision of 2026-11-19 (Google's `writes.pausedChildCreation`, Q14's
- * principle for TikTok), here one answer for every provider whose level a parent covers: X's and LinkedIn's (r25-m13-x-linkedin) and, by the
+ * principle for TikTok), here one answer for every provider whose level a parent covers: X's (a promotion's too, r25-x-promotion-paused) and LinkedIn's (r25-m13-x-linkedin) and, by the
  * lead's global fix of the same package, Meta's, Snapchat's and Reddit's. False for a child that starts paused, a parent read as serving and
  * one the review could not read: the paused-parent check refuses the last before the flag is asked. The owner's allow_activation is no part
  * of it: that switch still refuses the child (src/spend-policy.ts), under a paused parent too.
