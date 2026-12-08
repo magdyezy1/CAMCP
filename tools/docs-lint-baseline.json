@@ -742,10 +742,16 @@
       "raised": [
         "reference_words 168781 → 168800"
       ]
+    },
+    {
+      "reason": "analytics.edit scope wording in GOOGLE-VERIFICATION.md and MEASUREMENT-AND-APPLE.md: +18 words (in the droppable scope commit)",
+      "raised": [
+        "reference_words 168800 → 168818"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168800
+    "reference_words": 168818
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

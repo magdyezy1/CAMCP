@@ -52,6 +52,8 @@ const legacy = {
     gtm: ['tagmanager.edit.containers', 'tagmanager.delete.containers', 'tagmanager.edit.containerversions'].map(g),
     gsc: [g('webmasters')],
     google: [g('datamanager')],
+    // r25-m7-ga4-writes-1 (lead rule 7): the GA4 Admin API writes need analytics.edit; the read request is unchanged.
+    ga4: [g('analytics.edit')],
   },
 };
 legacy.writeAdditions.gtm.push(g('tagmanager.publish'));

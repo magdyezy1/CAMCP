@@ -9,7 +9,7 @@ This document describes implemented behavior and the evidence still needed for v
 
 ## Analytics least-privilege justification
 
-The GA4 connection requests only `https://www.googleapis.com/auth/analytics.readonly`. Google Ads and other services have separate connection flows. Social sign-in is also separate. Declaring a scope in Cloud Console is not proof that a particular token was granted that scope.
+The GA4 connection requests `https://www.googleapis.com/auth/analytics.readonly`, and `analytics.edit` as well when writes are enabled. Google Ads and other services have separate connection flows. Social sign-in is also separate. Declaring a scope in Cloud Console is not proof that a particular token was granted that scope.
 
 | User-facing feature | Implementation | Why Analytics access is needed |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ The GA4 connection requests only `https://www.googleapis.com/auth/analytics.read
 | Additional native and custom metrics | `src/report-native.ts`, `src/report-metrics.ts`, `src/reporting-overview.ts` | Request supported extra metrics and calculate formulas from report values inside AMCP. |
 | Saved reports, CSV, optional Sheets exports and schedules | `src/reporting-overview.ts`, `src/google-sheets.ts`, `web/reporting-overview.js` | Retain and deliver the user-requested report; Sheets authorization is separate from Analytics authorization. |
 
-Analytics `runReport` and `accountSummaries.list` accept `analytics.readonly` or the broader `analytics` permission. AMCP uses the read-only option. Sign-in identity scopes and `adwords` do not grant access to Analytics reports. Property selection provides an additional application boundary; it does not narrow the Google-issued scope itself. The GA4 connection does not grant Analytics configuration write/delete access.
+Analytics `runReport` and `accountSummaries.list` accept `analytics.readonly` or the broader `analytics` permission. AMCP uses the read-only option. Sign-in identity scopes and `adwords` do not grant access to Analytics reports. Property selection provides an additional application boundary; it does not narrow the Google-issued scope itself. `analytics.edit` serves only the reviewed Admin API writes; a login without it is refused them.
 
 The overview currently requests at most 10 GA4 metrics per request and stops at 10,000 rows, failing explicitly if the result exceeds that bound. Google quotas, data thresholding, property permissions, and compatible metric combinations also apply. Do not describe this as unlimited reporting or promise that broader OAuth scopes increase data volume.
 
