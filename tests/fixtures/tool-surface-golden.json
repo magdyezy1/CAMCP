@@ -20,6 +20,7 @@
   "adjust_native_action",
   "commerce_native_action",
   "amcp_tool_help",
+  "google_merchant_native_action",
   "microsoft_ads_native_action"
  ],
  "without_executable_actions": [
@@ -1141,6 +1142,54 @@
     "returns": false
    }
   },
+  "google_merchant_native_action": {
+   "amcp_note": {
+    "returns": {
+     "undefined": true
+    }
+   },
+   "listed": {
+    "returns": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension."
+   },
+   "listed_read_only": {
+    "returns": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension."
+   },
+   "tail": {
+    "returns": ""
+   },
+   "tail_jobs": {
+    "returns": ""
+   },
+   "media": {
+    "returns": "Media: never download media in the MCP client; upload through amcp_media or payload.url on an upload action (import route: amcp_tool_help {gateway:\"google_merchant_native_action\"})."
+   },
+   "media_read_only": {
+    "returns": "Media: never download media in the MCP client; this deployment uploads nothing (amcp_media offers library reads only)."
+   },
+   "unavailable": {
+    "returns": {
+     "undefined": true
+    }
+   },
+   "described_own": {
+    "returns": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension."
+   },
+   "owned_own": {
+    "returns": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension."
+   },
+   "own_text_own": {
+    "returns": false
+   },
+   "described_other": {
+    "returns": "A captured description that names amcp_write and amcp_write inspect."
+   },
+   "owned_other": {
+    "returns": "A captured description that names amcp_write and amcp_write inspect."
+   },
+   "own_text_other": {
+    "returns": false
+   }
+  },
   "microsoft_ads_native_action": {
    "amcp_note": {
     "returns": "AMCP note: Nothing is written from this tool: writes are previews (dry_run:false, a refusal whose next_call is amcp_write inspect)."
@@ -1352,6 +1401,14 @@
    "sha256": "a6cfa84ab6b7fe48670e6f02bd0093494d8ae1f0de7d1efcf76244b81150a25d",
    "length": 990
   },
+  "direct/google_merchant_native_action": {
+   "sha256": "f1bbf0d51ce2d51026fb0f3ef45f17b7ca4cfae09cacbf761ae6e0a0fb7c95ac",
+   "length": 1444
+  },
+  "delegated/google_merchant_native_action": {
+   "sha256": "fcef7c5179bcfaa30436a36f3aa4116e66ce494edaf8102c3090646d4d28e81c",
+   "length": 1065
+  },
   "direct/microsoft_ads_native_action": {
    "sha256": "cec2844fcb58bb7b699f4bfcb4730282e16957e93fb6ae3161a10bcc64687aaa",
    "length": 1434
@@ -1413,62 +1470,62 @@
   "list_tools": {
    "strict": {
     "descriptions": {
-     "sha256": "67928838e3a896d623d2580230f77054a7b37ca102682af32fd0625af4f8c398",
-     "length": 12526
+     "sha256": "cc99d2c748faf797a8d2fc5d98fb71aede4a4c62427e1788cef3db7fabbb3fc3",
+     "length": 13027
     },
     "whole": {
-     "sha256": "8dda772b7546eff69d47eef1078c700d4d158185fc81870f5ebee7c16d01f754",
-     "length": 64273
+     "sha256": "c9c89b36006a0643e707db4de2b18d2aaf0d4e1167b6efe96b0340d30a859aba",
+     "length": 65710
     }
    },
    "enhanced": {
     "descriptions": {
-     "sha256": "67928838e3a896d623d2580230f77054a7b37ca102682af32fd0625af4f8c398",
-     "length": 12526
+     "sha256": "cc99d2c748faf797a8d2fc5d98fb71aede4a4c62427e1788cef3db7fabbb3fc3",
+     "length": 13027
     },
     "whole": {
-     "sha256": "8dda772b7546eff69d47eef1078c700d4d158185fc81870f5ebee7c16d01f754",
-     "length": 64273
+     "sha256": "c9c89b36006a0643e707db4de2b18d2aaf0d4e1167b6efe96b0340d30a859aba",
+     "length": 65710
     }
    },
    "enhanced_pagination": {
     "descriptions": {
-     "sha256": "67928838e3a896d623d2580230f77054a7b37ca102682af32fd0625af4f8c398",
-     "length": 12526
+     "sha256": "cc99d2c748faf797a8d2fc5d98fb71aede4a4c62427e1788cef3db7fabbb3fc3",
+     "length": 13027
     },
     "whole": {
-     "sha256": "8dda772b7546eff69d47eef1078c700d4d158185fc81870f5ebee7c16d01f754",
-     "length": 64273
+     "sha256": "c9c89b36006a0643e707db4de2b18d2aaf0d4e1167b6efe96b0340d30a859aba",
+     "length": 65710
     }
    },
    "enhanced_envelope": {
     "descriptions": {
-     "sha256": "67928838e3a896d623d2580230f77054a7b37ca102682af32fd0625af4f8c398",
-     "length": 12526
+     "sha256": "cc99d2c748faf797a8d2fc5d98fb71aede4a4c62427e1788cef3db7fabbb3fc3",
+     "length": 13027
     },
     "whole": {
-     "sha256": "8dda772b7546eff69d47eef1078c700d4d158185fc81870f5ebee7c16d01f754",
-     "length": 64273
+     "sha256": "c9c89b36006a0643e707db4de2b18d2aaf0d4e1167b6efe96b0340d30a859aba",
+     "length": 65710
     }
    },
    "enhanced_fields": {
     "descriptions": {
-     "sha256": "67928838e3a896d623d2580230f77054a7b37ca102682af32fd0625af4f8c398",
-     "length": 12526
+     "sha256": "cc99d2c748faf797a8d2fc5d98fb71aede4a4c62427e1788cef3db7fabbb3fc3",
+     "length": 13027
     },
     "whole": {
-     "sha256": "8dda772b7546eff69d47eef1078c700d4d158185fc81870f5ebee7c16d01f754",
-     "length": 64273
+     "sha256": "c9c89b36006a0643e707db4de2b18d2aaf0d4e1167b6efe96b0340d30a859aba",
+     "length": 65710
     }
    },
    "enhanced_all": {
     "descriptions": {
-     "sha256": "67928838e3a896d623d2580230f77054a7b37ca102682af32fd0625af4f8c398",
-     "length": 12526
+     "sha256": "cc99d2c748faf797a8d2fc5d98fb71aede4a4c62427e1788cef3db7fabbb3fc3",
+     "length": 13027
     },
     "whole": {
-     "sha256": "441513583d4ccafd710ed86be70f8e7becfa15168b70cd13596187a675e4e9a8",
-     "length": 60485
+     "sha256": "ad6a8c8668ddabfefda0e9678b50f26c0eff1c44c57b9f165eae9161fc34877f",
+     "length": 62287
     }
    }
   },
@@ -1719,6 +1776,18 @@
      "length": 630
     }
    },
+   "google_merchant_native_action/strict": {
+    "returns": {
+     "sha256": "cb9cf3214f1aeee670b114e927207b6af524bab910ce02252d206152c58ce201",
+     "length": 24442
+    }
+   },
+   "google_merchant_native_action/enhanced_all": {
+    "returns": {
+     "sha256": "c9e8495bcfe97dd5d6a96e11ee9c3e4b70da08f7fc2c2ece33fd6fd8e1c9cee2",
+     "length": 24807
+    }
+   },
    "microsoft_ads_native_action/strict": {
     "returns": {
      "sha256": "db172d1237b6104faafc86bac758a1155cd7be443890096ab39d60383b0aaea0",
@@ -1778,6 +1847,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -1817,6 +1887,7 @@
     "adjust_native_action": "Adjust gateway: adjust_reporting (apps, events, filters, reports and pivots) and adjust_list_assets (the Adjust bindings configured in AMCP) run. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): adjust_ad_spend, adjust_app_automation, adjust_campaign_api and adjust_deeplinks.",
     "commerce_native_action": "Commerce gateway: woocommerce_list_stores lists the WooCommerce stores configured in AMCP, without a store request; store products are read through amcp_workspace catalog_sources and catalog_source. Shopify and Salla have no AMCP connection, and Shopify, Salla and WooCommerce expansion is parked. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): woocommerce_store_ops.",
     "amcp_tool_help": "Discover compact AMCP MCP gateways and inspect the exact nested schema for an operation. This is read-only metadata and does not call an advertising platform.",
+    "google_merchant_native_action": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension.",
     "microsoft_ads_native_action": {
      "sha256": "ae227c54fd8bc3520f4607cce8415468d0bf0dd17fe855e208f727bb1a2e5231",
      "length": 1001
@@ -1842,8 +1913,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "e4ffa385977b8c68ab61976789d9f28121d82bf3aeb8ea025a0c56fa63a3d42d",
-    "length": 91723
+    "sha256": "9f414a99729a52ebd58a477fcc7a09df992cdda10f3f1fb967778dd9b2b12729",
+    "length": 93359
    }
   },
   "read_only/full_descriptions": {
@@ -1868,6 +1939,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -1878,12 +1950,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "d555787f0fc8327e81f306fff507eb2d00f7c59e38eb5f4a402924ec83a2281a",
-    "length": 57352
+    "sha256": "290788685f7eb68fb9cf3693a9a15f3ac0d536ddddf1667f242088238473b10c",
+    "length": 57853
    },
    "whole": {
-    "sha256": "0399d62145a8b1aa3bfec8175e36ba95003ca27c5c38474618a63b9759874557",
-    "length": 131544
+    "sha256": "1362cfb3a0179b40ab9604d4220a30db6128b1cd3c740c5638e5aa04cd3bb4f0",
+    "length": 133180
    }
   },
   "read_only/enhanced_all": {
@@ -1908,6 +1980,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -1918,12 +1991,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "93a3590d39481a36966cd074dcf374c4fa48225e3072ee9fc0900792f7f87d21",
-    "length": 17531
+    "sha256": "892ef0501b30b4d0d073580af1cf7f397548e4879dab2da2d09a8dcc742e2779",
+    "length": 18032
    },
    "whole": {
-    "sha256": "ac054bd174b4f28b2cda36d07be64d5237201b9d6a10c63cf958655e4cd767d8",
-    "length": 87935
+    "sha256": "e0dd03664d2f0bb4014fedb8979b63864a7f71e987fe2cdc0bcf541b95479824",
+    "length": 89936
    }
   },
   "writes/strict": {
@@ -1948,6 +2021,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -1984,6 +2058,7 @@
     "adjust_native_action": "Adjust gateway: adjust_reporting (apps, events, filters, reports and pivots) and adjust_list_assets (the Adjust bindings configured in AMCP) run. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): adjust_ad_spend, adjust_app_automation, adjust_campaign_api and adjust_deeplinks.",
     "commerce_native_action": "Commerce gateway: woocommerce_list_stores lists the WooCommerce stores configured in AMCP, without a store request; store products are read through amcp_workspace catalog_sources and catalog_source. Shopify and Salla have no AMCP connection, and Shopify, Salla and WooCommerce expansion is parked. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): woocommerce_store_ops.",
     "amcp_tool_help": "Discover compact AMCP MCP gateways and inspect the exact nested schema for an operation. This is read-only metadata and does not call an advertising platform.",
+    "google_merchant_native_action": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension.",
     "microsoft_ads_native_action": {
      "sha256": "38cecb51f48fd4d60cd6153305e8f46f93b9936e78b6bce499722e29e6772910",
      "length": 901
@@ -2015,8 +2090,8 @@
     }
    },
    "whole": {
-    "sha256": "bc0b77b42a13d887afd0582797efdaa6646f1e3077c59310f56554d4933ba851",
-    "length": 94265
+    "sha256": "f76bb7fc6a93394bfb9359e84e911e8f509f38f68892ba7ab2d8dbb8af375c0b",
+    "length": 95901
    }
   },
   "writes/full_descriptions": {
@@ -2041,6 +2116,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -2051,12 +2127,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "03ed74b1beb62061d91ae2c4515239bc2d823eae172e179fc67c27295029e533",
-    "length": 62043
+    "sha256": "5c47b8d713b2893edba786bf7cde1c853920eee158fc0624ba9ba3f00ac3d320",
+    "length": 62544
    },
    "whole": {
-    "sha256": "dabb7d5f711eb666eab75606d2f8e0abb2174bb67f9c2bb0d82d0e47e286a55b",
-    "length": 137307
+    "sha256": "9615a82387e2d17233dabbb74c63555e2def351ebd4acda6464bf90cfcc2d4b5",
+    "length": 138943
    }
   },
   "writes/enhanced_all": {
@@ -2081,6 +2157,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -2091,12 +2168,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "4bb6e41069ca513de571e0a98694ac5e572e9f0515b2e3f8fe7b30195c97a496",
-    "length": 19001
+    "sha256": "289896446e70e297620606bf157c0402a3c6827f2f4695a90df9706b513169b5",
+    "length": 19502
    },
    "whole": {
-    "sha256": "492b2af366705d4f549600d4984be647d544b75bfe9426befbb9a2013508dbef",
-    "length": 90477
+    "sha256": "16907f222027c5112562f11c541b497e24d323545944e1023661f34620c8511c",
+    "length": 92478
    }
   },
   "provider_jobs/strict": {
@@ -2121,6 +2198,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -2160,6 +2238,7 @@
     "adjust_native_action": "Adjust gateway: adjust_reporting (apps, events, filters, reports and pivots) and adjust_list_assets (the Adjust bindings configured in AMCP) run. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): adjust_ad_spend, adjust_app_automation, adjust_campaign_api and adjust_deeplinks.",
     "commerce_native_action": "Commerce gateway: woocommerce_list_stores lists the WooCommerce stores configured in AMCP, without a store request; store products are read through amcp_workspace catalog_sources and catalog_source. Shopify and Salla have no AMCP connection, and Shopify, Salla and WooCommerce expansion is parked. Listed for catalog compatibility but not run by AMCP (refused with CAPABILITY_UNAVAILABLE; details.alternatives names what to use): woocommerce_store_ops.",
     "amcp_tool_help": "Discover compact AMCP MCP gateways and inspect the exact nested schema for an operation. This is read-only metadata and does not call an advertising platform.",
+    "google_merchant_native_action": "Google Merchant Center (Merchant API v1), read only: products and their statuses, data sources, account and product issues, programs, regions, shipping and return settings, and reports. LIST_ACTIONS / DESCRIBE_ACTION list every action; account_id fills the account name of path_params. accounts_reports_search runs a Merchant Query Language query (FROM product_view reads product status and issues). Write actions are listed but refused with MERCHANT_WRITES_NOT_ENABLED. Independent AMCP extension.",
     "microsoft_ads_native_action": {
      "sha256": "3455bee0517b92a7ec9809e52b2a68aa580c1d964aeae0b1581bdfb2fb92a8b7",
      "length": 1039
@@ -2185,8 +2264,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "345dc4daf37f7e3c1495e894d96435e855e3c8852a12dadf4e650629e9bc16a8",
-    "length": 92253
+    "sha256": "67e393a4ac9e3e94a3632f9d17de3772599a54387f9ad73cec442549ddcdb28b",
+    "length": 93889
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2211,6 +2290,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -2221,12 +2301,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "64dd22d8bfebd32f8d8962a7ffcab95abb168193249817d0023e443f8e727941",
-    "length": 57740
+    "sha256": "a8f6e5396e668d04a619ca54ee93e18a07e794a5f7464c17ed28b75051202eb8",
+    "length": 58241
    },
    "whole": {
-    "sha256": "1d4e152922fc658a7cc35bb38dc068c9cdac257ec6664d41961ccb917c7f105e",
-    "length": 131960
+    "sha256": "33c3f4eb322512bfd2f88e12823f9ef54754d4e20b60bc8801eb461b0deca39a",
+    "length": 133596
    }
   },
   "provider_jobs/enhanced_all": {
@@ -2251,6 +2331,7 @@
     "adjust_native_action",
     "commerce_native_action",
     "amcp_tool_help",
+    "google_merchant_native_action",
     "microsoft_ads_native_action",
     "amcp_workspace",
     "amcp_campaign",
@@ -2261,12 +2342,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "6950ce633a77a38715a31dea244f99e23806cec27118dc08ed310254f3121aeb",
-    "length": 18033
+    "sha256": "7832a26630e702e435058332197d25df270fcb02c795618ae92069a73a1e01e9",
+    "length": 18534
    },
    "whole": {
-    "sha256": "59da84e62aa66efe2ca7ca26a613aa447200c7e0867f75fca247a1881f7318fd",
-    "length": 88465
+    "sha256": "76c1551526dbc56ab2d348a9a151903c8ac49532721052961b585245533cf889",
+    "length": 90466
    }
   }
  },
@@ -2751,6 +2832,30 @@
    "amcp_tool_help/enhanced_all": {
     "sha256": "b14bfe7921f694d84e824711dd6fc4c30e308d359f4c706cf76b77cb9e05212a",
     "length": 2934
+   },
+   "google_merchant_native_action/strict": {
+    "sha256": "9a264f0081efa0c73b615193c9e23946245f3dc99c4ac4a1ad003dd88ee2b988",
+    "length": 45302
+   },
+   "google_merchant_native_action/enhanced": {
+    "sha256": "9a264f0081efa0c73b615193c9e23946245f3dc99c4ac4a1ad003dd88ee2b988",
+    "length": 45302
+   },
+   "google_merchant_native_action/enhanced_pagination": {
+    "sha256": "b37432bb97f1623af3f0373d292966017d25567196784a5515ce8eecfcd75114",
+    "length": 55164
+   },
+   "google_merchant_native_action/enhanced_envelope": {
+    "sha256": "9a264f0081efa0c73b615193c9e23946245f3dc99c4ac4a1ad003dd88ee2b988",
+    "length": 45302
+   },
+   "google_merchant_native_action/enhanced_fields": {
+    "sha256": "331d78e41d3d295739bd16c64ef824ddaf8bfae42c71eeef94a25421a0bced12",
+    "length": 67634
+   },
+   "google_merchant_native_action/enhanced_all": {
+    "sha256": "a393ee7460ac31cdd1142c6cbd75dc6b407922728a658b995516f72d11d92641",
+    "length": 82377
    },
    "microsoft_ads_native_action/strict": {
     "sha256": "c635fd73b6e4193ec7db113085d8ec99db7fd9168b181755c745ac3265d5d26b",
@@ -3901,6 +4006,57 @@
      }
     }
    },
+   "google_merchant_native_action/termsOfService_get": {
+    "returns": {
+     "sha256": "fbd0f087864bf4c80f7c94dfd7f5639963a606e0f249ebb5c65a702e94491fbb",
+     "length": 557
+    }
+   },
+   "google_merchant_native_action/termsOfService_retrieveLatest": {
+    "returns": {
+     "sha256": "72098eceb17ff562343d88e9bfce049cd0c5a7556e25e888ac32ddca7bcbfced",
+     "length": 695
+    }
+   },
+   "google_merchant_native_action/termsOfService_accept": {
+    "returns": {
+     "sha256": "e06ec1284c51e856a90b7e340c41fabc5dab85bbda91fbf3494f47299794d3ae",
+     "length": 762
+    }
+   },
+   "google_merchant_native_action/meta_ad_account_id_adlabels_get": {
+    "throws": {
+     "name": "MirrorError",
+     "code": "UNKNOWN_ACTION",
+     "message": "No action named meta_ad_account_id_adlabels_get is in the captured catalog.",
+     "details": {
+      "sha256": "e917b0b44fb9286b3487c9ee248e4a43bca9444f7b5fd0ab5dd418f4bc6d205b",
+      "length": 942
+     }
+    }
+   },
+   "google_merchant_native_action/NO_SUCH_ACTION": {
+    "throws": {
+     "name": "MirrorError",
+     "code": "UNKNOWN_ACTION",
+     "message": "No action named NO_SUCH_ACTION is in the captured catalog.",
+     "details": {
+      "sha256": "6842c298db7ecf0084354467f91c4295f1954b5813ac862be0c1a926c3a67cd6",
+      "length": 923
+     }
+    }
+   },
+   "google_merchant_native_action/(missing)": {
+    "throws": {
+     "name": "MirrorError",
+     "code": "INVALID_ARGUMENT",
+     "message": "target_action is required for DESCRIBE_ACTION.",
+     "details": {
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "length": 2
+     }
+    }
+   },
    "microsoft_ads_native_action/GetAccount": {
     "returns": {
      "sha256": "17161c91b8d1ea871b1706f15c723e6a1ac3b3d10fbf3611386b112a1a63eae2",
@@ -4067,6 +4223,10 @@
     "sha256": "76d3090f3366c3d91e2ebdbe44aa05f9da8a0380ba1ef93e8329f9c5a66a2f32",
     "length": 2985
    },
+   "google_merchant_native_action": {
+    "sha256": "3c7241159fcb4c3e99af6b2e67ae9ec2d31d054f37f7144226fe8d66b9813ce0",
+    "length": 3235
+   },
    "microsoft_ads_native_action": {
     "sha256": "3c7241159fcb4c3e99af6b2e67ae9ec2d31d054f37f7144226fe8d66b9813ce0",
     "length": 3235
@@ -4079,8 +4239,8 @@
  },
  "contracts": {
   "table": {
-   "sha256": "bb82f5dda48a91422627f2a19e64370904447951c9973d68924fa32685723231",
-   "length": 69041
+   "sha256": "b8617551ad3bb6f1c64740d563bc9802f2dd6a363bdf78f5322793a8753be35e",
+   "length": 70023
   },
   "effective": {
    "google/none": {
@@ -4423,6 +4583,24 @@
     "returns": {
      "sha256": "17ad68bf5ee58d6e5a97aea10fcfbb229e3b60033892505940e1f9353eb6fe6a",
      "length": 4273
+    }
+   },
+   "google_merchant/none": {
+    "returns": {
+     "sha256": "07fb2bbfa0a14d92a3e7f9e3ce3fee0cee6e655cb4e03754ea2107ad63a8f86a",
+     "length": 1073
+    }
+   },
+   "google_merchant/202609": {
+    "returns": {
+     "sha256": "07fb2bbfa0a14d92a3e7f9e3ce3fee0cee6e655cb4e03754ea2107ad63a8f86a",
+     "length": 1073
+    }
+   },
+   "google_merchant/202605": {
+    "returns": {
+     "sha256": "07fb2bbfa0a14d92a3e7f9e3ce3fee0cee6e655cb4e03754ea2107ad63a8f86a",
+     "length": 1073
     }
    },
    "unknown/none": {
@@ -4904,6 +5082,30 @@
    "amcp_tool_help/no_header": {
     "returns": {
      "undefined": true
+    }
+   },
+   "google_merchant_native_action/none": {
+    "returns": {
+     "sha256": "679f7c68b6c34ed2488727eeef663754a8f38f32e460fb354179a012b7de4ff9",
+     "length": 2141
+    }
+   },
+   "google_merchant_native_action/linkedin_sent": {
+    "returns": {
+     "sha256": "679f7c68b6c34ed2488727eeef663754a8f38f32e460fb354179a012b7de4ff9",
+     "length": 2141
+    }
+   },
+   "google_merchant_native_action/linkedin_other": {
+    "returns": {
+     "sha256": "679f7c68b6c34ed2488727eeef663754a8f38f32e460fb354179a012b7de4ff9",
+     "length": 2141
+    }
+   },
+   "google_merchant_native_action/no_header": {
+    "returns": {
+     "sha256": "679f7c68b6c34ed2488727eeef663754a8f38f32e460fb354179a012b7de4ff9",
+     "length": 2141
     }
    },
    "microsoft_ads_native_action/none": {
@@ -5464,6 +5666,30 @@
      "undefined": true
     }
    },
+   "google_merchant_native_action/none": {
+    "returns": {
+     "sha256": "e6058c9e89fd1e14f2f64110b823bd88cd5789a32bd02687ac4ab262e3620365",
+     "length": 718
+    }
+   },
+   "google_merchant_native_action/linkedin_sent": {
+    "returns": {
+     "sha256": "e6058c9e89fd1e14f2f64110b823bd88cd5789a32bd02687ac4ab262e3620365",
+     "length": 718
+    }
+   },
+   "google_merchant_native_action/linkedin_other": {
+    "returns": {
+     "sha256": "e6058c9e89fd1e14f2f64110b823bd88cd5789a32bd02687ac4ab262e3620365",
+     "length": 718
+    }
+   },
+   "google_merchant_native_action/no_header": {
+    "returns": {
+     "sha256": "e6058c9e89fd1e14f2f64110b823bd88cd5789a32bd02687ac4ab262e3620365",
+     "length": 718
+    }
+   },
    "microsoft_ads_native_action/none": {
     "returns": {
      "sha256": "8557f8a882df0f8648018dbdda85f0dea40e73af02ac703bbe3ddc1588f55251",
@@ -5881,6 +6107,23 @@
      }
     }
    },
+   "google_merchant": {
+    "sent": {
+     "returns": "v1/v1alpha"
+    },
+    "accepted": {
+     "returns": {
+      "sha256": "0931090e5fd41242e503269f6a7a51f07ca27efe4e560a2f3f79977ef51d91e4",
+      "length": 14
+     }
+    },
+    "entry": {
+     "returns": {
+      "sha256": "66cc3dc4753974e1befdee48d05b0448e10884226bb6bcfe6fbabfa3c957e466",
+      "length": 274
+     }
+    }
+   },
    "unknown": {
     "sent": {
      "returns": {
@@ -5901,8 +6144,8 @@
    }
   },
   "sunset_status": {
-   "sha256": "249f1a0ab2bb103ddd931a64a01e8e00b79c77d33568a995c559b78f83332252",
-   "length": 6075
+   "sha256": "8328f40cfa3a2fba5d368d0f083d568a9955262e6ef763269f5592be8548208a",
+   "length": 6378
   }
  }
 }
