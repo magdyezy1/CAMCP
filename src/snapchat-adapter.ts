@@ -68,7 +68,7 @@ import {snapchatClone} from './snapchat-campaign-clone.js';
 import {snapchatActivationGates, snapchatActivationSteps} from './snapchat-recipe-activation.js';
 import {snapchatPreflight} from './snapchat-preflight.js';
 import {snapchatPixelLookups} from './snapchat-pixel-ownership.js';
-import {assertSnapSquadCreate} from './snapchat-squad-create.js';
+import {assertSnapSquadCreate, skadnetworkEcho} from './snapchat-squad-create.js';
 import type {MutationResponse} from './provider-adapter.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {snapchatCatalogIngestion} from './snapchat-catalog-ingestion.js';
@@ -386,10 +386,7 @@ function snapchatVerification(
     return [];
   // Snapchat's GET never returns placement_v2 (it reads back as placement:"UNSUPPORTED"). A field no read
   // can observe is compared with the provider's own write response instead; a missing echo stays inconclusive.
-  const writeOnly = kind === 'adsquads' ? ['placement_v2'] : [],
-    // L4-34: the read-back of a created ad squad is not known to show its SKAdNetwork settings either. The write echo is then their only sight; an echo
-    // that leaves them out leaves them unobservable (listed, never compared), not unverified.
-    echoedOrUnobservable = kind === 'adsquads' && plan.method === 'POST' ? ['skadnetwork_properties'] : [];
+  const writeOnly = kind === 'adsquads' ? ['placement_v2'] : [];
   return d[kind].map((r: JsonObject, i: number) => {
     const id = r[singular].id,
       expected = {
@@ -400,13 +397,21 @@ function snapchatVerification(
       },
       acknowledged: Record<string, {sent: unknown; echoed: unknown}> = {},
       unobservable: string[] = [];
-    for (const field of [...writeOnly, ...echoedOrUnobservable])
+    for (const field of writeOnly)
       if (Object.hasOwn(expected, field)) {
-        if (writeOnly.includes(field) || Object.hasOwn(r[singular] ?? {}, field))
-          acknowledged[field] = {sent: expected[field], echoed: r[singular]?.[field]};
-        else unobservable.push(field);
+        acknowledged[field] = {sent: expected[field], echoed: r[singular]?.[field]};
         delete expected[field];
       }
+    // L4-34: the read-back of a created ad squad is not known to show its SKAdNetwork settings either. The write echo is then their only sight, and it
+    // shows them in its own shape (src/snapchat-squad-create.ts): what it shows is compared, the rest and an echo without them are listed as unobservable.
+    if (kind === 'adsquads' && plan.method === 'POST' && Object.hasOwn(expected, 'skadnetwork_properties')) {
+      const {shown, hidden} = skadnetworkEcho(expected.skadnetwork_properties);
+      if (Object.keys(shown).length && Object.hasOwn(r[singular] ?? {}, 'skadnetwork_properties')) {
+        acknowledged.skadnetwork_properties = {sent: shown, echoed: r[singular].skadnetwork_properties};
+        unobservable.push(...hidden);
+      } else unobservable.push('skadnetwork_properties');
+      delete expected.skadnetwork_properties;
+    }
     return {
       read: read('/v1/' + kind + '/' + id),
       expected: (snapProjections[kind]?.(expected) ?? expected) as JsonObject,

@@ -225,8 +225,9 @@ test('L4-33 a raw ad squad create without placement_v2 is prepared with a warnin
   }
 });
 
-// L4-34: skadnetwork_properties at create.
-const skad = {enabled: true};
+// L4-34: skadnetwork_properties at create. Its keys and values are the ones Snapchat's Ad Squads reference documents (src/snapchat-squad-create.ts, read 2026-12-08).
+const skad = {enroll_action: 'OPT_IN'};
+const documented = ['enroll_action', 'enable_skoverlay', 'ecid_enroll_action', 'status', 'ecid_enrollment_status'];
 const iosAppInstall = {
   optimization_goal: 'APP_INSTALLS',
   targeting: {
@@ -242,6 +243,73 @@ test('L4-34 skadnetwork_properties must be an object: anything else is refused a
       assertRefused(p, 'INVALID_SNAPCHAT_AD_SQUAD', {writes: () => f.writes.length});
       assert.equal(p.error.details.field, 'adsquads[0].skadnetwork_properties', JSON.stringify(bad));
     }
+  } finally {
+    f.close();
+  }
+});
+const skadnetworkRefusals = [
+  {
+    name: 'a key Snapchat does not document',
+    props: {enabled: true},
+    field: 'adsquads[0].skadnetwork_properties',
+    undocumented: ['enabled'],
+    message: /holds enabled, which Snapchat does not document/,
+  },
+  {
+    name: 'undocumented keys beside a documented one',
+    props: {enroll_action: 'OPT_IN', bogus: 1, other: 2},
+    field: 'adsquads[0].skadnetwork_properties',
+    undocumented: ['bogus', 'other'],
+    message: /holds bogus, other, which Snapchat does not document/,
+  },
+  {
+    name: 'an enroll_action that is neither OPT_IN nor OPT_OUT',
+    props: {enroll_action: 'ENROLL'},
+    field: 'adsquads[0].skadnetwork_properties.enroll_action',
+    message: /enroll_action is OPT_IN or OPT_OUT/,
+  },
+  {
+    name: 'an enable_skoverlay that is not a boolean',
+    props: {enable_skoverlay: 'yes'},
+    field: 'adsquads[0].skadnetwork_properties.enable_skoverlay',
+    message: /enable_skoverlay is true or false/,
+  },
+];
+for (const c of skadnetworkRefusals)
+  test('L4-34 skadnetwork_properties with ' + c.name + ' is refused at prepare, with nothing sent', async () => {
+    const {f, row, prepare} = raw({pixels: owned});
+    try {
+      const p = await prepare(row({skadnetwork_properties: c.props}));
+      assertRefused(p, 'INVALID_SNAPCHAT_AD_SQUAD', {writes: () => f.writes.length, message: c.message});
+      assert.equal(p.error.details.field, c.field);
+      if (c.undocumented) {
+        // The refusal names what Snapchat documents, as a list and in the sentence.
+        assert.deepEqual(p.error.details.unknown_keys, c.undocumented);
+        assert.deepEqual(p.error.details.allowed_keys, documented);
+        assert.ok(p.error.message.includes(documented.join(', ')), p.error.message);
+      }
+    } finally {
+      f.close();
+    }
+  });
+test('L4-34 every key Snapchat documents for skadnetwork_properties passes prepare; the ones a create does not send are left to Snapchat', async () => {
+  const {f, row, prepare} = raw({pixels: owned});
+  try {
+    for (const props of [
+      {},
+      {enroll_action: 'OPT_IN'},
+      {enroll_action: 'OPT_OUT'},
+      {enroll_action: 'OPT_IN', enable_skoverlay: true},
+      {enable_skoverlay: false},
+      // Returned or update-only keys: a record copied from a read still holds them, and the page does not say a create refuses them.
+      {status: 'NEVER_ENROLLED'},
+      {ecid_enroll_action: 'DETACH'},
+      {ecid_enrollment_status: 'ATTACHED'},
+    ]) {
+      const p = await prepare(row({skadnetwork_properties: props}));
+      assert.equal(p.success, true, JSON.stringify(props) + ' ' + JSON.stringify(p).slice(0, 500));
+    }
+    assert.equal(f.writes.length, 0);
   } finally {
     f.close();
   }
@@ -265,44 +333,74 @@ test('L4-34 skadnetwork_properties is warned about outside an iOS app-install ad
     f.close();
   }
 });
-test('L4-34 at create skadnetwork_properties is write-only: compared with the write echo when Snapchat echoes it, listed as unobservable when it does not', async () => {
-  for (const echoed of [true, false]) {
+// What Snapchat's answer to a create shows of skadnetwork_properties is in its own shape: OPT_IN comes back as status ENROLLED, enable_skoverlay as sent.
+const skadnetworkEchoes = [
+  {
+    name: 'an OPT_IN shown as status ENROLLED, with enable_skoverlay as sent, is compared',
+    sent: {enroll_action: 'OPT_IN', enable_skoverlay: true},
+    echo: {status: 'ENROLLED', enable_skoverlay: true},
+    compared: true,
+  },
+  {
+    name: 'an answer that leaves the settings out lists them as unobservable',
+    sent: {enroll_action: 'OPT_IN'},
+    echo: undefined,
+    compared: false,
+    unobservable: ['skadnetwork_properties'],
+  },
+  {
+    name: 'an OPT_OUT has no documented echo: it is listed, and enable_skoverlay beside it is compared',
+    sent: {enroll_action: 'OPT_OUT', enable_skoverlay: true},
+    echo: {status: 'NEVER_ENROLLED', enable_skoverlay: true},
+    compared: true,
+    unobservable: ['skadnetwork_properties.enroll_action'],
+  },
+  {
+    name: 'settings that none of the answer shows are listed whole, and an answer that has them changes nothing',
+    sent: {enroll_action: 'OPT_OUT'},
+    echo: {status: 'NEVER_ENROLLED'},
+    compared: false,
+    unobservable: ['skadnetwork_properties'],
+  },
+];
+for (const c of skadnetworkEchoes)
+  test('L4-34 at create skadnetwork_properties is write-only: ' + c.name, async () => {
     const {f, row, prepare, execute, verify} = raw({
       pixels: owned,
-      echoSquad: s => (echoed ? s : without(s, 'skadnetwork_properties')),
+      echoSquad: s => (c.echo ? {...s, skadnetwork_properties: c.echo} : without(s, 'skadnetwork_properties')),
     });
     try {
-      const p = await prepare(row({skadnetwork_properties: skad}));
+      const p = await prepare(row({skadnetwork_properties: c.sent}));
       assert.equal(p.success, true, JSON.stringify(p).slice(0, 800));
       assert.equal((await execute(p)).success, true);
       const [check] = (await verify(p)).data.checks;
-      assert.ok(!check.checked_fields.includes('skadnetwork_properties'), 'echoed ' + echoed);
+      assert.ok(!check.checked_fields.includes('skadnetwork_properties'));
       assert.equal(check.status, 'verified', JSON.stringify(check));
-      if (echoed) {
-        assert.ok(check.acknowledged_fields.includes('skadnetwork_properties'));
-        assert.equal(check.unobservable_fields, undefined);
-      } else {
-        assert.deepEqual(check.unobservable_fields, ['skadnetwork_properties']);
-        assert.ok(!(check.acknowledged_fields ?? []).includes('skadnetwork_properties'));
-      }
+      assert.equal((check.acknowledged_fields ?? []).includes('skadnetwork_properties'), c.compared);
+      assert.deepEqual(check.unobservable_fields, c.unobservable);
+      assert.equal(check.unacknowledged_fields, undefined);
     } finally {
       f.close();
     }
-  }
-});
-test('L4-34 an echo that differs from what was sent is not verified', async () => {
-  const {f, row, prepare, execute, verify} = raw({
-    pixels: owned,
-    echoSquad: s => ({...s, skadnetwork_properties: {enabled: false}}),
   });
-  try {
-    const p = await prepare(row({skadnetwork_properties: skad}));
-    assert.equal((await execute(p)).success, true);
-    const [check] = (await verify(p)).data.checks;
-    assert.notEqual(check.status, 'verified', JSON.stringify(check));
-    assert.deepEqual(check.unacknowledged_fields, ['/skadnetwork_properties']);
-  } finally {
-    f.close();
+test('L4-34 an echo that differs from what was sent is not verified', async () => {
+  for (const [sent, echo] of [
+    [{enroll_action: 'OPT_IN'}, {status: 'NEVER_ENROLLED'}],
+    [{enroll_action: 'OPT_IN', enable_skoverlay: true}, {status: 'ENROLLED', enable_skoverlay: false}],
+  ]) {
+    const {f, row, prepare, execute, verify} = raw({
+      pixels: owned,
+      echoSquad: s => ({...s, skadnetwork_properties: echo}),
+    });
+    try {
+      const p = await prepare(row({skadnetwork_properties: sent}));
+      assert.equal((await execute(p)).success, true);
+      const [check] = (await verify(p)).data.checks;
+      assert.notEqual(check.status, 'verified', JSON.stringify(check));
+      assert.deepEqual(check.unacknowledged_fields, ['/skadnetwork_properties'], JSON.stringify(echo));
+    } finally {
+      f.close();
+    }
   }
 });
 
