@@ -28,6 +28,10 @@ import {
   variantPresets,
 } from './media-variants.js';
 
+/** The patch of a Meta ad set update, in one line (R2.5 M9, MT12): amcp_write prepare's help says it, as the ad set update's DESCRIBE_ACTION notes do in full. */
+const targetingPatchLine =
+  'A Meta ad set update takes payload.targeting_patch instead of a whole payload.targeting: {set: {key: value}, unset: [key], add: {key: [values]}, remove: {key: [values]}} on publisher_platforms, the four position lists, device_platforms, geo_locations.countries, age_min, age_max, genders, locales, custom_audiences, excluded_custom_audiences and interests (by ID). prepare merges it onto the targeting it reads, freezes the full merged targeting and shows targeting_diff; execute needs spend_change_confirmed. DESCRIBE_ACTION of the ad set update lists the rules.';
+
 /**
  * What the help of one first-party action adds to its contract, by tool and action (R25 M0, owner 2026-11-15), kept out of
  * tools/list. amcp_reporting capture_preset's worked calls are the platforms' own, a function of the day it is asked. A key
@@ -80,7 +84,8 @@ const helpAdditions: Readonly<Record<string, () => JsonObject>> = {
       ' items, each {source_id | source_url | drive_url | variant_id, name?}; platform, account_id and the other arguments are shared. Each file is its own review (review_id, receipt, read-back); a file that is refused is reported on its own line. execute_batch takes the review_ids; queue:true queues each one.',
   }),
   'amcp_campaign create': () => ({worked_example: structuredClone(planExample), other_tool_shape: writeShapeLine}),
-  'amcp_write prepare': () => ({other_tool_shape: planShapeLine}),
+  // R2.5 M9 (MT12): a Meta ad set update changes parts of the targeting with a patch; the rules are in the ad set update's DESCRIBE_ACTION notes too.
+  'amcp_write prepare': () => ({other_tool_shape: planShapeLine, targeting_patch: targetingPatchLine}),
   'amcp_reporting capture_preset': () => capturePresetHelp(),
   amcp_ad_previews: () => previewLinkAccessHelp(),
 };

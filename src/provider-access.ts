@@ -108,6 +108,18 @@ export const providerAccessRegister: ProviderAccessRegister | null = registerPro
 export function reviewBy(declared: string | null, days: number): string | null {
   return declared ? new Date(Date.parse(declared + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10) : null;
 }
+/**
+ * One word for a gateway's declarations in the register, as the account matrix shows it (r25-m11-matrix): the status every
+ * declaration shares, `mixed` when they differ, and `undeclared` when the register holds none (an invalid register declares nothing).
+ */
+export function providerAccessStatus(
+  gateway: string,
+  data: ProviderAccessRegister | null = providerAccessRegister,
+): ApprovalStatus | 'mixed' {
+  const id = String(providerContracts.find(c => c.gateway === gateway)?.id),
+    states = [...new Set((data?.providers[id]?.approvals ?? []).map(a => a.status))];
+  return states.length > 1 ? 'mixed' : (states[0] ?? 'undeclared');
+}
 /** What the acceptance ledger holds for one gateway, by the current status of each accepted action (ACC-05). */
 export function ledgerSummary(gateway: string, rows: AcceptanceRow[] = acceptanceRows): JsonObject {
   const own = rows.filter(r => r.gateway === gateway),

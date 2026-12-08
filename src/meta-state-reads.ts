@@ -50,8 +50,10 @@ export function metaStateReads(plan: CompiledRequest, base: StateReadBuilder): C
   }
   if (/^\/v[^/]+\/\d+$/.test(plan.path)) {
     const fields = new Set(['id', 'name', 'status']);
+    // A targeting_patch is merged onto the live targeting (src/meta-targeting-patch.ts), so the read, and the state hash that guards it, cover `targeting`.
     for (const k of Object.keys(body))
-      if (/^[a-z_]+$/.test(k) && !['execution_options', 'fields'].includes(k)) fields.add(k);
+      if (/^[a-z_]+$/.test(k) && !['execution_options', 'fields'].includes(k))
+        fields.add(k === 'targeting_patch' ? 'targeting' : k);
     return [base(plan.path, {fields: [...fields].join(',')})];
   }
   return undefined;
