@@ -29,6 +29,8 @@ pinBeforeTiktokCutoff();
 
 const tiktokGateway = 'tiktok_native_action',
   metaGateway = 'meta_native_action',
+  // A login is named by its UUID: the gateways' schemas (the read a plan's preflight makes) refuse any other connection_id.
+  login = '24242424-2424-4242-8242-242424242424',
   account = '123';
 let worlds = 0;
 
@@ -42,7 +44,6 @@ const notices = p => p.data.execute_requirements.reasons.filter(r => r.effect ==
 function world(gateway, scopes, handle) {
   const tenant = 'pixel-ownership-' + ++worlds,
     actor = {tenantId: tenant, userId: 'operator', role: 'operator'},
-    login = gateway.split('_')[0],
     connection = {
       id: login,
       tenantId: tenant,
@@ -50,7 +51,7 @@ function world(gateway, scopes, handle) {
       accounts: [account],
       writeAccounts: [account],
       enabled: true,
-      label: 'Synthetic ' + login,
+      label: 'Synthetic ' + gateway.split('_')[0],
       scopes,
     },
     store = new Store(':memory:', Buffer.alloc(32, 77).toString('base64')),
@@ -464,6 +465,7 @@ for (const p of providers) {
       assert.deepEqual(
         assets.filter(a => a.asset_type === p.asset).map(a => [a.asset_id, a.status]),
         [['7001', 'provider_read_checked']],
+        JSON.stringify(out.checks).slice(0, 800),
       );
       assert.equal(owned.reads().length, 1);
     } finally {
