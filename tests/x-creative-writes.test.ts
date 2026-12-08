@@ -81,10 +81,12 @@ function fixture(file = ':memory:') {
     tweets = new Map<string, JsonObject>(),
     library = new Map<string, JsonObject>(),
     ads: JsonObject[] = [];
-  const items = [
+  const items: JsonObject[] = [
     {id: 'line1', campaign_id: 'campaign1', entity_status: 'ACTIVE'},
     {id: 'line2', campaign_id: 'campaign1', entity_status: 'PAUSED'},
   ];
+  // r25-x-promotion-paused: the campaign of both line items, which a test may pause, draft, blank or take away.
+  const campaigns = new Map<string, JsonObject>([['campaign1', {id: 'campaign1', entity_status: 'ACTIVE'}]]);
   const calls: {method: string; path: string; query: JsonObject; body: JsonObject; type: string | null}[] = [];
   const controls = {
     linePages: false,
@@ -188,7 +190,7 @@ function fixture(file = ':memory:') {
           : Response.json({data: items});
       if (suffix.startsWith('/line_items/'))
         return Response.json({data: items.find(i => i.id === suffix.split('/').at(-1))});
-      if (suffix === '/campaigns/campaign1') return Response.json({data: {id: 'campaign1', entity_status: 'ACTIVE'}});
+      if (suffix.startsWith('/campaigns/')) return Response.json({data: campaigns.get(suffix.split('/').at(-1)!)});
       if (suffix === '/promoted_tweets') {
         if (controls.failList)
           return Response.json({
@@ -313,6 +315,7 @@ function fixture(file = ':memory:') {
     library,
     ads,
     items,
+    campaigns,
     seed,
     prepare,
     execute,
@@ -917,6 +920,144 @@ test('durable X campaign plans preflight symbolic media/card IDs and execute onl
     assert.equal(latest.state, 'complete');
     assert.equal(x.ads.length, 1);
     assert.equal(x.calls.filter(c => c.path.endsWith('/cards') && c.method === 'POST').length, 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+// R2.5 r25-x-promotion-paused (L4-08, owner Q26; the shared paused-parent rule, src/paused-parents.ts): a promotion creates its association ACTIVE, so it asks for
+// spend_change_confirmed and counts as an activation only under a line item AND a campaign that both read ACTIVE. Under one read PAUSED or DRAFT nothing it
+// promotes serves; under one whose status the review did not read, it asks and activates as it always did. The fixture's line1 is the line item reviewed.
+const parents = (x: ReturnType<typeof fixture>, line: unknown, campaign: unknown) => {
+  x.items[0]!.entity_status = line;
+  x.campaigns.get('campaign1')!.entity_status = campaign;
+};
+const asksFlag = (review: JsonObject) => review.execute_requirements.spend_change_confirmed;
+const noActivation = {gateway, account_id: account, confirmed: true, policy: {allow_activation: false}};
+const covered = [
+  ['a PAUSED line item', 'PAUSED', 'ACTIVE'],
+  ['an ACTIVE line item under a PAUSED campaign', 'ACTIVE', 'PAUSED'],
+  ['a DRAFT line item', 'DRAFT', 'ACTIVE'],
+  ['an ACTIVE line item under a DRAFT campaign', 'ACTIVE', 'DRAFT'],
+  // One parent read idle covers the promotion whatever the other says: nothing under a PAUSED line item serves (the shared rule's reading).
+  ['a PAUSED line item whose campaign status was not given', 'PAUSED', undefined],
+] as const;
+const unread = [
+  ['a line item whose status was not given', undefined, 'ACTIVE'],
+  ['a campaign whose status was not given', 'ACTIVE', undefined],
+  ['a campaign with a status AMCP does not know', 'ACTIVE', 'ARCHIVED'],
+] as const;
+
+for (const [name, line, campaign] of covered)
+  test('a promotion under ' + name + ' asks for no spend flag, says why, and is sent once', async () => {
+    const x = fixture();
+    try {
+      x.seed();
+      parents(x, line, campaign);
+      const review = await prepared(x.prepare(promotion));
+      assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+      assert.equal(review.creative_impact.may_affect_serving, false);
+      assert.match(review.creative_impact.effect, /PAUSED or DRAFT, so nothing it promotes serves/);
+      assert.match(review.request.warnings.join(' '), /asks no flag and counts as no activation/);
+      succeeded(await x.execute(review));
+      assert.equal(x.writes().length, 1);
+      assert.equal((await x.verify(review)).status, 'verified');
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('a promotion under an ACTIVE line item and campaign still asks for the spend flag: execute without it is refused and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    const review = await prepared(x.prepare(promotion));
+    assert.equal(asksFlag(review), true, JSON.stringify(review.execute_requirements));
+    const refused = await x.execute(review);
+    assert.equal(refused.error.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused));
+    assert.match(refused.error.message, /X promotion may serve immediately/);
+    assert.equal(x.writes().length, 0);
+    succeeded(await x.execute(review, {spend_change_confirmed: true}));
+    assert.equal(x.writes().length, 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+for (const [name, line, campaign] of unread)
+  test('a promotion under ' + name + ' keeps asking for the spend flag and counting as an activation', async () => {
+    const x = fixture();
+    try {
+      x.seed();
+      parents(x, line, campaign);
+      const review = await prepared(x.prepare(promotion));
+      assert.equal(asksFlag(review), true, JSON.stringify(review.execute_requirements));
+      assert.equal(review.creative_impact, undefined);
+      assert.equal((await x.execute(review)).error.code, 'SPEND_CONFIRMATION_REQUIRED');
+      assert.equal(x.writes().length, 0);
+      saveSpendPolicy(x.store, admin, noActivation);
+      assert.equal((await x.prepare(promotion)).error.code, 'POLICY_ACTIVATION_FORBIDDEN');
+      assert.equal(x.writes().length, 0);
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('allow_activation false lets a promotion under a PAUSED or DRAFT parent through and refuses one under ACTIVE parents', async () => {
+  for (const [name, line, campaign] of covered) {
+    const x = fixture();
+    try {
+      x.seed();
+      saveSpendPolicy(x.store, admin, noActivation);
+      parents(x, line, campaign);
+      succeeded(await x.execute(await prepared(x.prepare(promotion))));
+      assert.equal(x.writes().length, 1, name);
+    } finally {
+      x.store.close();
+    }
+  }
+  const x = fixture();
+  try {
+    x.seed();
+    saveSpendPolicy(x.store, admin, noActivation);
+    const refused = await x.prepare(promotion);
+    assert.equal(refused.error.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(refused));
+    assert.equal(x.writes().length, 0);
+  } finally {
+    x.store.close();
+  }
+});
+
+for (const [name, line, campaign] of covered)
+  test('a promotion reviewed under ' + name + ' fails with STATE_CHANGED once its parents read ACTIVE', async () => {
+    const x = fixture();
+    try {
+      x.seed();
+      parents(x, line, campaign);
+      const review = await prepared(x.prepare(promotion));
+      assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+      parents(x, 'ACTIVE', 'ACTIVE');
+      for (const extra of [{}, {spend_change_confirmed: true}]) {
+        const changed = await x.execute(review, extra);
+        assert.equal(changed.error.code, 'STATE_CHANGED', JSON.stringify(changed));
+        assert.match(JSON.stringify(changed.error.details.changed_fields), /entity_status/);
+      }
+      assert.equal(x.writes().length, 0);
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('a promotion whose line item or campaign X does not return is refused at prepare, as before, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    const missing = await x.prepare({...promotion, payload: {...promotion.payload, line_item_id: 'missing'}});
+    assert.equal(missing.error.code, 'X_CREATIVE_STATE_UNVERIFIED', JSON.stringify(missing));
+    x.campaigns.clear();
+    const orphan = await x.prepare(promotion);
+    assert.equal(orphan.error.code, 'X_CREATIVE_STATE_UNVERIFIED', JSON.stringify(orphan));
+    assert.equal(x.writes().length, 0);
   } finally {
     x.store.close();
   }
