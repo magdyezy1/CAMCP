@@ -155,7 +155,13 @@ function tiktokWorld({rows = tiktokPixels, mode = '', total = rows.length, objec
     if (method === 'GET' && path === '/v1.3/advertiser/info/')
       return tiktokOk({
         list: [
-          {advertiser_id: account, name: 'Synthetic advertiser', currency: 'USD', timezone: 'Etc/GMT', status: 'STATUS_ENABLE'},
+          {
+            advertiser_id: account,
+            name: 'Synthetic advertiser',
+            currency: 'USD',
+            timezone: 'Etc/GMT',
+            status: 'STATUS_ENABLE',
+          },
         ],
       });
     if (method === 'GET' && path === '/v1.3/campaign/get/')
@@ -195,7 +201,10 @@ function tiktokWorld({rows = tiktokPixels, mode = '', total = rows.length, objec
         depends_on,
       ),
     planPixel: () =>
-      w.step('pixel', {action: 'tiktok_pixel_create', payload: {advertiser_id: account, pixel_name: 'Synthetic new pixel'}}),
+      w.step('pixel', {
+        action: 'tiktok_pixel_create',
+        payload: {advertiser_id: account, pixel_name: 'Synthetic new pixel'},
+      }),
     pixelRef: {$ref: 'pixel#/data/data/pixel_id'},
     sentPixel: write => JSON.parse(write.body).pixel_id,
   };
@@ -206,6 +215,7 @@ const metaPixels = [
   {id: '7001', name: 'Synthetic web pixel'},
   {id: '7002', name: 'Synthetic shop pixel'},
 ];
+const metaNext = 'https://graph.facebook.com' + metaPrefix + 'act_' + account + '/adspixels?limit=100&after=QVFIafter';
 /** What Meta answers a list request with: its rows (and `paging.next` while more follow), or a failure of one of the kinds the review must survive. */
 function metaList(mode, rows, more) {
   const error = (message, code, status) => Response.json({error: {message, type: 'OAuthException', code}}, {status});
@@ -217,7 +227,7 @@ function metaList(mode, rows, more) {
     data: rows,
     paging: {
       cursors: {before: 'QVFIbefore', after: 'QVFIafter'},
-      ...(more ? {next: 'https://graph.facebook.com' + metaPrefix + 'act_' + account + '/adspixels?limit=100&after=QVFIafter'} : {}),
+      ...(more ? {next: metaNext} : {}),
     },
   });
 }
@@ -341,7 +351,7 @@ for (const p of providers) {
     }
   });
 
-  test(p.name + ': a pixel the list does not hold is refused at prepare, naming it and the pixels the list holds; nothing is sent', async () => {
+  test(`${p.name}: a pixel the list does not hold is refused at prepare, naming it and the pixels the list holds; nothing is sent`, async () => {
     const w = p.make();
     try {
       const r = await w.create('9999');
@@ -357,7 +367,7 @@ for (const p of providers) {
       assert.equal(r.error.details.submission, 'not_sent');
       assert.match(
         r.error.message,
-        new RegExp('^Pixel 9999 is not among the pixels of this ' + p.holder + '\\. It lists 2 \\(the details name them\\)'),
+        new RegExp(`^Pixel 9999 is not among the pixels of this ${p.holder}\\. It lists 2 \\(the details name them\\)`),
       );
       assert.doesNotMatch(r.error.message, /Synthetic/, 'a pixel name is third-party text: it stays in the details');
       assert.ok(
@@ -383,7 +393,7 @@ for (const p of providers) {
     }
   });
 
-  test(p.name + ': a list that could not be read leaves the check undecided, the review says so, and nothing is refused on it', async () => {
+  test(`${p.name}: a list that could not be read leaves the check undecided, the review says so, and nothing is refused on it`, async () => {
     for (const mode of p.unreadableModes) {
       const w = p.make({mode});
       try {
@@ -408,7 +418,7 @@ for (const p of providers) {
     }
   });
 
-  test(p.name + ': a pixel missing while more pages follow is undecided, never a refusal; one the page holds passes with no notice', async () => {
+  test(`${p.name}: a pixel missing while more pages follow is undecided, never a refusal; one the page holds passes with no notice`, async () => {
     const absent = p.make(p.paged.options);
     try {
       const r = await absent.create('9999');
@@ -444,7 +454,7 @@ for (const p of providers) {
     }
   });
 
-  test(p.name + ': a plan step is checked in preflight; an earlier step’s pixel is a stand-in and passes; an unreadable list blocks nothing', async () => {
+  test(`${p.name}: a plan step is checked in preflight; an earlier step’s pixel is a stand-in and passes; an unreadable list blocks nothing`, async () => {
     // A pixel the list holds passes, after one read.
     const owned = p.make();
     try {
@@ -577,7 +587,8 @@ test('TikTok: the pixel fields are read where TikTok documents them, and only a 
         {mode: 'strict', flags: {}},
       ),
     ),
-    named = (pixel, edit = {}) => tiktokNamedPixels({...plan, ...edit, body: {...plan.body, pixel_id: pixel, ...edit.body}});
+    named = (pixel, edit = {}) =>
+      tiktokNamedPixels({...plan, ...edit, body: {...plan.body, pixel_id: pixel, ...edit.body}});
   assert.deepEqual(named('7001'), [{field: 'pixel_id', id: '7001'}]);
   assert.deepEqual(named('7001 x'), [], 'not a numeric ID');
   assert.deepEqual(named(undefined), []);
@@ -585,8 +596,16 @@ test('TikTok: the pixel fields are read where TikTok documents them, and only a 
   // An ad create or update names its pixels per creative, in the field TikTok documents for app promotion and Instant Form ads.
   const creatives = {creatives: [{ad_name: 'a'}, {tracking_pixel_id: '7001'}, {tracking_pixel_id: 'x'}]};
   for (const path of ['/v1.3/ad/create/', '/v1.3/ad/update/'])
-    assert.deepEqual(named(undefined, {path, body: creatives}), [{field: 'creatives[1].tracking_pixel_id', id: '7001'}], path);
-  assert.deepEqual(named(undefined, {path: '/v1.3/campaign/create/', body: creatives}), [], 'only an ad group and an ad name one');
+    assert.deepEqual(
+      named(undefined, {path, body: creatives}),
+      [{field: 'creatives[1].tracking_pixel_id', id: '7001'}],
+      path,
+    );
+  assert.deepEqual(
+    named(undefined, {path: '/v1.3/campaign/create/', body: creatives}),
+    [],
+    'only an ad group and an ad name one',
+  );
   // The classic list answer: a row without an ID, or a number too large to be exact, is unreadable, never a pixel.
   assert.equal(tiktokPixelList({pixels: [{pixel_name: 'x'}]}), undefined);
   assert.equal(tiktokPixelList({pixels: [{pixel_id: 9007199254740993}]}), undefined);
@@ -624,7 +643,9 @@ test('Meta: an ad set update names its pixel in promoted_object (the object or i
     return {path, query};
   });
   assert.equal(lookups.length, 1);
-  assert.deepEqual(asked, [{path: metaPrefix + 'act_' + account + '/adspixels', query: {fields: 'id,name', limit: 100}}]);
+  assert.deepEqual(asked, [
+    {path: metaPrefix + 'act_' + account + '/adspixels', query: {fields: 'id,name', limit: 100}},
+  ]);
   assert.deepEqual(metaPixelLookups(update({custom_event_type: 'PURCHASE'}), () => assert.fail('no pixel named')), []);
 });
 
@@ -637,7 +658,10 @@ test('a plan step the refusal names is amended with the pixels the account lists
     row('/payload/pixel_id', 'arguments.payload.pixel_id', '9999'),
   ]);
   assert.deepEqual(
-    choices(step({creatives: [{ad_name: 'a'}, {tracking_pixel_id: '9999'}]}), {code: 'TIKTOK_PIXEL_NOT_OWNED', details}),
+    choices(step({creatives: [{ad_name: 'a'}, {tracking_pixel_id: '9999'}]}), {
+      code: 'TIKTOK_PIXEL_NOT_OWNED',
+      details,
+    }),
     [row('/payload/creatives/1/tracking_pixel_id', 'arguments.payload.creatives[1].tracking_pixel_id', '9999')],
   );
   assert.deepEqual(
