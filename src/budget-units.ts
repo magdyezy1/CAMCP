@@ -369,6 +369,22 @@ export function policyNativeUnit(gateway: string, currency: unknown): BudgetUnit
     : undefined;
 }
 /**
+ * Whether a spend cap stated in the account currency converts to the platform's native amount, as `nativeAmount` decides it but
+ * for no amount in particular (r25-m11-matrix, M11 acceptance 4): `convertible` where the platform's unit does not depend on the
+ * currency or the pinned offset table lists it, `currency_unconvertible` where the platform counts the currency's minor unit and
+ * the table has none (KWD and OMR today), `native_units` where no unit is documented and caps stay native, and `unknown` while
+ * the account currency is not known. This reports; nothing is refused for it.
+ */
+export function spendCapConversion(
+  gateway: string,
+  currency: unknown,
+): 'convertible' | 'currency_unconvertible' | 'native_units' | 'unknown' {
+  if (budgetUnits[gateway]) return 'convertible';
+  if (!countsCurrencyOffset(gateway)) return 'native_units';
+  if (typeof currency !== 'string' || !currency) return 'unknown';
+  return metaCurrencyOffset(currency) === undefined ? 'currency_unconvertible' : 'convertible';
+}
+/**
  * Meta's entry in owner health's budget units when the capture is loaded: the settings page then offers Meta caps in
  * account currency, which the server converts with the currency of the caps. Like the other entries, unit and evidence
  * are literal source facts; the website words the guidance around them (web/owner-operations.js policyUnitNote).
