@@ -1959,20 +1959,33 @@ sets. The current family requires an AUCTION campaign with ad-squad budget
 ownership. Reserved/Smart Budgets need a joint parent-budget contract. Targeting
 changes alone, as one replace /targeting PATCH (see "Snapchat ad squad targeting");
 pixel/app identities, placement, frequency caps and scheduling structures cannot
-be changed by this family; preserve them in a complete PUT. MIN_ROAS is retired.
+be changed by this family; a PUT carries them as they are. MIN_ROAS is retired.
 Do not infer campaign approval or ad delivery from a successful configuration edit.
 
-PUT accepts 1–25 complete records under `ads` or `adsquads`. Read every target and
-explicitly preserve its current configuration. `INCOMPLETE_SNAPCHAT_REPLACEMENT`
-names missing fields that the provider could reset; use a fresh complete request
-or PATCH. Remove response-only telemetry and the deprecated `auto_bid` and
-`target_bid` flags from the request; keep `bid_strategy`. AMCP does not silently
-merge omitted settings. Unknown configuration blocks replacement until qualified.
+PUT accepts 1–25 records under `ads` or `adsquads`. Name each target by `id` with
+the fields to change: AMCP puts every other field of its live read back at the read
+value (the targeting, `pixel_id`, `placement_v2`, frequency caps and scheduling
+included), so the PUT that is sent is complete and resets nothing, and the review lists
+each field under `creative_impact.changes.<id>.unchanged` or `.changed`. No PUT is
+refused for what it leaves out: `INCOMPLETE_SNAPCHAT_REPLACEMENT` is no longer returned
+(the check stays in the code as a backstop that a filled PUT never reaches). It is still
+refused with `INVALID_SNAPCHAT_UPDATE` when it names another parent or a different
+`creative_id`, a different value for a field this family cannot change (the identity
+fields, targeting, `pixel_id`, `event_sources`, `placement_v2`, frequency caps, measurement
+providers, scheduling), or response-only telemetry or the deprecated `auto_bid` and
+`target_bid` flags. Configuration the read returns outside the qualified fields blocks the
+PUT with `SNAPCHAT_UPDATE_STATE_UNVERIFIED` until it is qualified; use PATCH. The other
+Snapchat replacements are completed from the live read too: creative and segment PUTs, and the
+catalog, product feed, product set, dynamic template and targeting spec updates (a record its
+read does not show is refused).
 
-A campaign PUT (`snapchat_campaign_replace`, the account route) replaces the whole record too. A daily
-budget (`daily_budget_micro`) or lifetime spend cap (`lifetime_spend_cap_micro`) that the reviewed campaign
-holds and the PUT leaves out is judged as a cleared cap: the owner's numeric caps report it as
-`POLICY_AMOUNT_UNSUPPORTED`, and the review asks for `spend_change_confirmed=true`. Restate the cap, or use PATCH.
+A campaign PUT (`snapchat_campaign_replace`, the account route) replaces the whole record too, so AMCP fills
+it from the campaign's live read: every field of the qualified campaign configuration that the request leaves
+out, `daily_budget_micro` and `lifetime_spend_cap_micro` included, is put back at its read value (Snapchat's
+telemetry and version counter are not sent), and the review lists them under `creative_impact.fields.<id>.unchanged`
+or `.changed`. A cap the request does not name is no edit: it needs no `spend_change_confirmed` and the cap policy
+does not block it, while naming a different cap is judged and confirmed as a change. A campaign whose read holds a
+field outside the qualified configuration is refused with `SNAPCHAT_UPDATE_STATE_UNVERIFIED`; use PATCH.
 
 PATCH accepts up to 25 top-level add/replace/remove/test operations for one
 target. Add requires null/missing; replace requires an existing field; remove is
