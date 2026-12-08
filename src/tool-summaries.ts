@@ -16,7 +16,7 @@ export const routingSummaries: Readonly<Record<string, string>> = Object.freeze(
   amcp_workspace:
     'Use this before planning a change for account readiness and write contracts, and afterwards for history. ' +
     'Safety: no advertising changes. Local saves need confirmed:true and the current revision/version. Drafts need amcp_write or amcp_campaign review. Missing evidence stays unknown. ' +
-    'Core: capabilities (readiness; view:"graph"), check and program_check (only live:true reads providers), contracts, operations (next_call), history, dashboard, matrix (which accounts can be read and written now). ' +
+    'Core: capabilities (readiness; view:"graph"), check and program_check (only live:true reads providers), contracts, operations (next_call), history, dashboard, matrix. ' +
     'Also: portfolio, measurement/catalog evidence and plans, consent drafts, local workbook records, clients, monitors and owner policies. ' +
     'Confirmation: confirmed:true for resume_report_run, save_report_schedule, save_report_query, move_report_query, save_report_binding, save_report_binding_state, save_profile, save_monitor, set_monitor_state, create_consent_plan, create_catalog_removal, delete_profile, delete_brief (operator); set_monitor_notifications, retry_monitor_notification (reader); save_spend_policy, save_retention, save_plan_policy, pause_writes, resume_writes, enable_personal_data, disable_personal_data, save_ga4_test_property (owner). ' +
     help +
