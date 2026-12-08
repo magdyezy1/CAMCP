@@ -145,7 +145,7 @@ export const metricSources: Record<string, Record<string, MetricSource>> = {
     clicks: sourceField('metrics.clicks'),
     conversions: sourceField('metrics.conversions', undefined, undefined, 'conversion actions included in Conversions'),
     conversion_value: sourceField('metrics.conversions_value', 'metrics.conversionsValue'),
-    video_views: sourceField('metrics.video_views', 'metrics.videoViews'),
+    video_views: sourceField('metrics.video_trueview_views', 'metrics.videoTrueviewViews'),
     engagements: sourceField('metrics.engagements'),
   },
   meta: {

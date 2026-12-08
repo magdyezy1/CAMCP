@@ -1853,6 +1853,8 @@ export class MirrorService {
         action: plan.action,
         request: withoutSecretValues(plan),
         executed: false,
+        // What the provider's own checks found in the request it does not send (Google Ads: the query's local findings).
+        ...nativeReadSteps.previewed(plan),
       };
       this.store.appendAudit(actor.tenantId, requestId, {
         event: 'preview',
