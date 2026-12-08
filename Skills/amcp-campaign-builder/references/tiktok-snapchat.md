@@ -1342,6 +1342,11 @@ nothing needs spending confirmation. A non-zero `code` is a failure never resubm
 lists the pixels again and expects one new pixel with the name, or compares the new name.
 `INVALID_TIKTOK_PIXEL` names the field to correct.
 
+A classic ad group create whose `pixel_id`, or an ad create or update whose `creatives[].tracking_pixel_id`,
+is not among the pixels the advertiser lists is refused at review with `TIKTOK_PIXEL_NOT_OWNED`, before
+anything is sent: `details.owned_pixels` names the pixels it lists. A list AMCP cannot read in full leaves
+the check to TikTok, and the review says so.
+
 Reference: the request fields of TikTok's official Business API SDK
 (https://github.com/tiktok/tiktok-business-api-sdk, `yml_files/pixel_create.yml` and
 `pixel_update.yml`, read 2026-09-29) and TikTok API for Business v1.3 "Get pixels", checked

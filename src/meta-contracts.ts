@@ -84,6 +84,17 @@ export function validateMetaAdSetPromotedObject(plan: CompiledRequest) {
     },
   );
 }
+/**
+ * The pixel an ad set create or update names in its promoted_object (the body holds the object or its JSON string), or undefined: none, or one that is no
+ * numeric ID, which Meta's own answer refuses. The ad account's pixel list is read for it (src/meta-pixel-ownership.ts, r25-pixel-ownership, 2026-12-08).
+ */
+export function metaAdSetPixel(plan: CompiledRequest): string | undefined {
+  if (plan.gateway !== 'meta_native_action' || plan.method !== 'POST') return;
+  if (!(adSetCreate(plan) || adSetUpdate(plan))) return;
+  const named = adSetBodyPromoted(isObject(plan.body) ? plan.body : {})?.pixel_id,
+    id = typeof named === 'number' && Number.isSafeInteger(named) ? String(named) : named;
+  return typeof id === 'string' && /^[1-9][0-9]{0,31}$/.test(id) ? id : undefined;
+}
 
 /** Meta's ad set budget sharing guide (read 2026-10-08): from v24.0 the choice is required for ad-set budgets. */
 export const metaBudgetSharingGuide =

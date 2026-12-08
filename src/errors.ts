@@ -1732,7 +1732,9 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
         // (r25-tiktok-catalog-regions).
         (k === 'candidates' && /^AMBIGUOUS_CONNECTION$|_CHOICE_REQUIRED$/.test(e.code)) ||
         k === 'listed_regions' ||
-        k === 'listed_currencies',
+        k === 'listed_currencies' ||
+        // The pixels an account lists carry the names its members gave them (r25-pixel-ownership, 2026-12-08); their IDs, beside them, are digits.
+        k === 'owned_pixels',
     )
     .map(k => 'error.details.' + k);
   const carriesProviderBody = untrustedPaths.length > 0;

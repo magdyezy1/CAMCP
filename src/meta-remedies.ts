@@ -67,6 +67,17 @@ export const metaRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // A pixel an ad set names that the ad account's pixel list does not hold (r25-pixel-ownership, 2026-12-08; src/meta-pixel-ownership.ts).
+  {
+    codes: ['META_PIXEL_NOT_OWNED'],
+    remedy: {
+      category: 'grant',
+      owner: 'provider_or_account_admin',
+      action:
+        'Nothing was sent. Ask the user which pixel in details.owned_pixels to use, or whether to leave the pixel out, then prepare a new review with that pixel_id (a saved plan step: amcp_campaign recover_step with the pixel_id patch the refusal names). Or have the pixel’s owner share it with this ad account in Meta Business Manager, then prepare again.',
+      mutation_retry_safe: false,
+    },
+  },
   // Existing posts read for a creative.
   {
     codes: ['META_POST_IDENTITY_REQUIRED'],

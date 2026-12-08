@@ -135,6 +135,7 @@ import {
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokNameLookup} from './tiktok-name-lookup.js';
 import {tiktokPrerequisiteLookups} from './tiktok-offline-sets.js';
+import {tiktokPixelLookups, tiktokPixelPrerequisites} from './tiktok-pixel-ownership.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
 import {
   resolveTiktokAttached,
@@ -147,7 +148,12 @@ import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} 
 import {tiktokClone} from './tiktok-campaign-clone.js';
 import {tiktokActivationSteps} from './tiktok-recipe-activation.js';
 import {object} from './write-common.js';
-import type {CampaignPreflightContext, DependencyEvidenceContext, MutationResponse} from './provider-adapter.js';
+import type {
+  CampaignPreflightContext,
+  DependencyEvidenceContext,
+  MutationResponse,
+  StateReadBuilder,
+} from './provider-adapter.js';
 import {tiktokReportRoute} from './tiktok-report-jobs.js';
 import {tiktokAdPreviews} from './tiktok-ad-previews.js';
 import {tiktokAllowlistOnlyRefusal, tiktokOverQps, tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
@@ -899,16 +905,24 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // A launch's campaign enabled (a Smart+ launch's through the Smart+ status family); no gate.
     activation: Object.freeze({steps: tiktokActivationSteps}),
     // A launch pack's Spark identity, post and pixel, before any predecessor is created (src/campaign-preflight.ts); a Smart+ pack's
-    // also read its CTA portfolio (R2.5 M4), by the same reads on its own routes.
+    // also read its CTA portfolio (R2.5 M4), by the same reads on its own routes. A classic ad group or ad that names a pixel
+    // without declaring the pixel prerequisite has it checked against the advertiser's list (r25-pixel-ownership).
     preflight: Object.freeze({
       prerequisites: async (
         plan: CompiledRequest,
-        {service, actor, connectionId}: CampaignPreflightContext,
+        context: CampaignPreflightContext,
         _deferredPaths: string[],
         declared: string[],
       ) => [
-        ...(await tiktokRecipePrerequisites(service, actor, plan, connectionId, declared)),
-        ...(await tiktokSmartPlusRecipePrerequisites(service, actor, plan, connectionId, declared)),
+        ...(await tiktokRecipePrerequisites(context.service, context.actor, plan, context.connectionId, declared)),
+        ...(await tiktokSmartPlusRecipePrerequisites(
+          context.service,
+          context.actor,
+          plan,
+          context.connectionId,
+          declared,
+        )),
+        ...(await tiktokPixelPrerequisites(plan, context, declared)),
       ],
     }),
     // A launch pack's identity, post and pixel, as its eligibility shows them (src/recipe-eligibility.ts); a Smart+ pack's CTA portfolio too, and the Search
@@ -960,7 +974,11 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // 2026-12-04; src/tiktok-name-lookup.ts cites the pages).
     nameLookup: tiktokNameLookup,
     // The offline event sets an Upgraded Smart+ ad names are read from the advertiser's list before the review is stored; a failed read is undecided (r25-undecided-prereq).
-    prerequisiteLookups: tiktokPrerequisiteLookups,
+    // The pixel a classic ad group or ad names is read the same way (r25-pixel-ownership); the one hook slot runs both.
+    prerequisiteLookups: (plan: CompiledRequest, read: StateReadBuilder) => [
+      ...tiktokPrerequisiteLookups(plan, read),
+      ...tiktokPixelLookups(plan, read),
+    ],
     // Q1, owner 2026-11-15 (R2.5 M4, the lead's design (b) of L5): a child created ENABLE under parents the review reads serving serves at
     // once, so it asks for spend_change_confirmed (src/preflight.ts), and a standard one's review says so (Smart+ families say it themselves).
     activatesUnderServingParent: tiktokActivatesUnderServingParent,
