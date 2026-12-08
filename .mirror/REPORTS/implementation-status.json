@@ -27,11 +27,11 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 614,
-      "write_path_codes": 547,
-      "documented_codes": 375,
-      "family_codes": 129,
-      "listed_codes": 43,
+      "modules": 622,
+      "write_path_codes": 551,
+      "documented_codes": 377,
+      "family_codes": 130,
+      "listed_codes": 44,
       "missing_gateways": [],
       "undeclared_codes": [],
       "stale_allowlist": []
@@ -83,7 +83,7 @@
     ],
     "live_qualified": false
   },
-  "tools": 21,
+  "tools": 22,
   "nested_schemas": 112,
   "gateways": [
     {
