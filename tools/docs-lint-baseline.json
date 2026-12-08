@@ -754,10 +754,16 @@
       "raised": [
         "reference_words 169018 → 169265"
       ]
+    },
+    {
+      "reason": "analytics.edit scope wording in GOOGLE-VERIFICATION.md and MEASUREMENT-AND-APPLE.md: +18 words (the scope commit, merged after the owner reconnected GA4 on 2026-12-08)",
+      "raised": [
+        "reference_words 169265 → 169283"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 169265
+    "reference_words": 169283
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

@@ -1267,9 +1267,11 @@ export const providerAdapters: readonly ProviderAdapter[] = Object.freeze([
     grant: {
       platform: 'ga4',
       requestedRead: [google('analytics.readonly')],
-      requestedWrite: [],
+      // R2.5 M7 (lead rule 7): the Admin API writes (src/ga4-admin-writes.ts) need analytics.edit; the owner adds it to the OAuth consent screen.
+      requestedWrite: [google('analytics.edit')],
       read: {any: analyticsScopes},
-      // src/measurement-writes.ts accepts either recorded Analytics scope for its reviewed property writes.
+      // src/measurement-writes.ts accepts either recorded Analytics scope for the audience export and report task, and only
+      // analytics.edit or analytics for an Admin API write.
       write: {any: analyticsScopes},
       grantSource: 'token_response',
       accountReadContract: true,

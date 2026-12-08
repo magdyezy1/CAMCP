@@ -8,6 +8,7 @@ import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {ga4AdminWriteActions, ga4AdminWriteMethods, ga4AdminWriteScopes} from '../dist/src/ga4-admin-writes.js';
+import {providerGrant} from '../dist/src/provider-grants.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 const gateway = 'ga4_native_action',
@@ -427,4 +428,9 @@ test('the preview gateway still cannot send an Admin write directly', async t =>
     );
   assertRefused(r, ['INVALID_ARGUMENT', 'WRITE_REVIEW_REQUIRED']);
   assert.equal(f.writes().length, 0);
+});
+
+// The scope request is its own commit (the owner has not yet approved analytics.edit); drop this test with it.
+test('the GA4 grant requests analytics.edit for writes', () => {
+  assert.ok(providerGrant(gateway).requestedWrite.includes(edit));
 });
