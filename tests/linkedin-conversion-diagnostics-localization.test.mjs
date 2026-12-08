@@ -144,9 +144,10 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-provider-param-remedy (2026-12-07) adds two hints to src/errors.ts (the documented invalid-parameter refusal, in two sentences): 246 + 2 = 248 in all, 247 without the inventory hint.
   // Package r25-meta-build-frictions (2026-12-07) adds one remedy to Meta's own table (META_PROMOTED_OBJECT_INVALID): 248 + 1 = 249 in all, 247 + 1 = 248 without the inventory hint.
   // Package r25-media-staging-2 (2026-12-07) adds one hint to src/errors.ts (a temporary Drive or link download refusal, which never suggests sharing): 249 + 1 = 250 in all, 248 + 1 = 249 without the inventory hint.
-  assert.equal(hints.size, 250);
+  // Package r25-m15-merchant-reads (2026-12-08) adds three remedies to Google Merchant Center's own table (src/google-merchant-remedies.ts), as tests/shared-recovery-localization.test.mjs counts them: 250 + 3 = 253 in all, 249 + 3 = 252 without the inventory hint.
+  assert.equal(hints.size, 253);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 249);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 252);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);
