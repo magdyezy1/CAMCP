@@ -1822,8 +1822,8 @@
      "length": 1001
     },
     "amcp_workspace": {
-     "sha256": "da51479eddfbc0c2d85f2779569891d53c69dff000206d12c99b3c26c6056cb7",
-     "length": 1268
+     "sha256": "0b8fe6729ff002fe7890da39bad1c5d3e91dc9bc0407e76d0c447c0161914201",
+     "length": 1223
     },
     "amcp_campaign": {
      "sha256": "2ecba2f9917abc91ae7c4b90c22fe05cfe7406cc9f65cd5a2675bf9abc5d227c",
@@ -1842,8 +1842,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "55520610cbcf7b341ddff1e333a602e2f649bb9d6973785fa3326e488f549adf",
-    "length": 91768
+    "sha256": "e4ffa385977b8c68ab61976789d9f28121d82bf3aeb8ea025a0c56fa63a3d42d",
+    "length": 91723
    }
   },
   "read_only/full_descriptions": {
@@ -1918,12 +1918,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "1bbfd21b7eb81b4f2b53a6e06d5005af71da50f6540fed5874a86511fadbf7ec",
-    "length": 17576
+    "sha256": "93a3590d39481a36966cd074dcf374c4fa48225e3072ee9fc0900792f7f87d21",
+    "length": 17531
    },
    "whole": {
-    "sha256": "b987f8f21fb24cc387690722bce4977f6e5b8221ad468cfed9be1b8223ef0f5a",
-    "length": 87980
+    "sha256": "ac054bd174b4f28b2cda36d07be64d5237201b9d6a10c63cf958655e4cd767d8",
+    "length": 87935
    }
   },
   "writes/strict": {
@@ -1989,8 +1989,8 @@
      "length": 901
     },
     "amcp_workspace": {
-     "sha256": "da51479eddfbc0c2d85f2779569891d53c69dff000206d12c99b3c26c6056cb7",
-     "length": 1268
+     "sha256": "0b8fe6729ff002fe7890da39bad1c5d3e91dc9bc0407e76d0c447c0161914201",
+     "length": 1223
     },
     "amcp_campaign": {
      "sha256": "2ecba2f9917abc91ae7c4b90c22fe05cfe7406cc9f65cd5a2675bf9abc5d227c",
@@ -2015,8 +2015,8 @@
     }
    },
    "whole": {
-    "sha256": "656d6e663caf9a4a8d363b0685bb7e77e66ffe4b9acebb731bce30d6b82da7b8",
-    "length": 94310
+    "sha256": "bc0b77b42a13d887afd0582797efdaa6646f1e3077c59310f56554d4933ba851",
+    "length": 94265
    }
   },
   "writes/full_descriptions": {
@@ -2091,12 +2091,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "fcf60d0146e94088d63cfe4fc4afabccb9079745063f06892cac50f082a038c1",
-    "length": 19046
+    "sha256": "4bb6e41069ca513de571e0a98694ac5e572e9f0515b2e3f8fe7b30195c97a496",
+    "length": 19001
    },
    "whole": {
-    "sha256": "68ac67e3b47297c0fbdbbcbbd2449ecbe23203f940a5853552f8722a94996ec2",
-    "length": 90522
+    "sha256": "492b2af366705d4f549600d4984be647d544b75bfe9426befbb9a2013508dbef",
+    "length": 90477
    }
   },
   "provider_jobs/strict": {
@@ -2165,8 +2165,8 @@
      "length": 1039
     },
     "amcp_workspace": {
-     "sha256": "da51479eddfbc0c2d85f2779569891d53c69dff000206d12c99b3c26c6056cb7",
-     "length": 1268
+     "sha256": "0b8fe6729ff002fe7890da39bad1c5d3e91dc9bc0407e76d0c447c0161914201",
+     "length": 1223
     },
     "amcp_campaign": {
      "sha256": "2ecba2f9917abc91ae7c4b90c22fe05cfe7406cc9f65cd5a2675bf9abc5d227c",
@@ -2185,8 +2185,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "745d9a0f43a64290fab7341531af8cae2e09b224cdb59a3fcdfb30e440a26318",
-    "length": 92298
+    "sha256": "345dc4daf37f7e3c1495e894d96435e855e3c8852a12dadf4e650629e9bc16a8",
+    "length": 92253
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2261,12 +2261,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "ca79fe960215194f96f22c20616f2598e741011cdee51f9c203b013ae1f40645",
-    "length": 18078
+    "sha256": "6950ce633a77a38715a31dea244f99e23806cec27118dc08ed310254f3121aeb",
+    "length": 18033
    },
    "whole": {
-    "sha256": "0101e2eef9d339c78d5407df3c2560ecff4e96f74a05de0656129f789d4f1f11",
-    "length": 88510
+    "sha256": "59da84e62aa66efe2ca7ca26a613aa447200c7e0867f75fca247a1881f7318fd",
+    "length": 88465
    }
   }
  },
