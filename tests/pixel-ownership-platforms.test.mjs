@@ -540,7 +540,10 @@ test('Meta: the conversion goals keep their strict plan check (an unreadable lis
       const step = w.step('adgroup', {action: 'meta_adset_create', payload: metaAdSet('7001')});
       const out = await w.preflight([step]);
       assert.equal(out.status, 'blocked', mode);
-      assert.ok(out.checks.some(c => c.step === 'adgroup' && c.status === 'blocked'), mode);
+      assert.ok(
+        out.checks.some(c => c.step === 'adgroup' && c.status === 'blocked'),
+        mode,
+      );
     } finally {
       w.close();
     }
@@ -648,7 +651,10 @@ test('Meta: an ad set update names its pixel in promoted_object (the object or i
   assert.deepEqual(asked, [
     {path: metaPrefix + 'act_' + account + '/adspixels', query: {fields: 'id,name', limit: 100}},
   ]);
-  assert.deepEqual(metaPixelLookups(update({custom_event_type: 'PURCHASE'}), () => assert.fail('no pixel named')), []);
+  assert.deepEqual(
+    metaPixelLookups(update({custom_event_type: 'PURCHASE'}), () => assert.fail('no pixel named')),
+    [],
+  );
 });
 
 test('a plan step the refusal names is amended with the pixels the account lists, for each provider that checks a pixel against its list', () => {
