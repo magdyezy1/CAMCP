@@ -45,6 +45,7 @@ const legacyFields: Record<string, string[]> = {
 const writeOnly = ['poster_media_key', 'unlocked_image_media_key', 'unlocked_video_media_key'];
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail: OneCodeRefusal = familyCodeError('X_CREATIVE_STATE_UNVERIFIED');
+const notFound = (e: unknown) => e instanceof MirrorError && e.code === 'UPSTREAM_ERROR' && e.status === 404;
 type Kind =
   'card_create' | 'card_update' | 'card_delete' | 'tweet_create' | 'tweet_rename' | 'library_create' | 'promotion';
 export function xCreativeKind(p: CompiledRequest): Kind | undefined {
@@ -382,8 +383,17 @@ export function xReader(p: CompiledRequest, send: Read) {
     }
     throw new MirrorError('X_CREATIVE_DISCOVERY_LIMIT', 'Creative discovery exceeded the page limit.');
   };
-  const single = async (suffix: string, id: string, key = 'id', withDeleted = false) => {
-    const d = await data(suffix, withDeleted ? {with_deleted: true} : {}),
+  // r25-x-promotion-paused (the lead's Risk 3, as src/x-entity-batches.ts reads a campaign): X documents `with_draft` (default false) for lists and says
+  // nothing of drafts on a read by ID, so a parent (`draft`) this read does not find is asked for once more with it, and a DRAFT line item or campaign, which
+  // serves nothing, is found whichever way the read treats drafts. A failure of that second read keeps the first answer, so the review is never worse off.
+  const single = async (suffix: string, id: string, key = 'id', withDeleted = false, draft = false) => {
+    const query: JsonObject = withDeleted ? {with_deleted: true} : {},
+      d = await data(suffix, query).catch(e => {
+        if (!draft || !notFound(e)) throw e;
+        return data(suffix, {...query, with_draft: true}).catch(() => {
+          throw e;
+        });
+      }),
       row = /^\/cards\/(?:(?:poll|image_conversation|video_conversation)\/)?[a-z0-9]+$/.test(suffix)
         ? oneCard(d.data)
         : d.data;
@@ -549,12 +559,12 @@ export async function readXCreativeState(p: CompiledRequest, send: Read): Promis
     states.push({card: cards[0], promotable_user: b.as_user_id});
   }
   if (kind === 'promotion') {
-    const parent = await read.single('/line_items/' + b.line_item_id, b.line_item_id);
+    const parent = await read.single('/line_items/' + b.line_item_id, b.line_item_id, 'id', false, true);
     if (typeof parent.campaign_id !== 'string' || !native.test(parent.campaign_id))
       fail('X did not identify the parent campaign.');
     states.push({
       line_item: parent,
-      campaign: await read.single('/campaigns/' + parent.campaign_id, parent.campaign_id),
+      campaign: await read.single('/campaigns/' + parent.campaign_id, parent.campaign_id, 'id', false, true),
     });
     const tweets = await read.tweets(b.tweet_ids.split(','));
     states.push({tweets: tweets.map(tweetView).sort((a, b) => a.id_str!.localeCompare(b.id_str!))});

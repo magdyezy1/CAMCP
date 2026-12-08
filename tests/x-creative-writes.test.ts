@@ -99,6 +99,11 @@ function fixture(file = ':memory:') {
     cardArray: true,
     readHook: undefined as (() => void) | undefined,
     metrics: 0,
+    // r25-x-promotion-paused (with_draft): a DRAFT line item or campaign the plain read by ID does not find, as X may answer; a row that is not there
+    // at all answers 404 (not an empty 200); and X rejecting the with_draft parameter itself.
+    hideDrafts: false,
+    missing404: false,
+    rejectDraftParam: false,
   };
   const seed = () => {
     library.set(mediaKey, {
@@ -189,9 +194,19 @@ function fixture(file = ':memory:') {
               next_cursor: controls.repeatCursor || !url.searchParams.has('cursor') ? 'next' : null,
             })
           : Response.json({data: items});
-      if (suffix.startsWith('/line_items/'))
-        return Response.json({data: items.find(i => i.id === suffix.split('/').at(-1))});
-      if (suffix.startsWith('/campaigns/')) return Response.json({data: campaigns.get(suffix.split('/').at(-1)!)});
+      if (suffix.startsWith('/line_items/') || suffix.startsWith('/campaigns/')) {
+        const id = suffix.split('/').at(-1)!,
+          row = suffix.startsWith('/line_items/') ? items.find(i => i.id === id) : campaigns.get(id),
+          draft = url.searchParams.get('with_draft') === 'true',
+          answer = (status: number, code: string, message: string) =>
+            Response.json({errors: [{code, message}], request: {params: {}}}, {status});
+        if (draft && controls.rejectDraftParam)
+          return answer(400, 'INVALID_PARAMETER', 'with_draft is not a parameter of this read');
+        if (controls.hideDrafts && row?.entity_status === 'DRAFT' && !draft)
+          return answer(404, 'NOT_FOUND', 'Not found');
+        if (controls.missing404 && !row) return answer(404, 'NOT_FOUND', 'Not found');
+        return Response.json({data: row});
+      }
       if (suffix === '/promoted_tweets') {
         if (controls.failList)
           return Response.json({
@@ -1052,6 +1067,98 @@ test('a promotion whose line item or campaign X does not return is refused at pr
     assertRefused(missing, 'X_CREATIVE_STATE_UNVERIFIED', {writes: () => x.writes().length});
     x.campaigns.clear();
     assertRefused(await x.prepare(promotion), 'X_CREATIVE_STATE_UNVERIFIED', {writes: () => x.writes().length});
+  } finally {
+    x.store.close();
+  }
+});
+
+// The lead's Risk 3 (r25-x-promotion-paused): X documents `with_draft` (default false) for lists and says nothing of drafts on a read by ID (the batch family asks for
+// a campaign once more with it, src/x-entity-batches.ts), so a DRAFT line item or campaign the plain read does not find is read again with it, once, and still covers.
+const withDraft = (x: ReturnType<typeof fixture>, resource: string) =>
+  x.calls.filter(c => c.method === 'GET' && c.path.endsWith(resource)).map(c => c.query.with_draft);
+
+for (const [name, line, campaign, hidden, other] of [
+  ['line item', 'DRAFT', 'ACTIVE', '/line_items/line1', '/campaigns/campaign1'],
+  ['campaign', 'ACTIVE', 'DRAFT', '/campaigns/campaign1', '/line_items/line1'],
+] as const)
+  test(
+    'a DRAFT ' +
+      name +
+      ' that the plain read by ID does not find is read again with with_draft, and still covers the promotion',
+    async () => {
+      const x = fixture();
+      try {
+        x.seed();
+        x.controls.hideDrafts = true;
+        parents(x, line, campaign);
+        const review = await prepared(x.prepare(promotion));
+        assert.deepEqual(withDraft(x, hidden), [undefined, 'true']);
+        assert.deepEqual(withDraft(x, other), [undefined]);
+        assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+        assert.equal(review.creative_impact.may_affect_serving, false);
+        succeeded(await x.execute(review));
+        assert.equal(x.writes().length, 1);
+      } finally {
+        x.store.close();
+      }
+    },
+  );
+
+test('a line item and campaign that the plain read finds are read once each, without with_draft', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.hideDrafts = true;
+    parents(x, 'PAUSED', 'ACTIVE');
+    await prepared(x.prepare(promotion));
+    assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined]);
+    assert.deepEqual(withDraft(x, '/campaigns/campaign1'), [undefined]);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a line item that X finds neither with nor without with_draft is refused as before, after the one retry, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.missing404 = true;
+    const refused = await x.prepare({...promotion, payload: {...promotion.payload, line_item_id: 'missing'}});
+    assertRefused(refused, 'UPSTREAM_ERROR', {writes: () => x.writes().length});
+    assert.deepEqual(withDraft(x, '/line_items/missing'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a with_draft that X rejects leaves the first answer, so a hidden DRAFT line item is refused as it was and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.hideDrafts = true;
+    x.controls.rejectDraftParam = true;
+    parents(x, 'DRAFT', 'ACTIVE');
+    assertRefused(await x.prepare(promotion), 'UPSTREAM_ERROR', {writes: () => x.writes().length});
+    assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a hidden DRAFT line item that was reviewed covered and then reads ACTIVE fails with STATE_CHANGED, flag or not, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.hideDrafts = true;
+    parents(x, 'DRAFT', 'ACTIVE');
+    const review = await prepared(x.prepare(promotion));
+    assert.equal(asksFlag(review), false, JSON.stringify(review.execute_requirements));
+    parents(x, 'ACTIVE', 'ACTIVE');
+    for (const extra of [{}, {spend_change_confirmed: true}]) {
+      const changed = await x.execute(review, extra);
+      assertRefused(changed, 'STATE_CHANGED', {writes: () => x.writes().length});
+      assert.match(JSON.stringify(changed.error.details.changed_fields), /entity_status/);
+    }
   } finally {
     x.store.close();
   }
