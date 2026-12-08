@@ -235,3 +235,29 @@ test(`en: the remedy of a rejected TikTok parameter refusal reaches a person as 
   // The words of the remedy: TikTok, AMCP and the untrusted marking are all named.
   for (const word of ['TikTok', 'AMCP', 'untrusted']) assert.ok(shown.includes(word), word);
 });
+
+// r25-live63-fixes (item 4): Snapchat's pixel refusal was worded for a plan's blocked step only. The server's remedy names recover_step, so the page
+// replaces it with its own words, and those now cover a review prepared directly as well as a campaign plan, as the page's WRITE_REJECTED words do.
+test(`en: the page's own words for Snapchat's pixel refusal cover a new review and a campaign plan's blocked step`, () => {
+  const p = page(),
+    server = errorResult(
+      new MirrorError(
+        'SNAPCHAT_PIXEL_NOT_OWNED',
+        'Snapchat accepts only pixels owned by this ad account.',
+        {pixel_ids: ['pixel-x'], owned_pixel_ids: ['pixel-own']},
+        400,
+      ),
+      'synthetic-reference-0004',
+      0,
+    ),
+    parts = p.context.errorParts(p.context.requestError(server));
+  assert.equal(
+    p.run('agentDirected')(server.error.remedy.action),
+    true,
+    'the server remedy is written for an MCP client',
+  );
+  assert.match(parts.remedy, /^Nothing was sent\. Prepare a new review with a pixel this ad account owns/);
+  assert.match(parts.remedy, /in a campaign plan, correct the blocked step with it/);
+  assert.match(parts.remedy, /Snapchat Business Manager/);
+  assert.equal(p.run('agentDirected')(parts.remedy), false, 'the page’s words are for a person');
+});

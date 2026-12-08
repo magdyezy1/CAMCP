@@ -8,7 +8,8 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * Google's item 6 in google-paused-parents.ts). Each platform's child create reads its parent in the review
  * (write-snapshots.ts): Snapchat the campaign or ad squad in the path, Meta the campaign_id or adset_id, TikTok the
  * campaign or ad group by ID, X the campaign a line item names, LinkedIn the campaign group of a campaign and the campaign of a creative
- * (r25-m13-x-linkedin: X and LinkedIn read it for an active child only). A child may start active when that read shows the parent paused: nothing under a
+ * (r25-m13-x-linkedin: X and LinkedIn read it for an active child; since r25-live63-fixes also for a PAUSED line item or campaign, whose budget and bid
+ * ask the flag unless a paused parent covers them). A child may start active when that read shows the parent paused: nothing under a
  * paused parent serves, and enabling the parent is its own reviewed activation. An ad whose ad squad, ad set or ad
  * group serves is also covered by a paused campaign: only then does the review read that campaign as well, named by
  * the parent's own record. Under serving parents, or ones the review could not read, the child still starts paused.
@@ -21,9 +22,12 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * the owner's allow_activation still refuses the child. A parent the review could not read still refuses (`parent_unread`), and a level
  * without the option behaves as before. Snapchat and Meta follow (r25-snap-shapes item 4, owner 2026-12-02).
  *
- * The opposite answer, a child created active under a parent the review reads PAUSED, asks for no flag: `pausedParentCover`, which Meta,
- * Snapchat, Reddit, X and LinkedIn declare as `writes.pausedChildCreation` (Google's own is its own function, and TikTok's creates are exempt
- * from the stateless match already, Q14).
+ * The opposite answer, a child created under a parent the review reads PAUSED, asks for no flag whatever its own status (the owner's rule of
+ * 2026-11-19 has no condition on it; gate 63's live check of 2026-12-08 found an ad set created PAUSED asking the flag for its budget):
+ * `pausedParentCover`, which Meta, Snapchat, Reddit, X and LinkedIn declare as `writes.pausedChildCreation` (Google's own is its own function,
+ * status-agnostic, and TikTok's creates are exempt from the stateless match already, Q14, so neither had the gap). Every other reading here
+ * (`servingParents`, `activeUnderServingParent`, `servingChildImpact`, `validatePausedParents`, `pausedParentFollowUp`) is of an ACTIVE child only: a
+ * child that starts paused serves nothing under any parent, and is never refused for its parent.
  */
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const safeId = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && /^[\w-]{1,64}$/.test(String(v));
@@ -57,12 +61,12 @@ export function pausedParentFollowUp(plan: CompiledRequest, read: CompiledReques
  * What the review's read of an active child's parents says (Q1, owner 2026-11-15; R2.5 M4): `paused` when a parent the level names reads
  * paused (nothing under it serves), `serving` when every parent it names was read with the level's active value (the child serves as soon
  * as it is created), and `unread` otherwise: a status the review did not read, or one that is neither value, fails closed. Undefined for a
- * request that is no child create of a level, and for a child that starts paused.
+ * request that is no child create of a level, and, unless `children` is `any` (the cover's, r25-live63-fixes), for a child that starts paused.
  */
-function parentReading(plan: CompiledRequest, states: readonly unknown[]) {
+function parentReading(plan: CompiledRequest, states: readonly unknown[], children: 'active' | 'any' = 'active') {
   const l = levelOf(plan),
     body = object(plan.body) ? plan.body : {};
-  if (!l || !l.statuses(body).includes(l.active)) return undefined;
+  if (!l || (children === 'active' && !l.statuses(body).includes(l.active))) return undefined;
   const parent = l.parentRow(body, [...states]),
     status = parent?.[l.field],
     campaignId = parent && l.campaign ? l.campaign.id(parent) : undefined,
@@ -94,15 +98,18 @@ export function servingParents(plan: CompiledRequest, states: readonly unknown[]
 export const activeUnderServingParent = (plan: CompiledRequest, states: readonly unknown[]): boolean =>
   servingParents(plan, states) !== undefined;
 /**
- * Whether a child is created active under a parent the review's state reads as paused (or idle: X's and LinkedIn's DRAFT), so that nothing it
+ * Whether a child is created under a parent the review's state reads as paused (or idle: X's and LinkedIn's DRAFT), so that nothing it
  * creates can serve and it needs no spend_change_confirmed: the owner's decision of 2026-11-19 (Google's `writes.pausedChildCreation`, Q14's
  * principle for TikTok), here one answer for every provider whose level a parent covers: X's and LinkedIn's (r25-m13-x-linkedin) and, by the
- * lead's global fix of the same package, Meta's, Snapchat's and Reddit's. False for a child that starts paused, a parent read as serving and
- * one the review could not read: the paused-parent check refuses the last before the flag is asked. The owner's allow_activation is no part
- * of it: that switch still refuses the child (src/spend-policy.ts), under a paused parent too.
+ * lead's global fix of the same package, Meta's, Snapchat's and Reddit's. Whatever the child's own status: gate 63's live check of 2026-12-08 found a
+ * Meta ad set created PAUSED under a paused campaign asking the flag for its budget, because this answered for a child created active only
+ * (r25-live63-fixes). False for a parent read as serving and one the review could not read (the same answer a child created PAUSED always had:
+ * the generic rule decides, an open owner question, and only an ACTIVE child under an unread parent is refused, by the paused-parent check before
+ * the flag is asked). The owner's allow_activation is no part of it: that switch still refuses an ACTIVE child (src/spend-policy.ts), under a
+ * paused parent too, and allows a paused one.
  */
 export const pausedParentCover = (plan: CompiledRequest, states: readonly unknown[]): boolean =>
-  parentReading(plan, states)?.reading === 'paused';
+  parentReading(plan, states, 'any')?.reading === 'paused';
 /**
  * The review's disclosure of a child created active under parents it reads as serving (r25-snap-shapes item 4, owner 2026-12-02; the one rule
  * for Snapchat and Meta, as TikTok's tiktokServingChildImpact); undefined for every other request. provider is the adapter's own name.

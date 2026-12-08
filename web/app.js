@@ -279,7 +279,7 @@ const websiteRemedies = [
   ],
   [
     /^SNAPCHAT_PIXEL_NOT_OWNED$/,
-    'Nothing was sent. Correct the blocked step with a pixel this ad account owns, or have the pixel’s owner share it to the ad account in Snapchat Business Manager.',
+    'Nothing was sent. Prepare a new review with a pixel this ad account owns (in a campaign plan, correct the blocked step with it), or have the pixel’s owner share it to the ad account in Snapchat Business Manager.',
   ],
   [
     /^STATE_TARGET_MISMATCH$/,

@@ -599,7 +599,8 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
     accountPath: /^\/rest\/adAccounts\/[^/]+/,
     // r25-m13-x-linkedin (L4-25; owner 2026-09-29, extended 2026-12-02): a campaign created ACTIVE may sit under a campaign group, and a creative under a
     // campaign, that the review reads PAUSED or DRAFT (src/paused-parents.ts, the facts in src/provider-adapters.ts): nothing under it serves, so it needs
-    // no spend_change_confirmed. Under ACTIVE ones it is allowed with the flag, and a parent that was not read refuses. Only an ACTIVE create reads its parent.
+    // no spend_change_confirmed. Under ACTIVE ones it is allowed with the flag, and a parent that was not read refuses. A campaign reads its group whatever
+    // its own status (r25-live63-fixes: the cover has no condition on it); a creative reads its campaign only when created ACTIVE (it carries no spend).
     snapshots: linkedinParentSnapshots,
     pausedChildCreation: pausedParentCover,
     activatesUnderServingParent: activeUnderServingParent,
@@ -661,10 +662,11 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
 
 const childCreateRoute = /^(\/rest\/adAccounts\/[^/]+)\/(adCampaigns|creatives)$/;
 /**
- * The reads of a campaign or creative created ACTIVE (r25-m13-x-linkedin, L4-25): the ad account every create reads, then the campaign group the campaign names
- * (`campaignGroup`) or the campaign the creative names (`campaign`), each by the URN's number and under the account's own path, so that the paused-parent rule can
- * judge what they show (src/paused-parents.ts) and a parent that changes between prepare and execute changes the state hash. Undefined for every other write, which
- * keeps the reads it had: one created PAUSED or DRAFT needs no parent, as nothing it creates serves.
+ * The reads of a campaign (any status) or a creative created ACTIVE (r25-m13-x-linkedin, L4-25): the ad account every create reads, then the campaign group the
+ * campaign names (`campaignGroup`) or the campaign the creative names (`campaign`), each by the URN's number and under the account's own path, so that the
+ * paused-parent rule can judge what they show (src/paused-parents.ts) and a parent that changes between prepare and execute changes the state hash. Undefined for
+ * every other write, which keeps the reads it had. A campaign created PAUSED or DRAFT reads its group too since r25-live63-fixes: it carries a budget and a bid, which
+ * a group read PAUSED or DRAFT covers (gate 63's live check of 2026-12-08); a creative carries no spend, so one created PAUSED or DRAFT still needs no parent.
  */
 function linkedinParentSnapshots(plan: CompiledRequest, base: StateReadBuilder): CompiledRequest[] | undefined {
   const route = plan.method === 'POST' ? childCreateRoute.exec(plan.path) : null,
@@ -674,7 +676,7 @@ function linkedinParentSnapshots(plan: CompiledRequest, base: StateReadBuilder):
     parent = new RegExp(
       '^urn:li:' + (campaign ? 'sponsoredCampaignGroup' : 'sponsoredCampaign') + ':(\\d{1,20})$',
     ).exec(String(campaign ? body.campaignGroup : body.campaign))?.[1];
-  if ((campaign ? body.status : body.intendedStatus) !== 'ACTIVE' || parent === undefined) return undefined;
+  if (parent === undefined || (!campaign && body.intendedStatus !== 'ACTIVE')) return undefined;
   return [
     {...base(route[1]!), stateRole: 'account'},
     base(route[1] + (campaign ? '/adCampaignGroups/' : '/adCampaigns/') + parent),

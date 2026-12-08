@@ -860,6 +860,8 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
   // under ACTIVE ones with spend_change_confirmed (`serving: 'confirm'`, as every other platform); a campaign it could not read still refuses. One level
   // for the single route and for a batch's Create operations, which may name several campaigns: the parent row is the one reading of them all (any
   // unread campaign unread, else any serving one serving, else paused). X campaigns are no level: they start PAUSED, or ACTIVE with the flag.
+  // r25-live63-fixes: a line item created PAUSED is covered too (the cover reads the parent whatever the child's status; the batch's parents are those of the
+  // ACTIVE creates when it has any, since only they can serve, else those of all of them).
   x: {
     pausedParents: plan => {
       const batch = /^\/12\/batch\/accounts\/[^/]+\/line_items$/.test(plan.path);
@@ -884,14 +886,13 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
         parentRow: (_, s) => {
           const found = s.find(v => parentRecord(v) && parentRecord(v.parents)),
             parents = parentRecord(found) && parentRecord(found.parents) ? found.parents : {};
-          const read = creates()
-            .filter(p => p.entity_status === 'ACTIVE')
-            .map(p => {
-              const row = typeof p.campaign_id === 'string' ? parents['p' + p.campaign_id] : undefined;
-              return parentRecord(row) && /^[a-z0-9]{1,32}$/.test(String(p.campaign_id))
-                ? row.entity_status
-                : undefined;
-            });
+          // The ACTIVE creates' parents when there are any (the active-only readings), else every create's: only the cover reads a paused child (r25-live63-fixes).
+          const all = creates(),
+            active = all.filter(p => p.entity_status === 'ACTIVE');
+          const read = (active.length ? active : all).map(p => {
+            const row = typeof p.campaign_id === 'string' ? parents['p' + p.campaign_id] : undefined;
+            return parentRecord(row) && /^[a-z0-9]{1,32}$/.test(String(p.campaign_id)) ? row.entity_status : undefined;
+          });
           const idle = (v: unknown) =>
             v === 'PAUSED' || (typeof v === 'string' && (xIdle as readonly string[]).includes(v));
           if (!read.length || read.some(v => !idle(v) && v !== 'ACTIVE')) return undefined;

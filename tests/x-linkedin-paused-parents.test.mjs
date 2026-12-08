@@ -301,6 +301,123 @@ test('x batch: one campaign the review could not read refuses the whole batch, e
     f.close();
   }
 });
+// ---- X: a line item created PAUSED (r25-live63-fixes, item 1; gate 63's live check of 2026-12-08) ----------------------------------------------
+// The owner's rule of 2026-11-19, a child created under a PAUSED parent asks no spend flag, has no condition on the child's own status: a PAUSED line item
+// carries a bid or a budget and can start no spend under a campaign the review reads PAUSED or DRAFT. The single route reads its campaign for it (one read,
+// as the batch's Create does); what the owner has not decided stays as it was and is pinned: a PAUSED line item under a campaign read ACTIVE, or one the
+// review could not read, is judged by the generic rule (the bid asks the flag) and is never refused for its parent.
+const pausedLine = c => line(c, {entity_status: 'PAUSED'});
+const pausedRoutes = [
+  ['batch', batchAction, campaigns => creates(...campaigns.map(pausedLine)), sent => sent[0][0].params],
+  ['single route', singleAction, campaigns => pausedLine(campaigns[0]), sent => sent[0]],
+];
+for (const [name, action, payload, sentLine] of pausedRoutes) {
+  for (const status of ['PAUSED', 'DRAFT'])
+    test(
+      'x ' +
+        name +
+        ': a PAUSED line item under a campaign read ' +
+        status +
+        ' needs no spend flag, is config_write and is sent once',
+      async () => {
+        const f = xWorld({campaigns: {c1: status}});
+        try {
+          const prepared = await f.prepare(action, payload(['c1']));
+          assert.equal(prepared.success, true, short(prepared));
+          assert.equal(
+            prepared.data.execute_requirements.spend_change_confirmed,
+            false,
+            short(prepared.data.execute_requirements),
+          );
+          assert.equal(prepared.data.effect, 'config_write');
+          assert.equal(campaignReads(f, 'c1').length, 1, 'one read of the campaign');
+          const done = await f.execute(prepared, false);
+          assert.equal(done.success, true, short(done));
+          assert.equal(f.writes(), 1);
+          assert.equal(sentLine(f.sent()).entity_status, 'PAUSED');
+        } finally {
+          f.close();
+        }
+      },
+    );
+  test(
+    'x ' + name + ': a PAUSED line item under a campaign read PAUSED is allowed with allow_activation off',
+    async () => {
+      const f = xWorld({allow: false, campaigns: {c1: 'PAUSED'}});
+      try {
+        const prepared = await f.prepare(action, payload(['c1']));
+        assert.equal(prepared.success, true, short(prepared));
+        const done = await f.execute(prepared, false);
+        assert.equal(done.success, true, short(done));
+        assert.equal(f.writes(), 1);
+      } finally {
+        f.close();
+      }
+    },
+  );
+  test(
+    'x ' +
+      name +
+      ': a PAUSED line item under a campaign read ACTIVE, or one the review could not read, keeps the generic answer and is never refused (pin)',
+    async () => {
+      for (const status of ['ACTIVE', undefined, 'ARCHIVED']) {
+        const f = xWorld({campaigns: {c1: status}});
+        try {
+          const prepared = await f.prepare(action, payload(['c1']));
+          assert.equal(prepared.success, true, String(status) + ' ' + short(prepared));
+          assert.equal(prepared.data.execute_requirements.spend_change_confirmed, true, String(status));
+          assert.equal(prepared.data.effect, 'spend_affecting', String(status));
+          const refused = await f.execute(prepared, false);
+          assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', short(refused));
+          assert.equal(f.writes(), 0);
+        } finally {
+          f.close();
+        }
+      }
+    },
+  );
+  test(
+    'x ' + name + ': a campaign enabled between prepare and execute stops a PAUSED line item that was covered by it',
+    async () => {
+      const f = xWorld({campaigns: {c1: 'PAUSED'}});
+      try {
+        const prepared = await f.prepare(action, payload(['c1']));
+        assert.equal(prepared.success, true, short(prepared));
+        f.setCampaign('c1', 'ACTIVE');
+        const stopped = await f.execute(prepared, true);
+        assert.equal(stopped.error?.code, 'STATE_CHANGED', short(stopped));
+        assert.equal(f.writes(), 0);
+      } finally {
+        f.close();
+      }
+    },
+  );
+}
+test('x single route: a PAUSED line item whose campaign X cannot find is not refused at prepare, as before; the flag is asked', async () => {
+  const f = xWorld({campaigns: {}});
+  try {
+    const prepared = await f.prepare(singleAction, pausedLine('nope'));
+    assert.equal(prepared.success, true, short(prepared));
+    assert.equal(prepared.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.close();
+  }
+});
+test('x batch: PAUSED line items under two paused campaigns need no flag; one under a serving campaign among them needs it (pin)', async () => {
+  const f = xWorld({campaigns: {c1: 'PAUSED', c2: 'PAUSED', c3: 'ACTIVE'}});
+  try {
+    const covered = await f.prepare(batchAction, creates(pausedLine('c1'), pausedLine('c2')));
+    assert.equal(covered.success, true, short(covered));
+    assert.equal(covered.data.execute_requirements.spend_change_confirmed, false);
+    const mixed = await f.prepare(batchAction, creates(pausedLine('c1'), pausedLine('c3')));
+    assert.equal(mixed.success, true, short(mixed));
+    assert.equal(mixed.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal(mixed.data.effect, 'spend_affecting');
+  } finally {
+    f.close();
+  }
+});
 test('x: a line item created PAUSED reads no campaign, and an ACTIVE create’s review says whether it serves at once', async () => {
   const f = xWorld({campaigns: {}});
   try {
@@ -650,6 +767,74 @@ const liLevels = [
     'campaign',
   ],
 ];
+// r25-live63-fixes (item 1): a campaign created PAUSED or DRAFT under a campaign group the review reads PAUSED or DRAFT can start no spend, so its budget and
+// bid ask no flag (gate 63's live check of 2026-12-08; the owner's rule of 2026-11-19 has no condition on the child's own status). Under a group read ACTIVE,
+// or one the review could not read, the generic rule decides as it did (pin: an open owner question) and nothing is refused for the parent.
+for (const own of ['PAUSED', 'DRAFT'])
+  for (const parent of ['PAUSED', 'DRAFT'])
+    test(
+      'linkedin campaign: created ' +
+        own +
+        ' under a campaign group read ' +
+        parent +
+        ' needs no spend flag and is sent once',
+      async () => {
+        const f = liWorld({groups: {801: parent}, campaigns: {}});
+        try {
+          const prepared = await f.prepare(campaignAction, campaignBody(801, own));
+          assert.equal(prepared.success, true, short(prepared));
+          assert.equal(prepared.data.execute_requirements.spend_change_confirmed, false);
+          assert.equal(prepared.data.effect, 'config_write');
+          const done = await f.execute(prepared, false);
+          assert.equal(done.success, true, short(done));
+          assert.equal(f.writes(), 1);
+          assert.equal(f.sent()[0].body.status, own);
+        } finally {
+          f.close();
+        }
+      },
+    );
+test('linkedin campaign: created PAUSED under a campaign group read PAUSED is allowed with allow_activation off', async () => {
+  const f = liWorld({allow: false, groups: {801: 'PAUSED'}, campaigns: {}});
+  try {
+    const prepared = await f.prepare(campaignAction, campaignBody(801, 'PAUSED'));
+    assert.equal(prepared.success, true, short(prepared));
+    const done = await f.execute(prepared, false);
+    assert.equal(done.success, true, short(done));
+    assert.equal(f.writes(), 1);
+  } finally {
+    f.close();
+  }
+});
+test('linkedin campaign: created PAUSED under a group read ACTIVE, or one the review could not read, keeps the generic answer and is never refused (pin)', async () => {
+  for (const status of ['ACTIVE', undefined, 'ARCHIVED', 'CANCELED']) {
+    const f = liWorld({groups: {801: status}, campaigns: {}});
+    try {
+      const prepared = await f.prepare(campaignAction, campaignBody(801, 'PAUSED'));
+      assert.equal(prepared.success, true, String(status) + ' ' + short(prepared));
+      assert.equal(prepared.data.execute_requirements.spend_change_confirmed, true, String(status));
+      assert.equal(prepared.data.effect, 'spend_affecting', String(status));
+      const refused = await f.execute(prepared, false);
+      assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', short(refused));
+      assert.equal(f.writes(), 0);
+    } finally {
+      f.close();
+    }
+  }
+});
+test('linkedin campaign: a group enabled between prepare and execute stops a PAUSED campaign that was covered by it', async () => {
+  const f = liWorld({groups: {801: 'PAUSED'}, campaigns: {}});
+  try {
+    const prepared = await f.prepare(campaignAction, campaignBody(801, 'PAUSED'));
+    assert.equal(prepared.success, true, short(prepared));
+    f.setGroup(801, 'ACTIVE');
+    const stopped = await f.execute(prepared, true);
+    assert.equal(stopped.error?.code, 'STATE_CHANGED', short(stopped));
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.close();
+  }
+});
 const world = (kind, status) =>
   kind === 'group' ? liWorld({groups: {801: status}, campaigns: {}}) : liWorld({campaigns: {601: status}});
 const parentId = kind => (kind === 'group' ? 801 : 601);
@@ -750,17 +935,31 @@ for (const [name, action, body, readPath, kind] of liLevels) {
       }
     },
   );
+  // r25-live63-fixes (item 1): a campaign created PAUSED or DRAFT carries a budget and a bid, so it reads its campaign group once (a group read PAUSED or DRAFT
+  // covers it, below); a creative carries no spend, so one created PAUSED or DRAFT still reads no parent. Neither is refused for its parent, whatever it reads.
   for (const status of ['PAUSED', 'DRAFT'])
-    test('linkedin ' + name + ': created ' + status + ' it reads no parent, whatever the parent’s status', async () => {
-      const f = world(kind, 'ACTIVE');
-      try {
-        const prepared = await f.prepare(action, body(parentId(kind), status));
-        assert.equal(prepared.success, true, short(prepared));
-        assert.ok(!f.reads().includes(readPath(parentId(kind))), 'no parent read: ' + f.reads().join(', '));
-      } finally {
-        f.close();
-      }
-    });
+    test(
+      'linkedin ' +
+        name +
+        ': created ' +
+        status +
+        (kind === 'group' ? ' it reads its parent once' : ' it reads no parent') +
+        ', whatever the parent’s status',
+      async () => {
+        const f = world(kind, 'ACTIVE');
+        try {
+          const prepared = await f.prepare(action, body(parentId(kind), status));
+          assert.equal(prepared.success, true, short(prepared));
+          assert.equal(
+            f.reads().filter(p => p === readPath(parentId(kind))).length,
+            kind === 'group' ? 1 : 0,
+            'parent reads: ' + f.reads().join(', '),
+          );
+        } finally {
+          f.close();
+        }
+      },
+    );
   test(
     'linkedin ' + name + ': the owner’s allow_activation off still refuses an ACTIVE create under a paused parent',
     async () => {

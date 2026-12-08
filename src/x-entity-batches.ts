@@ -655,8 +655,11 @@ export function xCampaignCreate(p: CompiledRequest): boolean {
   );
 }
 const lineItemRoute = /^\/12\/accounts\/([a-z0-9]{1,32})\/line_items$/;
-/** The campaign an ACTIVE one create of a line item names (POST /12/accounts/{account_id}/line_items), as an X ID; undefined for any other request. */
-function xActiveLineItemCreate(p: CompiledRequest): {campaign: string | undefined} | undefined {
+/**
+ * The campaign the one create of a line item names (POST /12/accounts/{account_id}/line_items), as an X ID, and whether it starts ACTIVE; undefined for any
+ * other request. A line item that starts PAUSED reads its campaign too since r25-live63-fixes: the paused-parent cover answers for it as for an ACTIVE one.
+ */
+function xLineItemCreate(p: CompiledRequest): {campaign: string | undefined; active: boolean} | undefined {
   if (
     p.gateway !== gateway ||
     p.method !== 'POST' ||
@@ -665,9 +668,11 @@ function xActiveLineItemCreate(p: CompiledRequest): {campaign: string | undefine
     !object(p.body)
   )
     return undefined;
-  if (p.body.entity_status !== 'ACTIVE') return undefined;
   const id = p.body.campaign_id;
-  return {campaign: typeof id === 'string' && native.test(id) ? id : undefined};
+  return {
+    campaign: typeof id === 'string' && native.test(id) ? id : undefined,
+    active: p.body.entity_status === 'ACTIVE',
+  };
 }
 /** The funding instrument the one create of a campaign names, as an X ID; undefined for any other request and for a create that names none. */
 export function xCampaignCreateInstrument(p: CompiledRequest): string | undefined {
@@ -688,8 +693,8 @@ export function assertXCampaignCreate(p: CompiledRequest): void {
  * account is not read twice: the marked read of a single create (`single`) reads the instrument alone, so a change of the account is still one named field.
  */
 export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuilder): CompiledRequest[] | undefined {
-  // An ACTIVE one create of a line item reads the campaign it names, as a batch's Create does (r25-snap-shapes item 4).
-  const line = xActiveLineItemCreate(p);
+  // The one create of a line item reads the campaign it names, as a batch's Create does (r25-snap-shapes item 4), whatever its own status (r25-live63-fixes).
+  const line = xLineItemCreate(p);
   if (line?.campaign !== undefined)
     return [
       {...base('/12/accounts/' + p.accountId), stateRole: 'account'},
@@ -709,12 +714,14 @@ export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuil
 }
 /** The batch's check of the instrument, of the create that names one; nothing for any other request. */
 export function xCampaignCreatePrerequisites(p: CompiledRequest, states: unknown[]): void {
-  const line = xActiveLineItemCreate(p);
+  const line = xLineItemCreate(p);
   if (line) {
     // The campaign's status is judged by the paused-parent rule (src/paused-parents.ts), which the review asks after this; a campaign it names that is no X ID is unread there.
-    const s = line.campaign === undefined ? undefined : states.find(v => object(v) && object(v.parents));
-    const parents = object(s) && object(s.parents) ? s.parents : {};
-    if (line.campaign !== undefined) assertParents(p, 'line_items', [line.campaign], parents);
+    // Only an ACTIVE line item is refused for a campaign that is not there (as before): one that starts PAUSED is read for the cover alone and stays uncovered.
+    if (line.active && line.campaign !== undefined) {
+      const s = states.find(v => object(v) && object(v.parents));
+      assertParents(p, 'line_items', [line.campaign], object(s) && object(s.parents) ? s.parents : {});
+    }
     return;
   }
   const id = xCampaignCreateInstrument(p);
