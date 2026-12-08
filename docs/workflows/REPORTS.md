@@ -428,6 +428,10 @@ related resource are legal (`SELECT campaign.name FROM ad_group`), and a name in
 A resource the document does not list, a name that differs from a field only in case or underscores, and a query the
 check cannot read are never refused. Three Google rules the document cannot settle give a `gaql_warnings` entry with
 the rule name and the fix, never a refusal: a filter or sort field that SELECT does not name, `campaign_budget` fields
-FROM `ad_group`, and `shopping_product` fields of a campaign without a filter on `shopping_product.campaign`. With
+FROM `ad_group`, and `shopping_product` fields of a campaign without a filter on `shopping_product.campaign`. These
+rules are narrower than Google's: a filter on a field of the queried resource, on a `metrics.*` field or on a date
+segment never warns for not being selected, a sort field that SELECT does not name always does, the `campaign_budget`
+rule applies only FROM `ad_group`, and the shopping rule only when the query selects `shopping_product.campaign`,
+`shopping_product.ad_group` or a `campaign.*` field, so a query without a warning can still be refused by Google. With
 `dry_run: true` the result shows `gaql_issues` and `gaql_warnings` and sends nothing; when Google still answers with a
 `queryError`, the refusal carries the same findings as `details.gaql_issues`.

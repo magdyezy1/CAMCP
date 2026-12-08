@@ -134,7 +134,7 @@ export const googleReportSource: ReportSource = {
         clicks: value(m.clicks),
         conversions: value(m.conversions),
         conversion_value: value(m.conversionsValue),
-        video_views: value(m.videoViews),
+        video_views: value(m.videoTrueviewViews),
         engagements: value(m.engagements),
       },
     };
