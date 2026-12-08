@@ -3,7 +3,6 @@ import {normalizeAccount} from './account-id.js';
 import {object} from './write-common.js';
 import {tiktokPixelListPath} from './tiktok-custom-conversions.js';
 import {tiktokRead} from './tiktok-launch-recipes.js';
-import {providerReadFailure} from './undecided-prerequisite.js';
 import {absentPixels, pixelNotOwned, type ListedPixel, type PixelList} from './pixel-ownership.js';
 import type {CampaignPreflightContext, PrerequisiteLookup, StateReadBuilder} from './provider-adapter.js';
 import type {CompiledRequest, JsonObject} from './types.js';
@@ -129,8 +128,10 @@ export async function tiktokPixelPrerequisites(
       );
       listed = tiktokPixelList(read.data);
     } catch (e) {
-      // A read that failed or came back incomplete leaves the check undecided; an AMCP refusal (grant, login, scope) is raised as for any read.
-      if (!(e instanceof MirrorError && e.code === 'INCOMPLETE_STATE')) providerReadFailure(e);
+      // A read that failed or came back incomplete leaves the check undecided, as Snapchat's does (src/snapchat-preflight.ts); an AMCP refusal of this read
+      // (grant, login, scope) is raised by the step's own account read, made first. This module may not import src/undecided-prerequisite.ts, which reaches
+      // every provider through the validation registry and would put this one in a runtime import cycle (tools/architecture-map.mjs).
+      if (!(e instanceof MirrorError)) throw e;
     }
     context.cache.set(key, listed ?? null);
   }

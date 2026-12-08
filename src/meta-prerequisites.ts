@@ -3,7 +3,6 @@ import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {metaPrefix} from './meta-version.js';
 import {metaAdSetPixel} from './meta-contracts.js';
-import {providerReadFailure} from './undecided-prerequisite.js';
 
 export async function metaPrerequisites(
   service: MirrorService,
@@ -52,8 +51,9 @@ export async function metaPrerequisites(
         actor,
       )) as JsonObject;
     } catch (e) {
-      if (!informing) throw e;
-      providerReadFailure(e);
+      // An informing read that failed leaves the check undecided (any refusal of AMCP's own was raised by the account read of this preflight, made first).
+      // No import of src/undecided-prerequisite.ts here: it reaches every provider through the validation registry (a runtime import cycle).
+      if (!informing || !(e instanceof MirrorError)) throw e;
     }
     const complete = !!result && !result.truncated && Array.isArray(result.data?.data);
     if (informing && !complete) {

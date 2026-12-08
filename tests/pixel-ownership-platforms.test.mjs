@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {assertNamesNoProvider} from './helpers/shared-module-seams.mjs';
 import {pinBeforeTiktokCutoff} from './helpers/tiktok-cutoff-clock.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {advertiserWorld} from './helpers/tiktok-advertiser-noise.mjs';
@@ -621,28 +622,29 @@ test('Meta: an ad set update names its pixel in promoted_object (the object or i
 
 test('a plan step the refusal names is amended with the pixels the account lists, for each provider that checks a pixel against its list', () => {
   const owned = ['7001', '7002'],
-    details = {pixel_ids: ['9999'], owned_pixel_ids: owned};
-  const row = (path, current) => ({path, field: 'arguments' + path.replace(/\/(\d+)/g, '[$1]').replace(/\//g, '.'), current, allowed_values: owned});
+    details = {pixel_ids: ['9999'], owned_pixel_ids: owned},
+    step = payload => ({arguments: {payload}}),
+    row = (path, field, current) => ({path, field, current, allowed_values: owned});
+  assert.deepEqual(choices(step({pixel_id: '9999'}), {code: 'TIKTOK_PIXEL_NOT_OWNED', details}), [
+    row('/payload/pixel_id', 'arguments.payload.pixel_id', '9999'),
+  ]);
   assert.deepEqual(
-    choices({arguments: {action: 'tiktok_adgroup_create', payload: {pixel_id: '9999'}}}, {code: 'TIKTOK_PIXEL_NOT_OWNED', details}),
-    [row('/payload/pixel_id', '9999')],
+    choices(step({creatives: [{ad_name: 'a'}, {tracking_pixel_id: '9999'}]}), {code: 'TIKTOK_PIXEL_NOT_OWNED', details}),
+    [row('/payload/creatives/1/tracking_pixel_id', 'arguments.payload.creatives[1].tracking_pixel_id', '9999')],
   );
   assert.deepEqual(
-    choices(
-      {arguments: {action: 'tiktok_ad_create', payload: {creatives: [{ad_name: 'a'}, {tracking_pixel_id: '9999'}]}}},
-      {code: 'TIKTOK_PIXEL_NOT_OWNED', details},
-    ),
-    [row('/payload/creatives/1/tracking_pixel_id', '9999')],
-  );
-  assert.deepEqual(
-    choices(
-      {arguments: {action: 'meta_adset_create', payload: {promoted_object: {pixel_id: '9999', custom_event_type: 'PURCHASE'}}}},
-      {code: 'META_PIXEL_NOT_OWNED', details},
-    ),
-    [row('/payload/promoted_object/pixel_id', '9999')],
+    choices(step({promoted_object: {pixel_id: '9999', custom_event_type: 'PURCHASE'}}), {
+      code: 'META_PIXEL_NOT_OWNED',
+      details,
+    }),
+    [row('/payload/promoted_object/pixel_id', 'arguments.payload.promoted_object.pixel_id', '9999')],
   );
   // Snapchat's own refusal is amended as before; a pixel the refusal does not name, and any other code, offer no choice.
-  assert.equal(choices({arguments: {payload: {pixel_id: '9999'}}}, {code: 'SNAPCHAT_PIXEL_NOT_OWNED', details}).length, 1);
-  assert.deepEqual(choices({arguments: {payload: {pixel_id: '7001'}}}, {code: 'TIKTOK_PIXEL_NOT_OWNED', details}), []);
-  assert.deepEqual(choices({arguments: {payload: {pixel_id: '9999'}}}, {code: 'INVALID_ARGUMENT', details}), []);
+  assert.equal(choices(step({pixel_id: '9999'}), {code: 'SNAPCHAT_PIXEL_NOT_OWNED', details}).length, 1);
+  assert.deepEqual(choices(step({pixel_id: '7001'}), {code: 'TIKTOK_PIXEL_NOT_OWNED', details}), []);
+  assert.deepEqual(choices(step({pixel_id: '9999'}), {code: 'INVALID_ARGUMENT', details}), []);
+});
+
+test('the shared pixel judgement and the plan amendment name no provider and import no provider module', () => {
+  for (const file of ['src/pixel-ownership.ts', 'src/campaign-amendment.ts']) assertNamesNoProvider(file);
 });
