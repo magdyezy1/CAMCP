@@ -17,7 +17,7 @@ import type {TransportResult} from './transport.js';
 // The write-shape and state refusals keep the write stages' own helpers (src/write-common.ts).
 import {fail, object} from './write-common.js';
 import {assertTextLimits, textsOver, type TextLimit} from './text-limits.js';
-import {activeUnderServingParent, pausedParentChildStatuses} from './paused-parents.js';
+import {activeUnderServingParent, pausedParentChildStatuses, pausedParentCover} from './paused-parents.js';
 import {snapAdCreativePaths} from './snapchat-ad-creatives.js';
 import {assertSnapLeadCreativeRefs, assertSnapLeadForms, snapLeadFormProjection} from './snapchat-lead-forms.js';
 import {
@@ -654,6 +654,9 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     impact: snapchatWriteImpact,
     // A new ad squad or ad created ACTIVE under parents the review reads as serving serves at once, so it asks for the spend flag (item 4).
     activatesUnderServingParent: activeUnderServingParent,
+    // r25-m13-x-linkedin (owner 2026-11-19, on every provider the API allows): one created ACTIVE under a parent the review reads PAUSED (an ad: its
+    // ad squad or its campaign) serves nothing, so it asks no spend flag. The owner's allow_activation still refuses it.
+    pausedChildCreation: pausedParentCover,
     // Snapchat creates with a POST and updates with a PUT or a PATCH: every POST its review accepts creates, one entity for
     // each record of the list its route takes (R2.5 S2-2, S3-2).
     operation: snapchatOperation,

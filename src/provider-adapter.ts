@@ -763,6 +763,13 @@ export interface CompileHooks {
    * native form could not say.
    */
   plainUpdate?(plan: CompiledRequest): CompiledRequest | undefined;
+  /**
+   * A create or update without the fields its provider sets itself (r25-m13-x-linkedin, L4-22: LinkedIn's `servingStatuses`, `test`, `changeAuditStamps`, ...).
+   * Asked of the finished request of every call that is not a read, after `plainUpdate` has made a plain update native and before any shape check, so that the
+   * request the review shows, the person approves and the provider receives is one. It returns that request with `strippedFields` (the fields it left out) and
+   * a warning that names them, or undefined when the request carries none; it throws a refusal when a field is not known to be read-only (the caller's `suggested_request`).
+   */
+  withoutReadOnly?(plan: CompiledRequest): CompiledRequest | undefined;
   /** The query parameter that makes a request carry other requests, never a read (Meta's Graph batch). */
   readonly batchParameter?: string;
   /** Its plan steps before the request controls of its gateway's report job (src/report-jobs.ts). */
@@ -2048,7 +2055,8 @@ export interface WriteReviewHooks {
   /**
    * Whether a write creates only children that the review's state reads as under a PAUSED parent, so that nothing it creates can serve and
    * it needs no spend_change_confirmed (Google Ads, the owner's decision of 2026-11-19, R2.5 field fix r25-field-pausedspend: Q14's principle
-   * for TikTok's creates and Q26's for X's promotions under a paused parent). Asked only when the review's state is given: at prepare, and
+   * for TikTok's creates and Q26's for X's promotions under a paused parent; Meta, Snapchat, Reddit, X and LinkedIn answer it for a child
+   * created active, with `pausedParentCover` of src/paused-parents.ts, r25-m13-x-linkedin). Asked only when the review's state is given: at prepare, and
    * at execute with the state the review froze and, once the state check has passed, the one it read again. With no state (inspect, the
    * effect class of a bare plan, a plan's local compile) it is not asked, and the write asks as it always did. It only ever removes the
    * acknowledgement of a create the state shows cannot serve, never adds one, and answers false for anything it cannot read.
@@ -2672,6 +2680,12 @@ export interface PausedParentLevel {
    * read refuses either way.
    */
   serving?: 'confirm';
+  /**
+   * Further parent values that never serve and so read as `paused` (r25-m13-x-linkedin, L4-10 and L4-25): X's and LinkedIn's DRAFT, which their
+   * documentation does not let serve (LinkedIn: "not eligible for serving"; X names the value and no serving for it). A parent read with one of them
+   * covers an active child as a paused parent does; the child itself still starts with `paused` (the refusal's `allowed`).
+   */
+  idle?: readonly string[];
 }
 
 /** What a resumable media transfer is bound to: the reviewed account, connection, owner and file. */

@@ -332,8 +332,14 @@ function assertLocatedShape(plan: CompiledRequest): void {
  */
 const reviewedRequest = (plan: CompiledRequest) => {
   const {value, redacted} = redactCredentialShapesWithPaths(shownRequest(plan));
-  return {request: value, ...(redacted.length ? {redacted} : {})};
+  return {request: value, ...(redacted.length ? {redacted} : {}), ...strippedFields(plan)};
 };
+/**
+ * The fields the compile left out of the request because its provider sets them itself (r25-m13-x-linkedin, L4-22: LinkedIn's read-only fields), listed
+ * beside the request that omits them and the warning that names them, so that the body the person approves is the body sent. Nothing for a request that lost none.
+ */
+const strippedFields = (plan: CompiledRequest) =>
+  plan.strippedFields?.length ? {stripped_fields: plan.strippedFields} : {};
 /**
  * The `request` and the `before_state` of a prepare answer, shown the same way (P2B-05): the before-state is the provider's
  * current state, and an ad whose current text begins `Cookie:` or `password:` was shown hidden beside a request shown whole,
@@ -354,6 +360,7 @@ const reviewedPrepare = (plan: CompiledRequest, state: unknown[], form: Evidence
     before_state: before.value.before_state,
     ...(form === 'ref' && !own ? {before_state_form: compactStateMeaning} : {}),
     ...(redacted.length ? {redacted} : {}),
+    ...strippedFields(plan),
   };
 };
 

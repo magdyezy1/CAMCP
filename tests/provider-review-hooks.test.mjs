@@ -124,6 +124,9 @@ test('each provider declares exactly the review hooks of the parts the review na
       'operation',
       'ownState',
       'parentChecks',
+      // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): the shared paused-parent cover, so an ad set or ad created ACTIVE under a parent the
+      // review reads PAUSED asks no spend flag (src/paused-parents.ts); a moved pin, as Snapchat's and Reddit's below.
+      'pausedChildCreation',
       // The rejected outcome (r25-fr-meta-fix B): a closed set of Graph error codes in a 4xx answer, src/meta-write-rejection.ts.
       'rejectionIsNonApplied',
       'snapshots',
@@ -174,6 +177,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'omittedMoney',
       'operation',
       'ownedReferences',
+      // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): as Meta's, for an ad squad or ad.
+      'pausedChildCreation',
       'prerequisiteLookups', // r25-m13-snapchat-safety (L4-36): the pixels a raw ad squad create names, read before it is stored (src/snapchat-pixel-ownership.ts).
       'prerequisites',
       'recordCount',
@@ -186,13 +191,18 @@ test('each provider declares exactly the review hooks of the parts the review na
     ],
     // r25-auto-finish (item 6): the one create of a campaign reads its funding instrument as a batch's Create does (snapshots, and the batch's own check as a prerequisite).
     // r25-active-campaigns (owner 2026-12-02), item 3: 'servingEdit', the spend flag of a targeting criterion on an ACTIVE line item.
+    // r25-m13-x-linkedin (L4-10): 'activatesUnderServingParent', 'impact' and 'pausedChildCreation', the shared paused-parent rule for a line item created under
+    // a campaign the review reads PAUSED, DRAFT or serving (src/paused-parents.ts), in place of the batch's own refusal.
     x_ads_native_action: [
       'accountPath',
+      'activatesUnderServingParent',
       'bulk',
       'confirms',
       // r25-targetclear-global: a targeting criterion to delete reads the line item it names (src/x-targeting-writes.ts), so a removal on an ACTIVE one asks for the flag.
       'dependentReads',
+      'impact',
       'parentChecks',
+      'pausedChildCreation',
       'prerequisites',
       'servingEdit',
       'snapshots',
@@ -200,7 +210,19 @@ test('each provider declares exactly the review hooks of the parts the review na
       'widensOnDelete',
     ],
     // The spending policy's: a creative's activation field.
-    linkedin_native_action: ['accountPath', 'activationRule', 'bulk', 'confirms', 'operation'],
+    // r25-m13-x-linkedin (L4-25): 'activatesUnderServingParent', 'impact', 'pausedChildCreation' and 'snapshots', the same rule for a campaign created under a campaign
+    // group and a creative created under a campaign, the parents read with the review's state (src/linkedin-adapter.ts).
+    linkedin_native_action: [
+      'accountPath',
+      'activatesUnderServingParent',
+      'activationRule',
+      'bulk',
+      'confirms',
+      'impact',
+      'operation',
+      'pausedChildCreation',
+      'snapshots',
+    ],
     // The spending policy's (r25-mf-caps): the money it reports by name.
     dv360_native_action: ['accountPath', 'bulk', 'confirms', 'moneyFields', 'operation'],
     // The spending policy's (r25-mf-caps, review F6): the bid objects whose null inherits the bid above them.
@@ -220,7 +242,15 @@ test('each provider declares exactly the review hooks of the parts the review na
       'writePermission',
     ],
     // r25-snap-shapes (owner 2026-12-02): the spend flag and the disclosure of an ad group or ad created ACTIVE under parents read serving.
-    reddit_native_action: ['activatesUnderServingParent', 'bulk', 'impact', 'operation', 'writeScopes'],
+    // r25-m13-x-linkedin (the lead's global fix, owner 2026-11-19): 'pausedChildCreation', as Meta's, for an ad group or ad.
+    reddit_native_action: [
+      'activatesUnderServingParent',
+      'bulk',
+      'impact',
+      'operation',
+      'pausedChildCreation',
+      'writeScopes',
+    ],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
     // r25-update-shapes: `impact` shows each field a whole-record PUT restated from the read (src/gtm-adapter.ts).
     // r25-name-uniqueness (lead 2026-12-04): 'nameLookup', a warning only (src/gtm-name-lookup.ts).

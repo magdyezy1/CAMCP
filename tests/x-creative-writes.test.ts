@@ -727,6 +727,99 @@ test('four-Tweet promotion verifies every association and reordered card compone
   }
 });
 
+// R2.5 M13 (L4-14): X documents up to 50 Tweet IDs in one promotion call (Ads API v12, read 2026-12-08); AMCP reviews 20 and checks every one.
+const seedTweets = (x: ReturnType<typeof fixture>, count: number) => {
+  x.seed();
+  const ids = Array.from({length: count}, (_, i) => '91000000000000000' + String(100 + i));
+  for (const id of ids) x.tweets.set(id, {...x.tweets.get(tweetId), id_str: id, id: Number(id)});
+  return ids;
+};
+const promotionOf = (ids: string[]) => ({...promotion, payload: {...promotion.payload, tweet_ids: ids.join(',')}});
+
+test('a promotion of 20 Tweets is one reviewed write, and its verification checks every association', async () => {
+  const x = fixture();
+  try {
+    const ids = seedTweets(x, 20);
+    const r = await prepared(x.prepare(promotionOf(ids)));
+    succeeded(await x.execute(r, {spend_change_confirmed: true}));
+    assert.equal(x.writes().length, 1);
+    assert.deepEqual(x.writes()[0]!.body.tweet_ids.split(','), ids);
+    const verified = await x.verify(r);
+    assert.equal(verified.status, 'verified', JSON.stringify(verified));
+    assert.equal(verified.checks.length, 20);
+    assert.deepEqual(verified.checks.map((c: JsonObject) => c.resource_id).sort(), x.ads.map(a => a.id).sort());
+  } finally {
+    x.store.close();
+  }
+});
+
+for (const [name, damage, status, field] of [
+  ['one association X does not show', (x: ReturnType<typeof fixture>) => x.ads.splice(13, 1), 'pending', 'code'],
+  [
+    'one association X shows changed',
+    (x: ReturnType<typeof fixture>) => void (x.ads[13]!.entity_status = 'PAUSED'),
+    'mismatch',
+    'changed_fields',
+  ],
+] as const)
+  test('with 20 Tweets, ' + name + ' is ' + status + ': no association goes unchecked', async () => {
+    const x = fixture();
+    try {
+      const ids = seedTweets(x, 20);
+      const r = await prepared(x.prepare(promotionOf(ids)));
+      succeeded(await x.execute(r, {spend_change_confirmed: true}));
+      damage(x);
+      const verified = await x.verify(r);
+      assert.equal(verified.status, status, JSON.stringify(verified));
+      assert.equal(verified.checks.length, 20);
+      const off = verified.checks.filter((c: JsonObject) => c.status !== 'verified');
+      assert.equal(off.length, 1, JSON.stringify(off));
+      assert.ok(off[0][field], JSON.stringify(off[0]));
+    } finally {
+      x.store.close();
+    }
+  });
+
+test('a promotion names at most 20 distinct Tweets: 21, a repeated one and a space are refused, naming the limit', async () => {
+  const x = fixture();
+  try {
+    const ids = seedTweets(x, 21);
+    for (const list of [ids.join(','), [...ids.slice(0, 19), ids[0]].join(','), ids.slice(0, 20).join(', ')]) {
+      const refused = await x.prepare({...promotion, payload: {...promotion.payload, tweet_ids: list}});
+      assert.equal(refused.error.code, 'INVALID_X_CREATIVE', JSON.stringify(refused));
+      assert.match(JSON.stringify(refused.error), /1–20 unique decimal Tweet IDs without spaces/);
+    }
+    assert.equal(x.writes().length, 0);
+    await prepared(x.prepare(promotionOf(ids.slice(0, 20))));
+  } finally {
+    x.store.close();
+  }
+});
+
+test('the recovery plan of a creative edit chunks a line item’s Tweets by the same 20, and each chunk prepares', async () => {
+  const x = fixture();
+  try {
+    const ids = seedTweets(x, 45);
+    ids.forEach((id, i) =>
+      x.ads.push({id: 'promo' + (i + 1), line_item_id: 'line2', tweet_id: id, entity_status: 'ACTIVE', deleted: false}),
+    );
+    const blocked = await x.prepare(cardEdit);
+    assert.equal(blocked.error.code, 'CREATIVE_IN_USE', JSON.stringify(blocked));
+    const chunks: string[][] = blocked.error.details.recovery_plan.map((s: JsonObject) =>
+      s.arguments.arguments.payload.tweet_ids.split(','),
+    );
+    assert.deepEqual(
+      chunks.map(c => c.length),
+      [20, 20, 5],
+    );
+    assert.deepEqual(chunks.flat(), [...ids].sort());
+    for (const c of chunks)
+      await prepared(x.prepare({...promotion, payload: {line_item_id: 'line2', tweet_ids: c.join(',')}}));
+  } finally {
+    x.store.close();
+  }
+});
+
 test('X receipt replay survives reopening SQLite; expired and tampered reviews cannot dispatch', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'amcp-x-review-')),
     file = join(dir, 'synthetic.sqlite');
