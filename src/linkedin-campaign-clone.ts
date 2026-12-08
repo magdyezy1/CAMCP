@@ -3,6 +3,7 @@ import type {Actor, JsonObject} from './types.js';
 import {obj, type ToolCall} from './workspace-core.js';
 import {pick, read, type Step} from './campaign-clone-core.js';
 import {linkedinPoliticalIntentValues} from './linkedin-political-intent.js';
+import {linkedinSystemFields, type LinkedinEntity} from './linkedin-fields.js';
 
 // LinkedIn's campaign clone, its adapter's `campaign.clone` (ARC-01 phase B, wave 4c: moved verbatim from
 // src/campaign-clone.ts, which keeps the checks every clone passes and the spec's changes).
@@ -43,33 +44,8 @@ const linkedinCampaignFields = [
   'politicalIntent',
 ];
 const linkedinCreativeFields = ['content', 'name', 'leadgenCallToAction'];
-const linkedinSystem = [
-  'id',
-  'account',
-  'accountInfo',
-  'backfilled',
-  'servingStatuses',
-  'status',
-  'test',
-  'allowedCampaignTypes',
-  'campaignGroup',
-  'campaignGroupInfo',
-  'associatedEntityInfo',
-  'version',
-  'versionTag',
-  'isTest',
-  'name',
-  'campaign',
-  'intendedStatus',
-  'isServing',
-  'review',
-  'createdAt',
-  'createdBy',
-  'lastModifiedAt',
-  'lastModifiedBy',
-  'servingHoldReasons',
-  'changeAuditStamps',
-];
+// The fields LinkedIn sets itself, which the clone never copies and never reports as left out, were this file's one mixed `linkedinSystem` list; they are
+// one list per entity now, shared with the review of a direct create or update (src/linkedin-fields.ts, r25-m13-x-linkedin, L4-22).
 /**
  * politicalIntent on every campaign create (r25-gatefix, from r25-provider-deadlines): the clone copies the value the source
  * campaign declares, says so, and is refused before it is saved when the source declares none (absent or NOT_DECLARED). AMCP
@@ -171,8 +147,9 @@ export async function linkedinClone(call: ToolCall, actor: Actor, input: JsonObj
     depends_on: depends,
   });
   const notCopied: JsonObject[] = [];
-  const note = (entity: string, row: JsonObject, keys: string[]) => {
-    const fields = Object.keys(row).filter(k => !keys.includes(k) && !linkedinSystem.includes(k));
+  const note = (entity: string, kind: LinkedinEntity, row: JsonObject, keys: string[]) => {
+    const system = linkedinSystemFields(kind),
+      fields = Object.keys(row).filter(k => !keys.includes(k) && !system.includes(k));
     if (fields.length) notCopied.push({entity, fields});
   };
   // LinkedIn returns a new ID in x-restli-id (the receipt's created_id); children name their parent by URN.
@@ -184,7 +161,7 @@ export async function linkedinClone(call: ToolCall, actor: Actor, input: JsonObj
       status: 'PAUSED',
     }),
   ];
-  note('group', group, linkedinGroupFields);
+  note('group', 'adCampaignGroups', group, linkedinGroupFields);
   campaigns.forEach((c, i) => {
     const sid = 'campaign_' + (i + 1);
     steps.push(
@@ -201,7 +178,7 @@ export async function linkedinClone(call: ToolCall, actor: Actor, input: JsonObj
         ['group'],
       ),
     );
-    note(sid, c, linkedinCampaignFields);
+    note(sid, 'adCampaigns', c, linkedinCampaignFields);
     const own = creatives.filter(cr => cr.campaign === 'urn:li:sponsoredCampaign:' + c.id);
     for (const cr of own.filter(cr => !obj(cr.content)))
       notCopied.push({entity: String(cr.id), fields: ['the whole creative: LinkedIn returned no content to reuse']});
@@ -220,7 +197,7 @@ export async function linkedinClone(call: ToolCall, actor: Actor, input: JsonObj
             [sid],
           ),
         );
-        note(sid + '_creative_' + (j + 1), cr, linkedinCreativeFields);
+        note(sid + '_creative_' + (j + 1), 'creatives', cr, linkedinCreativeFields);
       });
   });
   return {

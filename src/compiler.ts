@@ -65,8 +65,12 @@ export class Compiler {
   constructor(private registry: Registry) {}
   compile(gateway: string, input: JsonObject, options: CallOptions): CompiledRequest {
     const plan = this.build(gateway, input, options);
-    // A plain object of fields is turned into the provider's native update form here, before any shape check (r25-update-shapes).
-    return plan.readOnly ? plan : (providerHooks(gateway)?.compile?.plainUpdate?.(plan) ?? plan);
+    if (plan.readOnly) return plan;
+    const hooks = providerHooks(gateway)?.compile,
+      // A plain object of fields is turned into the provider's native update form here, before any shape check (r25-update-shapes).
+      native = hooks?.plainUpdate?.(plan) ?? plan;
+    // The fields the provider sets itself are left out of a create or update, and named, before any shape check (r25-m13-x-linkedin, L4-22).
+    return hooks?.withoutReadOnly?.(native) ?? native;
   }
   private build(gateway: string, input: JsonObject, options: CallOptions): CompiledRequest {
     guardInput(input);

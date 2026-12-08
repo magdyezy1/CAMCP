@@ -185,13 +185,18 @@ test('each provider declares exactly the review hooks of the parts the review na
     ],
     // r25-auto-finish (item 6): the one create of a campaign reads its funding instrument as a batch's Create does (snapshots, and the batch's own check as a prerequisite).
     // r25-active-campaigns (owner 2026-12-02), item 3: 'servingEdit', the spend flag of a targeting criterion on an ACTIVE line item.
+    // r25-m13-x-linkedin (L4-10): 'activatesUnderServingParent', 'impact' and 'pausedChildCreation', the shared paused-parent rule for a line item created under
+    // a campaign the review reads PAUSED, DRAFT or serving (src/paused-parents.ts), in place of the batch's own refusal.
     x_ads_native_action: [
       'accountPath',
+      'activatesUnderServingParent',
       'bulk',
       'confirms',
       // r25-targetclear-global: a targeting criterion to delete reads the line item it names (src/x-targeting-writes.ts), so a removal on an ACTIVE one asks for the flag.
       'dependentReads',
+      'impact',
       'parentChecks',
+      'pausedChildCreation',
       'prerequisites',
       'servingEdit',
       'snapshots',
@@ -199,7 +204,19 @@ test('each provider declares exactly the review hooks of the parts the review na
       'widensOnDelete',
     ],
     // The spending policy's: a creative's activation field.
-    linkedin_native_action: ['accountPath', 'activationRule', 'bulk', 'confirms', 'operation'],
+    // r25-m13-x-linkedin (L4-25): 'activatesUnderServingParent', 'impact', 'pausedChildCreation' and 'snapshots', the same rule for a campaign created under a campaign
+    // group and a creative created under a campaign, the parents read with the review's state (src/linkedin-adapter.ts).
+    linkedin_native_action: [
+      'accountPath',
+      'activatesUnderServingParent',
+      'activationRule',
+      'bulk',
+      'confirms',
+      'impact',
+      'operation',
+      'pausedChildCreation',
+      'snapshots',
+    ],
     // The spending policy's (r25-mf-caps): the money it reports by name.
     dv360_native_action: ['accountPath', 'bulk', 'confirms', 'moneyFields', 'operation'],
     // The spending policy's (r25-mf-caps, review F6): the bid objects whose null inherits the bid above them.

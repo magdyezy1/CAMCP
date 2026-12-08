@@ -763,6 +763,13 @@ export interface CompileHooks {
    * native form could not say.
    */
   plainUpdate?(plan: CompiledRequest): CompiledRequest | undefined;
+  /**
+   * A create or update without the fields its provider sets itself (r25-m13-x-linkedin, L4-22: LinkedIn's `servingStatuses`, `test`, `changeAuditStamps`, ...).
+   * Asked of the finished request of every call that is not a read, after `plainUpdate` has made a plain update native and before any shape check, so that the
+   * request the review shows, the person approves and the provider receives is one. It returns that request with `strippedFields` (the fields it left out) and
+   * a warning that names them, or undefined when the request carries none; it throws a refusal when a field is not known to be read-only (the caller's `suggested_request`).
+   */
+  withoutReadOnly?(plan: CompiledRequest): CompiledRequest | undefined;
   /** The query parameter that makes a request carry other requests, never a read (Meta's Graph batch). */
   readonly batchParameter?: string;
   /** Its plan steps before the request controls of its gateway's report job (src/report-jobs.ts). */

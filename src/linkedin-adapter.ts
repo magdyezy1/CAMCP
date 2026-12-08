@@ -81,6 +81,8 @@ import {linkedinConditionalPrograms} from './linkedin-conditional-programs.js';
 import {linkedinBulk} from './linkedin-bulk-edits.js';
 // r25-m13-x-linkedin (L4-25): the shared paused-parent rule's answers for a campaign under a campaign group and a creative under a campaign.
 import {activeUnderServingParent, pausedParentCover, servingChildImpact} from './paused-parents.js';
+// r25-m13-x-linkedin (L4-22): the read-only fields of its entities, shared with the campaign clone.
+import {withoutLinkedinReadOnly} from './linkedin-fields.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /**
@@ -364,6 +366,8 @@ const linkedinCompile: CompileHooks = Object.freeze({
     return undefined;
   },
   plainUpdate: linkedinPlainUpdate,
+  // The fields LinkedIn sets itself are left out of a campaign group's, campaign's or creative's create or update, and named (r25-m13-x-linkedin, L4-22).
+  withoutReadOnly: withoutLinkedinReadOnly,
   beforeJob: (plan: CompiledRequest) => linkedinTrackingPlan(linkedinConversionPlan(plan)),
   afterJob: (plan: CompiledRequest) => linkedinDomainPlan(linkedinMessagePlan(linkedinPlanningPlan(plan))),
 });

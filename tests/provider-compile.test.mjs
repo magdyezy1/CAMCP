@@ -44,6 +44,8 @@ test('the providers that take part in compilation, each with frozen hooks of the
     'request',
     // r25-update-shapes: a plain object of fields compiled into the provider's native update form.
     'plainUpdate',
+    // r25-m13-x-linkedin (L4-22): the fields a provider sets itself are left out of a create or update, and the review names them (stripped_fields).
+    'withoutReadOnly',
     'batchParameter',
     'beforeJob',
     'afterJob',
