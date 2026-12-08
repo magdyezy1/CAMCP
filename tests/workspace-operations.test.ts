@@ -214,12 +214,12 @@ test('crash before receipt persistence returns the original execution key; uncer
  * a review, and run reported "waiting" and dropped that call, so the website's Continue left the plan stuck. run now
  * resumes it under the original review, key and plan approval; the same-key claim never sends twice.
  */
-async function approvedLaunch(x: ReturnType<typeof setup>) {
+async function approvedLaunch(x: ReturnType<typeof setup>, campaignStatus = 'PAUSED') {
   const r = await ok(
     x.service,
     'amcp_campaign',
     plan([
-      step('campaign', campaign),
+      step('campaign', {...campaign, payload: {...campaign.payload, status: campaignStatus}}),
       step(
         'adset',
         {
@@ -285,7 +285,35 @@ test('run resumes a step whose receipt completed before the crash by replaying i
 });
 // Before the fix a still-valid review prepared outside run was executed without the acknowledgement it needs: the
 // reused review carried no execute_requirements, so run looped on SPEND_CONFIRMATION_REQUIRED until its step limit.
+// r25-live63-fixes item 1: the campaign is created ACTIVE here, so its ad set still needs the acknowledgement; under a PAUSED campaign
+// it asks none (the next test), and the first version of this test, which used a PAUSED campaign, pinned the gap that gate 63 found live.
 test('run executes a still-valid prepared review with the acknowledgement the plan approval gave', async () => {
+  const x = setup();
+  try {
+    const {id, review} = await approvedLaunch(x, 'ACTIVE');
+    await ok(x.service, 'amcp_campaign', {
+      action: 'execute_next',
+      id,
+      review_id: review.review_id,
+      idempotency_key: review.idempotency_key,
+      confirmed: true,
+      spend_change_confirmed: true,
+    });
+    const adset = await ok(x.service, 'amcp_campaign', {action: 'prepare_next', id});
+    assert.equal(adset.execute_requirements.spend_change_confirmed, true);
+    const reused = await ok(x.service, 'amcp_campaign', {action: 'prepare_next', id});
+    assert.equal(reused.review.review_id, adset.review.review_id);
+    assert.equal(reused.execute_requirements.spend_change_confirmed, true);
+    const ran = await ok(x.service, 'amcp_campaign', {action: 'run', id});
+    assert.equal(ran.run.stopped, 'complete', JSON.stringify(ran.run));
+    assert.deepEqual(ran.run.executed, ['adset']);
+    assert.equal(posts(x), 2);
+  } finally {
+    x.store.close();
+  }
+});
+// r25-live63-fixes item 1 (gate 63's live check, 2026-12-08): an ad set created under the plan's own PAUSED campaign asks no spend flag.
+test('run sends an ad set under a PAUSED campaign of the same plan without asking the spend flag', async () => {
   const x = setup();
   try {
     const {id, review} = await approvedLaunch(x);
@@ -297,10 +325,7 @@ test('run executes a still-valid prepared review with the acknowledgement the pl
       confirmed: true,
     });
     const adset = await ok(x.service, 'amcp_campaign', {action: 'prepare_next', id});
-    assert.equal(adset.execute_requirements.spend_change_confirmed, true);
-    const reused = await ok(x.service, 'amcp_campaign', {action: 'prepare_next', id});
-    assert.equal(reused.review.review_id, adset.review.review_id);
-    assert.equal(reused.execute_requirements.spend_change_confirmed, true);
+    assert.equal(adset.execute_requirements.spend_change_confirmed, false);
     const ran = await ok(x.service, 'amcp_campaign', {action: 'run', id});
     assert.equal(ran.run.stopped, 'complete', JSON.stringify(ran.run));
     assert.deepEqual(ran.run.executed, ['adset']);
