@@ -1464,6 +1464,10 @@ them, and a read-only deployment allows them). They do not go through `amcp_writ
   accepts only pixels the ad account owns; a pixel shared through another account in Ads Manager is
   refused with `E2405` at write time. AMCP blocks it earlier with `SNAPCHAT_PIXEL_NOT_OWNED` and the
   owned IDs, before any step is submitted. An unreadable pixel list is deferred to the provider.
+- A raw `snapchat_adsquad_create` through `amcp_write` has the same check at prepare: the account's pixel list
+  is read once, and a `pixel_id` the account does not own is refused with `SNAPCHAT_PIXEL_NOT_OWNED` and the
+  owned IDs, nothing sent. A list that cannot be read, or whose first page lacks the pixel while more pages
+  follow, proves nothing: the review shows it as `prerequisite_not_checked` and Snapchat decides at execute.
 - Amend a blocked step in place; do not cancel the plan. Each blocked step, and the plan itself,
   carries a `next_call` to `recover_step` with `choose`: the field
   (`arguments.payload.adsquads[0].pixel_id`), its current value and `allowed_values` (the owned
@@ -1478,6 +1482,20 @@ them, and a read-only deployment allows them). They do not go through `amcp_writ
   and a change made by someone else is `STATE_CHANGED`. An ad edit does not need it. Ad squad create
   verification still reads without it. It compares `placement_v2` with the create response and lists
   it under `acknowledged_fields`, and a missing or different echo stays `inconclusive`.
+- A raw ad squad create without `placement_v2` gets a notice in the review (`placement_default`, among
+  `execute_requirements.reasons`; it asks for no flag): Snapchat applies its default placement and a PATCH
+  cannot change it afterwards. Prepare again with `placement_v2` on the squad; `{"config":"AUTOMATIC"}`
+  states Snapchat's automatic placement.
+- `skadnetwork_properties` on a create takes the keys Snapchat's
+  [ad squad reference](https://developers.snap.com/api/marketing-api/Ads-API/ad-squads) documents (read
+  2026-12-08): `enroll_action` (`OPT_IN` or `OPT_OUT`), `enable_skoverlay` (true or false),
+  `ecid_enroll_action`, `status` and `ecid_enrollment_status`. Any other key, or an `enroll_action` or
+  `enable_skoverlay` of another type or value, is refused with `INVALID_SNAPCHAT_AD_SQUAD`
+  (`details.unknown_keys`, `details.allowed_keys`). A squad that is not an iOS app-install one (an `APP_`
+  goal, iOS among its devices) gets the notice `skadnetwork_may_be_ignored`: the settings are sent as written.
+  The page's other rules for an enrolled squad (iOS devices only, `event_sources` holding the Snap App ID, the
+  goals and bid strategies it excludes) are not checked. Verification compares what Snapchat shows: `OPT_IN`
+  returns as `status: ENROLLED`, and the keys it does not show are listed in `unobservable_fields`.
 - A step whose read-back is still inconclusive, or mismatched, no longer stalls later steps that do
   not depend on it. Its dependants wait, and a failed or uncertain step still stops the plan.
 - A read-back that disagrees with what was sent in the same way in two verification rounds is a
@@ -1517,9 +1535,15 @@ them, and a read-only deployment allows them). They do not go through `amcp_writ
   the account's lists and returns a draft plan (`campaign`, `squad_N`, `squad_N_ads`) under the new
   name, the campaign PAUSED, each squad and ad keeping its own ACTIVE or PAUSED status (the paused
   campaign covers them), and each ad reusing its creative by ID. `clone.not_copied` lists the
-  fields not copied; `placement_v2` is never readable, so add it with
-  `changes.set: [{"step_id":"squad_1","path":"/payload/adsquads/0/placement_v2","value":{...}}]` if
-  the copy should not use Snapchat's default. Nothing is sent until the plan is approved and run.
+  fields not copied. Snapchat never returns `placement_v2`, so each squad is created with
+  `{"config":"AUTOMATIC"}` set explicitly, and `clone.notes` says so; choose another with
+  `changes.set: [{"step_id":"squad_1","path":"/payload/adsquads/0/placement_v2","value":{...}}]`. A pixel the
+  source squad names that this account does not own is replaced only by the one pixel the account owns with the
+  same name, and `clone.notes` says which. With none or several the clone is refused with
+  `SNAPCHAT_PIXEL_NOT_OWNED`, `details.steps` and a `next_action`: `changes.set` of
+  `/payload/adsquads/0/pixel_id` to an owned pixel, or `changes.drop` of the step. It never chooses between
+  pixels; a pixel or placement that `changes` already sets is left as set. Nothing is sent until the plan is
+  approved and run.
 
 ## Reading Snapchat records by ID
 
@@ -1961,6 +1985,11 @@ provider prerequisite. Budget/bid values are safe integer micro-currency amounts
 one local unit = 1,000,000; the documented daily minimum is 5,000,000. Account,
 optimization-goal and spent-to-date restrictions still apply. No missing baseline
 is guessed as zero; parent and sibling caps do not become the target's baseline.
+
+An ad keeps the creative it was created with. A PATCH or PUT that changes `creative_id` is refused with
+`INVALID_SNAPCHAT_UPDATE`, and `details.next_action` gives the way: create a new ad under the same ad squad
+(`snapchat_ad_create`, `creative_id` set, `status: "PAUSED"`), then pause this one with `snapchat_ad_patch`
+(replace `/status` with `"PAUSED"`).
 
 `SNAPCHAT_UPDATE_STATE_UNVERIFIED` means current state is missing, malformed,
 partial, changing, or outside that family. Inspect its named field and current
