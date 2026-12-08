@@ -157,6 +157,9 @@ const levels = {
               type: 'SNAP_ADS',
               status,
               targeting: {geos: [{country_code: 'sa'}]},
+              // Named, so the review lists no placement notice (r25-m13-snapchat-safety, L4-33): flagsOf below counts every reason as a flag. The squad
+              // that leaves it out, and the notice beside the spend flag, are tests/snapchat-write-safety.test.mjs's.
+              placement_v2: {config: 'AUTOMATIC'},
               billing_event: 'IMPRESSION',
               bid_strategy: 'AUTO_BID',
               daily_budget_micro: 20000000,

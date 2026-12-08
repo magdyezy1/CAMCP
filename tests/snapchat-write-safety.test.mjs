@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {
   SNAP,
@@ -227,6 +228,49 @@ test('L4-33 a raw ad squad create without placement_v2 is prepared with a warnin
     f.close();
   }
 });
+// The shared paused-parent cover (writes.pausedChildCreation, r25-m13-x-linkedin) settles the spend flag from the parent the review reads; the notices above ask for
+// no flag and stay listed whichever way it falls.
+for (const c of [
+  {parent: 'PAUSED', asks: false, effect: 'config_write'},
+  {parent: 'ACTIVE', asks: true, effect: 'spend_affecting'},
+])
+  test(`L4-33 a squad created ACTIVE without placement_v2 under a ${c.parent} campaign: the placement notice and the spend flag compose`, async () => {
+    const {f, row, prepare, reasons} = raw({pixels: owned});
+    try {
+      saveSpendPolicy(f.store, admin, {
+        scope: 'workspace',
+        confirmed: true,
+        policy: {ask_mode: 'spending', allow_activation: true},
+      });
+      f.campaigns.get('camp1').status = c.parent;
+      const p = await prepare(row({status: 'ACTIVE'}, 'placement_v2')),
+        asked = p.data?.execute_requirements;
+      assert.equal(p.success, true, JSON.stringify(p).slice(0, 800));
+      assert.equal(asked.spend_change_confirmed, c.asks);
+      assert.deepEqual(
+        asked.reasons.filter(r => r.flag).map(r => r.flag),
+        c.asks ? ['spend_change_confirmed'] : [],
+      );
+      assert.equal(p.data.effect, c.effect);
+      assert.equal(reasons(p, 'placement_default').length, 1, JSON.stringify(asked));
+      assert.equal(f.writes.length, 0, 'nothing is sent at prepare');
+      const run = flag =>
+        f.call('amcp_write', {
+          action: 'execute',
+          review_id: p.data.review_id,
+          idempotency_key: p.data.idempotency_key,
+          confirmed: true,
+          ...(flag ? {spend_change_confirmed: true} : {}),
+        });
+      if (c.asks) assertRefused(await run(false), 'SPEND_CONFIRMATION_REQUIRED', {writes: () => f.writes.length});
+      const done = await run(c.asks);
+      assert.equal(done.success, true, JSON.stringify(done).slice(0, 800));
+      assert.equal(f.writes.length, 1, 'the one create is sent, ACTIVE as reviewed');
+      assert.equal(f.squads.get('squad1')?.status, 'ACTIVE');
+    } finally {
+      f.close();
+    }
+  });
 
 // L4-34: skadnetwork_properties at create. Its keys and values are the ones Snapchat's Ad Squads reference documents (src/snapchat-squad-create.ts, read 2026-12-08).
 const skad = {enroll_action: 'OPT_IN'};
