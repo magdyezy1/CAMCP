@@ -146,7 +146,7 @@ function setup(mode = '') {
   };
   const calls = [];
   // r25-x-promotion-paused (with_draft): a DRAFT line item or campaign the plain read by ID does not find, as X may answer, and X rejecting the with_draft parameter itself.
-  const controls = {hideDrafts: false, rejectDraftParam: false};
+  const controls = {hideDrafts: false, rejectDraftParam: false, badRead: false};
   let writes = 0,
     next = 5;
   const transport = new NativeTransport(async (url, init) => {
@@ -175,6 +175,11 @@ function setup(mode = '') {
               errors: [{code: 'INVALID_PARAMETER', message: 'with_draft is not a parameter of this read'}],
               request: {params: {}},
             },
+            {status: 400},
+          );
+        if (controls.badRead && !draft && m[1] === 'line_items')
+          return Response.json(
+            {errors: [{code: 'INVALID_PARAMETER', message: 'The read is not valid'}], request: {params: {}}},
             {status: 400},
           );
         if (controls.hideDrafts && src[m[2]]?.entity_status === 'DRAFT' && !draft) return missing();
@@ -627,7 +632,7 @@ test('removing an association asks for no spend flag under ACTIVE or PAUSED pare
 
 // The lead's Risk 3 and 4 (r25-x-promotion-paused): X documents `with_draft` (default false) for lists and says nothing of drafts on a read by ID (the batch family asks for a
 // campaign once more with it, src/x-entity-batches.ts), so a DRAFT line item or campaign the plain read does not find (404) is read again with it, once, and still covers.
-for (const [name, line, campaign, hidden, other] of [
+for (const [name, lineStatus, campaignStatus, hidden, other] of [
   ['line item', 'DRAFT', 'ACTIVE', '/line_items/follow', '/campaigns/camp1'],
   ['campaign', 'ACTIVE', 'DRAFT', '/campaigns/camp1', '/line_items/follow'],
 ])
@@ -640,7 +645,7 @@ for (const [name, line, campaign, hidden, other] of [
       try {
         spending(x);
         x.controls.hideDrafts = true;
-        parents(x, 'follow', line, campaign);
+        parents(x, 'follow', lineStatus, campaignStatus);
         const p = ok(await x.prepare(...creates['promoted account'].slice(0, 2)));
         assert.deepEqual(reads(x, hidden), [undefined, 'true']);
         assert.deepEqual(reads(x, other), [undefined]);
@@ -671,8 +676,23 @@ test('a line item that X finds neither with nor without with_draft is refused as
   try {
     assertRefused(await x.prepare(actions.promote, {line_item_id: 'nosuch', user_id: '12345'}), 'UPSTREAM_ERROR', {
       writes: x.writes,
+      message: /HTTP 404/,
     });
     assert.deepEqual(reads(x, '/line_items/nosuch'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a read that fails with something other than not found is not read again with with_draft, and nothing is sent', async () => {
+  const x = setup();
+  try {
+    x.controls.badRead = true;
+    assertRefused(await x.prepare(...creates['promoted account'].slice(0, 2)), 'UPSTREAM_ERROR', {
+      writes: x.writes,
+      message: /HTTP 400/,
+    });
+    assert.deepEqual(reads(x, '/line_items/follow'), [undefined]);
   } finally {
     x.store.close();
   }
@@ -684,7 +704,10 @@ test('a with_draft that X rejects leaves the first answer, so a hidden DRAFT lin
     x.controls.hideDrafts = true;
     x.controls.rejectDraftParam = true;
     parents(x, 'follow', 'DRAFT', 'ACTIVE');
-    assertRefused(await x.prepare(...creates['promoted account'].slice(0, 2)), 'UPSTREAM_ERROR', {writes: x.writes});
+    assertRefused(await x.prepare(...creates['promoted account'].slice(0, 2)), 'UPSTREAM_ERROR', {
+      writes: x.writes,
+      message: /HTTP 404/,
+    });
     assert.deepEqual(reads(x, '/line_items/follow'), [undefined, 'true']);
   } finally {
     x.store.close();

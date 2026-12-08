@@ -104,6 +104,7 @@ function fixture(file = ':memory:') {
     hideDrafts: false,
     missing404: false,
     rejectDraftParam: false,
+    badRead: false,
   };
   const seed = () => {
     library.set(mediaKey, {
@@ -202,6 +203,7 @@ function fixture(file = ':memory:') {
             Response.json({errors: [{code, message}], request: {params: {}}}, {status});
         if (draft && controls.rejectDraftParam)
           return answer(400, 'INVALID_PARAMETER', 'with_draft is not a parameter of this read');
+        if (controls.badRead && !draft) return answer(400, 'INVALID_PARAMETER', 'The read is not valid');
         if (controls.hideDrafts && row?.entity_status === 'DRAFT' && !draft)
           return answer(404, 'NOT_FOUND', 'Not found');
         if (controls.missing404 && !row) return answer(404, 'NOT_FOUND', 'Not found');
@@ -1124,8 +1126,23 @@ test('a line item that X finds neither with nor without with_draft is refused as
     x.seed();
     x.controls.missing404 = true;
     const refused = await x.prepare({...promotion, payload: {...promotion.payload, line_item_id: 'missing'}});
-    assertRefused(refused, 'UPSTREAM_ERROR', {writes: () => x.writes().length});
+    assertRefused(refused, 'UPSTREAM_ERROR', {writes: () => x.writes().length, message: /HTTP 404/});
     assert.deepEqual(withDraft(x, '/line_items/missing'), [undefined, 'true']);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a read that fails with something other than not found is not read again with with_draft, and nothing is sent', async () => {
+  const x = fixture();
+  try {
+    x.seed();
+    x.controls.badRead = true;
+    assertRefused(await x.prepare(promotion), 'UPSTREAM_ERROR', {
+      writes: () => x.writes().length,
+      message: /HTTP 400/,
+    });
+    assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined]);
   } finally {
     x.store.close();
   }
@@ -1138,7 +1155,7 @@ test('a with_draft that X rejects leaves the first answer, so a hidden DRAFT lin
     x.controls.hideDrafts = true;
     x.controls.rejectDraftParam = true;
     parents(x, 'DRAFT', 'ACTIVE');
-    assertRefused(await x.prepare(promotion), 'UPSTREAM_ERROR', {writes: () => x.writes().length});
+    assertRefused(await x.prepare(promotion), 'UPSTREAM_ERROR', {writes: () => x.writes().length, message: /HTTP 404/});
     assert.deepEqual(withDraft(x, '/line_items/line1'), [undefined, 'true']);
   } finally {
     x.store.close();
