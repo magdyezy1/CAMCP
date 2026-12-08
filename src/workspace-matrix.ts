@@ -54,7 +54,10 @@ function credentialColumn(health: JsonObject, now: number): Credential {
   const lapsed = typeof health.access_expires_at === 'number' && health.access_expires_at <= now;
   switch (health.state) {
     case 'reauthorization_required':
-      return {state: 'reauthorization_required', reason: 'The provider rejected this login or its authorization ended.'};
+      return {
+        state: 'reauthorization_required',
+        reason: 'The provider rejected this login or its authorization ended.',
+      };
     case 'client_changed':
       return {state: 'reauthorization_required', reason: 'This login was authorized under another OAuth client.'};
     case 'refresh_failed':

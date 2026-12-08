@@ -109,7 +109,14 @@ function world(t, {allowWrites = true} = {}) {
       store.putDocument(tenantId, 'website_connection', id, {
         platform: 'synthetic',
         createdAt: 1,
-        grants: {source: 'permissions_endpoint', known: true, granted, declined: [], expired: [], checked_at: Date.now()},
+        grants: {
+          source: 'permissions_endpoint',
+          known: true,
+          granted,
+          declined: [],
+          expired: [],
+          checked_at: Date.now(),
+        },
       }),
     // The one exact account read that saves the shared evidence, with the write prerequisites listed.
     live = (connection_id, account_id) =>
@@ -141,7 +148,13 @@ async function sixty(t) {
   w.answers.headers[10009] = {
     'x-business-use-case-usage': JSON.stringify({
       10009: [
-        {type: 'ads_management', call_count: 100, total_cputime: 25, total_time: 25, estimated_time_to_regain_access: 12},
+        {
+          type: 'ads_management',
+          call_count: 100,
+          total_cputime: 25,
+          total_time: 25,
+          estimated_time_to_regain_access: 12,
+        },
       ],
     }),
   };
@@ -301,7 +314,9 @@ test('every column says what AMCP knows and what it does not, and an unknown is 
     assert.equal(r.provider_access, providerAccessStatus(r.gateway));
   }
   // Each column holds known and unknown rows in this world.
-  const seen = key => [...new Set(rows.map(r => (r[key] !== null && typeof r[key] === 'object' ? r[key].state : r[key])))];
+  const seen = key => [
+    ...new Set(rows.map(r => (r[key] !== null && typeof r[key] === 'object' ? r[key].state : r[key]))),
+  ];
   assert.deepEqual(seen('read').sort(), ['no', 'unknown', 'yes']);
   assert.deepEqual(seen('write').sort(), ['no', 'unknown', 'yes']);
   assert.deepEqual(seen('credential').sort(), ['healthy', 'reauthorization_required', 'unknown']);
@@ -345,14 +360,16 @@ test('a spend cap in a currency AMCP cannot convert is reported by the row and b
     assert.equal(r.currency, currency);
     assert.equal(r.spend_cap, 'currency_unconvertible');
     assert.match(r.spend_cap_reason, /cap currency unconvertible/);
-    // Reporting only: the account is as readable and writable as any other, and its check is as ready.
+    // Reporting only: the account is as readable and writable as any other, and its checks, stored and live, block nothing.
     assert.deepEqual([r.read, r.write, r.next_call], ['yes', 'yes', null]);
-    const c = await w.ok({action: 'check', connection_id: 'meta', account_id: id, requirements: {write: true}});
-    assert.equal(c.spend_cap, 'currency_unconvertible');
-    assert.equal(c.currency, currency);
-    assert.match(c.spend_cap_reason, /cap currency unconvertible/);
-    assert.equal(c.ready, true);
-    assert.equal(c.blocked, false);
+    for (const live of [false, true]) {
+      const c = await w.ok({action: 'check', connection_id: 'meta', account_id: id, live, requirements: {write: true}});
+      assert.equal(c.spend_cap, 'currency_unconvertible');
+      assert.equal(c.currency, currency);
+      assert.match(c.spend_cap_reason, /cap currency unconvertible/);
+      assert.equal(c.blocked, false);
+      if (live) assert.equal(c.ready, true);
+    }
   }
   // A currency the table lists (the US dollar, and the Bahraini dinar, which has three decimals like the two it lacks) says convertible
   // and gives no reason; its check carries nothing new, and an account whose currency AMCP has not read says so.
@@ -360,7 +377,10 @@ test('a spend cap in a currency AMCP cannot convert is reported by the row and b
     assert.equal(row(id).spend_cap, 'convertible');
     assert.equal(Object.hasOwn(row(id), 'spend_cap_reason'), false);
     const c = await w.ok({action: 'check', connection_id: 'meta', account_id: id, requirements: {write: true}});
-    assert.deepEqual(['spend_cap', 'spend_cap_reason', 'currency'].filter(key => Object.hasOwn(c, key)), []);
+    assert.deepEqual(
+      ['spend_cap', 'spend_cap_reason', 'currency'].filter(key => Object.hasOwn(c, key)),
+      [],
+    );
   }
   assert.equal(row('10008').spend_cap, 'unknown');
   assert.match(row('10008').spend_cap_reason, /currency is not recorded/);
@@ -411,7 +431,9 @@ test('a row that is not ready names the call that fixes or explains it, and the 
   const kinds = new Set(
     rows
       .filter(r => r.next_call)
-      .map(r => [r.next_call.arguments.action, r.next_call.arguments.live === true, r.next_call.arguments.sections].join('|')),
+      .map(r =>
+        [r.next_call.arguments.action, r.next_call.arguments.live === true, r.next_call.arguments.sections].join('|'),
+      ),
   );
   assert.deepEqual([...kinds].sort(), ['check|false|', 'check|true|', 'dashboard|false|connections']);
   for (const id of ['10007', '10008', '10002', '30001']) {
@@ -446,10 +468,18 @@ test('filters, page size and cursors: a cursor continues one read only, and the 
       [7, 7, 6],
     );
     assert.deepEqual(pages[0].filters, input);
-    assert.deepEqual(pages[0].next_call.arguments, {action: 'matrix', ...input, limit: 7, cursor: pages[0].next_cursor});
+    assert.deepEqual(pages[0].next_call.arguments, {
+      action: 'matrix',
+      ...input,
+      limit: 7,
+      cursor: pages[0].next_cursor,
+    });
   }
   const mismatch = await w.ok({action: 'matrix', gateway: 'meta', connection_id: 'ga4'});
-  assert.deepEqual([mismatch.total, mismatch.returned, mismatch.rows, mismatch.has_more, mismatch.next_cursor], [0, 0, [], false, null]);
+  assert.deepEqual(
+    [mismatch.total, mismatch.returned, mismatch.rows, mismatch.has_more, mismatch.next_cursor],
+    [0, 0, [], false, null],
+  );
   // The last page ends the read whether the pages divide the rows or not.
   for (const [limit, sizes] of [
     [20, [20, 20, 20]],
@@ -568,7 +598,10 @@ test('a member limited to a client access set sees that set alone, and an admini
     assert.equal(r.evidence_age, null);
   }
   const delta = everything.rows.find(r => r.account_id === '10091');
-  assert.deepEqual([delta.account_name, delta.currency, delta.spend_cap], ['Delta unselected', 'KWD', 'currency_unconvertible']);
+  assert.deepEqual(
+    [delta.account_name, delta.currency, delta.spend_cap],
+    ['Delta unselected', 'KWD', 'currency_unconvertible'],
+  );
   assert.equal(everything.rows.find(r => r.account_id === '10002').account_name, 'Bravo shop');
   // Everyone else without a set sees the bound accounts and a count, and learns nothing of the rest.
   for (const actor of [operator, reader]) {
@@ -590,7 +623,16 @@ test('a member limited to a client access set sees that set alone, and an admini
   );
   assert.doesNotMatch(
     JSON.stringify(limited),
-    leakPattern(/Alpha|Charlie|Golf|Delta|Echo|Hotel|meta-two/, '10001', '10003', '10091', '10092', '10095', '20002', '20091'),
+    leakPattern(
+      /Alpha|Charlie|Golf|Delta|Echo|Hotel|meta-two/,
+      '10001',
+      '10003',
+      '10091',
+      '10092',
+      '10095',
+      '20002',
+      '20091',
+    ),
   );
   // A login outside the set is as unknown to them as one that does not exist, and a cursor of the administrator is of no use to them.
   assertRefused(await w.call({action: 'matrix', connection_id: 'meta-two'}, client), 'CONNECTION_NOT_FOUND');
@@ -610,7 +652,12 @@ test('a member limited to a client access set sees that set alone, and an admini
  */
 async function states(t, options) {
   const w = world(t, options),
-    renewable = {accessToken: 'synthetic', refreshToken: 'synthetic-refresh', clientId: 'client', clientSecret: 'secret'},
+    renewable = {
+      accessToken: 'synthetic',
+      refreshToken: 'synthetic-refresh',
+      clientId: 'client',
+      clientSecret: 'secret',
+    },
     failed = {code: 'TOKEN_REFRESH_FAILED', http_status: 503, grantRejected: false};
   w.add('ok', 'meta_native_action', ['40001'], {scopes: ['ads_read', 'ads_management']});
   w.grant('ok', ['ads_read', 'ads_management']);
@@ -623,7 +670,12 @@ async function states(t, options) {
   recordAuthorized(w.store, w.current('ok'), {accessToken: 'synthetic', expiresAt: start + 30 * day});
   recordAuthorized(w.store, w.current('renewing'), {...renewable, expiresAt: start - minute});
   recordRefreshFailed(w.store, w.current('renewing'), {}, failed);
-  recordAuthorized(w.store, w.current('lapsed'), {accessToken: 'synthetic', expiresAt: start - minute}, start + 30 * day);
+  recordAuthorized(
+    w.store,
+    w.current('lapsed'),
+    {accessToken: 'synthetic', expiresAt: start - minute},
+    start + 30 * day,
+  );
   recordAuthorized(w.store, w.current('flaky'), {...renewable, expiresAt: start + 30 * minute});
   recordRefreshFailed(w.store, w.current('flaky'), {}, failed);
   await w.live('ok', '40001');
@@ -697,7 +749,8 @@ test('help names the matrix, and the rules behind its credential, access and cap
   assert.match(help.detail, /no provider request is sent/);
   assert.match(help.detail, /unknown is never counted as yes/);
   assert.match(help.detail, /currency_unconvertible/);
-  for (const name of ['gateway', 'connection_id', 'limit', 'cursor']) assert.ok(Object.hasOwn(help.arguments, name), name);
+  for (const name of ['gateway', 'connection_id', 'limit', 'cursor'])
+    assert.ok(Object.hasOwn(help.arguments, name), name);
   assert.deepEqual(
     [help.contract.effects.provider_requests, help.contract.effects.saves, help.contract.requires_role],
     ['none', [], 'reader'],
