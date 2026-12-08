@@ -2667,6 +2667,12 @@ export interface PausedParentLevel {
    * read refuses either way.
    */
   serving?: 'confirm';
+  /**
+   * Further parent values that never serve and so read as `paused` (r25-m13-x-linkedin, L4-10 and L4-25): X's and LinkedIn's DRAFT, which their
+   * documentation does not let serve (LinkedIn: "not eligible for serving"; X names the value and no serving for it). A parent read with one of them
+   * covers an active child as a paused parent does; the child itself still starts with `paused` (the refusal's `allowed`).
+   */
+  idle?: readonly string[];
 }
 
 /** What a resumable media transfer is bound to: the reviewed account, connection, owner and file. */

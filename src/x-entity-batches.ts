@@ -5,6 +5,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import {isReviewVolatile} from './review-state-core.js';
+import {pausedParentCover} from './paused-parents.js';
 import {violationSet} from './violation-set.js';
 import {xReviewVolatile} from './x-review-volatile.js';
 
@@ -16,8 +17,9 @@ import {xReviewVolatile} from './x-review-volatile.js';
  * item-level errors under operation_errors. params are the parameters of the single endpoints (POST for Create, PUT for
  * Update); Update and Delete name the entity by campaign_id or line_item_id, as X's Python Ads SDK sends them
  * (Batch.batch_save in xdevplatform/twitter-python-ads-sdk). "Deleting a campaign is not reversible."
- * AMCP reviews one operation type per batch of at most 20 items (an AMCP bound), creates only PAUSED entities like the
- * single reviewed creates, and applies the owner spending policy to each entity's own budgets. standard_delivery is
+ * AMCP reviews one operation type per batch of at most 20 items (an AMCP bound), creates entities PAUSED or ACTIVE like the
+ * single reviewed creates (owner 2026-12-02; a line item ACTIVE under campaigns the review reads PAUSED or DRAFT needs no spend flag,
+ * r25-m13-x-linkedin), and applies the owner spending policy to each entity's own budgets. standard_delivery is
  * "Deprecated at the campaign level" and is left out there.
  */
 type Kind = 'campaigns' | 'line_items';
@@ -589,16 +591,6 @@ function assertParents(p: CompiledRequest, kind: Kind, ids: string[], parents: J
       );
   }
 }
-/** An ACTIVE line item serves as soon as it is created unless its campaign reads PAUSED: the campaign's status must have been read, as ACTIVE or PAUSED. */
-function assertActiveLineParent(parent: unknown): void {
-  const status = object(parent) ? parent.entity_status : undefined;
-  if (status !== 'ACTIVE' && status !== 'PAUSED')
-    fail(
-      'PARENT_SERVING',
-      'A new line item may start ACTIVE only when the status of its campaign is read as ACTIVE or PAUSED. The campaign status was not read; create the line item PAUSED.',
-      {field: 'entity_status', parent: 'campaign', parent_status: null, allowed: ['PAUSED'], parent_unread: true},
-    );
-}
 export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[]): void {
   const kind = xEntityBatchKind(p);
   if (!kind) return;
@@ -610,11 +602,8 @@ export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[])
     label = noun[kind].charAt(0).toUpperCase() + noun[kind].slice(1) + ' ';
   if (op === 'Create') {
     assertParents(p, kind, stateOf(p).parents, s.parents as JsonObject);
-    // An ACTIVE line item serves as soon as it is created unless its campaign reads PAUSED: the campaign's status must have been read, as ACTIVE or PAUSED.
-    operations(p).forEach(o => {
-      if (kind === 'line_items' && o.params.entity_status === 'ACTIVE')
-        assertActiveLineParent((s.parents as JsonObject)['p' + String(o.params.campaign_id)]);
-    });
+    // An ACTIVE line item serves as soon as it is created unless its campaign reads PAUSED: the campaign's status is read for it and judged by the
+    // paused-parent rule (src/paused-parents.ts, the review's own check after this one; r25-m13-x-linkedin replaced this file's copy of it).
     return;
   }
   operations(p).forEach((o, i) => {
@@ -714,10 +703,10 @@ export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuil
 export function xCampaignCreatePrerequisites(p: CompiledRequest, states: unknown[]): void {
   const line = xActiveLineItemCreate(p);
   if (line) {
+    // The campaign's status is judged by the paused-parent rule (src/paused-parents.ts), which the review asks after this; a campaign it names that is no X ID is unread there.
     const s = line.campaign === undefined ? undefined : states.find(v => object(v) && object(v.parents));
     const parents = object(s) && object(s.parents) ? s.parents : {};
     if (line.campaign !== undefined) assertParents(p, 'line_items', [line.campaign], parents);
-    assertActiveLineParent(line.campaign === undefined ? undefined : parents['p' + line.campaign]);
     return;
   }
   const id = xCampaignCreateInstrument(p);
@@ -725,6 +714,72 @@ export function xCampaignCreatePrerequisites(p: CompiledRequest, states: unknown
   const s = states.find(v => object(v) && object(v.parents));
   if (!object(s) || !object(s.parents)) unverified('Missing verified funding instrument state.');
   assertParents(p, 'campaigns', [id], s.parents as JsonObject);
+}
+
+// ---- goal and primary_web_event_tag are the batch's (r25-m13-x-linkedin, L4-09 a) -----------------------------------------------------------
+const lineItemUpdateRoute = /^\/12\/accounts\/([a-z0-9]{1,32})\/line_items\/([a-z0-9]{1,32})$/,
+  batchOnly = ['goal', 'primary_web_event_tag'],
+  batchLineItems = 'x_batch_accounts_account_id_line_items_post';
+/**
+ * The one create (`POST /12/accounts/{account_id}/line_items`) and the one update (`PUT .../line_items/{line_item_id}`) of a line item do not carry `goal` and
+ * `primary_web_event_tag` (the owner's trap, lane L4 audit L4-09: X is reported to drop them on the single routes, unproven in the repo). The batch family
+ * carries them, and one operation is reviewed and read back as twenty are. The refusal names that call with its exact shape; `suggested_request` is the call
+ * itself when every field of the request is one the batch operation takes (its Update has `goal` but no `primary_web_event_tag`, which only a Create sets).
+ */
+export function assertXSingleLineItemRoute(p: CompiledRequest): void {
+  const body = p.body;
+  if (p.gateway !== gateway || p.specialTransport || (p.origin !== undefined && p.origin !== origin) || !object(body))
+    return;
+  const create = p.method === 'POST' && lineItemRoute.test(p.path),
+    id = p.method === 'PUT' ? lineItemUpdateRoute.exec(p.path)?.[2] : undefined;
+  if (!create && id === undefined) return;
+  // An update names its line item in the path and, as a request, in its body too (line_item_id); the batch's Update names it in its params.
+  const params: JsonObject = Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'line_item_id')),
+    fields = batchOnly.filter(k => params[k] !== undefined);
+  if (!fields.length) return;
+  const op = create ? 'Create' : 'Update',
+    unfit = Object.keys(params).filter(k => !allowed.line_items[op].includes(k)),
+    shape = '[{"operation_type":"' + op + '","params":{' + (create ? '' : '"line_item_id":"' + id + '",') + '...}}]';
+  fail(
+    'UNSUPPORTED_PARAMETER',
+    fields.join(' and ') +
+      (fields.length > 1 ? ' are' : ' is') +
+      ' set through ' +
+      batchLineItems +
+      ', not through the single line item ' +
+      op.toLowerCase() +
+      '.',
+    {
+      field: fields[0]!,
+      parameter: fields[0]!,
+      fields,
+      next_action:
+        'Call ' +
+        batchLineItems +
+        ' with account_id and the payload ' +
+        shape +
+        ', where params are the fields of this request' +
+        (unfit.length
+          ? ' that the batch ' +
+            op +
+            ' takes; it does not take ' +
+            unfit.join(', ') +
+            (unfit.includes('primary_web_event_tag')
+              ? ' (primary_web_event_tag is set when a line item is created, by a Create operation)'
+              : '')
+          : ' (suggested_request has it filled in)') +
+        '.',
+      ...(unfit.length
+        ? {}
+        : {
+            suggested_request: {
+              action: batchLineItems,
+              account_id: p.accountId,
+              payload: [{operation_type: op, params: create ? params : {line_item_id: id!, ...params}}],
+            },
+          }),
+    },
+  );
 }
 
 type Amount = {path: string; key: string; amount: number; decimal: string};
@@ -786,7 +841,10 @@ export function xEntityBatchImpact(p: CompiledRequest, state: unknown[]): JsonOb
         : {}),
     };
   });
-  const activeLines = op === 'Create' && ops.some(o => o.params.entity_status === 'ACTIVE');
+  // r25-m13-x-linkedin (L4-10): ACTIVE line items under campaigns the review reads PAUSED or DRAFT (the paused-parent rule's reading of the batch) serve nothing.
+  const activeCreated = op === 'Create' && ops.some(o => o.params.entity_status === 'ACTIVE'),
+    covered = activeCreated && pausedParentCover(p, state),
+    activeLines = activeCreated && !covered;
   const serving =
     op === 'Delete'
       ? items.some(r => (r as JsonObject).entity_status === 'ACTIVE')
@@ -806,11 +864,17 @@ export function xEntityBatchImpact(p: CompiledRequest, state: unknown[]): JsonOb
             ' ' +
             noun[kind] +
             '(s) in one batch; those created ACTIVE serve at once, so execute needs spend_change_confirmed.'
-          : 'Creates ' +
-            ops.length +
-            ' paused ' +
-            noun[kind] +
-            '(s) in one batch; none serves until a reviewed update activates it.'
+          : covered
+            ? 'Creates ' +
+              ops.length +
+              ' ' +
+              noun[kind] +
+              '(s) in one batch; those created ACTIVE sit under campaigns the review reads PAUSED or DRAFT, so none serves until a reviewed update enables its campaign.'
+            : 'Creates ' +
+              ops.length +
+              ' paused ' +
+              noun[kind] +
+              '(s) in one batch; none serves until a reviewed update activates it.'
         : op === 'Update'
           ? 'Changes ' +
             ops.length +
