@@ -26,6 +26,27 @@ function activeCampaignImpact(plan: CompiledRequest, state: unknown[]): JsonObje
   };
 }
 
+/** An impact with `notices` added to the ones it already carries (Snapchat's create notices), or made of them alone: {provider, notices}. */
+export const withNotices = (provider: string, impact: JsonObject | undefined, notices: JsonObject[]): JsonObject => ({
+  ...(impact ?? {provider}),
+  notices: [...(Array.isArray(impact?.notices) ? impact.notices : []), ...notices],
+});
+
+/**
+ * r25-live63-fixes item 3: the notices the provider draws from the account row the review already read (`writes.accountNotices`) join the impact
+ * whatever made it, a family, the provider or an active campaign. They ride the impact's `notices`, which src/write-review.ts shows beside the
+ * review's other reasons; they ask for no flag and add no request.
+ */
+function withAccountNotices(
+  plan: CompiledRequest,
+  state: unknown[],
+  impact: JsonObject | undefined,
+): JsonObject | undefined {
+  const provider = providerOf(plan.gateway),
+    notices = providerHooks(plan.gateway)?.writes?.accountNotices?.(plan, state);
+  return provider && notices?.length ? withNotices(provider.id, impact, notices) : impact;
+}
+
 /** What a reviewed write changes beyond its target: a family's impact first, then its provider's; undefined for none. */
 export function writeImpact(
   plan: CompiledRequest,
@@ -40,6 +61,9 @@ export function writeImpact(
     active = activeCampaignImpact(plan, state);
   // The serving disclosure of an ACTIVE campaign create is never dropped: it joins the impact a family or provider gives
   // (their own keys win, so a family's provider/effect stay; the disclosure is added under serving_disclosure).
-  if (!active) return existing;
-  return existing ? {...existing, may_affect_serving: true, serving_disclosure: active.effect} : active;
+  return withAccountNotices(
+    plan,
+    state,
+    !active ? existing : existing ? {...existing, may_affect_serving: true, serving_disclosure: active.effect} : active,
+  );
 }

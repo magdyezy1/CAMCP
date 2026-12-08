@@ -17,7 +17,7 @@ import {
   admin as snapAdmin,
   createPlan,
   fixture as snapchatPlan,
-  squadPlan,
+  livePlan,
 } from '../dist/tests/snapchat-plan-fixture.js';
 
 /**
@@ -884,14 +884,16 @@ test('WRT-09: run stops at a plan step that needs a website approval, names its 
       confirmed: true,
       policy: {approval_mode: 'website_approval'},
     });
-    const id = (await createPlan(f, squadPlan(3))).data.id;
+    // The campaign is created ACTIVE: under a PAUSED one the ad squads ask no spend flag, so no step of a plan of paused steps needs a website approval
+    // (r25-live63-fixes). The ACTIVE campaign is the plan's first spend step.
+    const id = (await createPlan(f, livePlan(3))).data.id;
     const summary = (await f.call('amcp_campaign', {action: 'approve', id})).data;
     await f.call('amcp_campaign', {...summary.next_call.arguments, ...summary.next_call.add_after_user_approval});
     const ran = await f.call('amcp_campaign', {action: 'run', id});
     assert.equal(ran.success, true, JSON.stringify(ran).slice(0, 800));
     assert.equal(ran.data.run.stopped, 'needs_website_approval', JSON.stringify(ran.data.run));
-    assert.equal(f.writes.length, 1, 'the campaign, which changes no spending, ran; the ad squad was not sent');
-    const step = f.store.document('snap-plan', 'campaign_run', id).steps.find(s => s.id === 'squad_1');
+    assert.equal(f.writes.length, 0, 'the campaign, the first step that spends, was not sent');
+    const step = f.store.document('snap-plan', 'campaign_run', id).steps.find(s => s.id === 'campaign');
     // r25-m5-planapproval: the plan's first spend step stops once for the plan's one website approval (the plan page); the step's own page still
     // approves just that step, as below (a person who approves a step on its own page is not asked again for it).
     assert.equal(ran.data.run.website_path, '/campaigns?id=' + id);
@@ -900,9 +902,9 @@ test('WRT-09: run stops at a plan step that needs a website approval, names its 
     const view = approvalView(f.store, snapAdmin, step.review_id);
     approveReview(f.store, snapAdmin, step.review_id, {fingerprint: view.fingerprint, confirmed: true});
     const next = await f.call('amcp_campaign', {action: 'run', id});
-    // squad_1 ran under its approval; squad_2 is its own review and waits for its own.
+    // The campaign ran under its approval; squad_1 is its own review and waits for its own.
     assert.equal(next.data.run.stopped, 'needs_website_approval', JSON.stringify(next.data.run));
-    assert.equal(f.writes.length, 2);
+    assert.equal(f.writes.length, 1);
   } finally {
     f.close();
   }

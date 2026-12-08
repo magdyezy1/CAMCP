@@ -7,6 +7,10 @@
 //   - inspect reads no state, so it still reports the create as spend_affecting; the owner switch allow_activation off still refuses the create;
 //   - a parent the review could not read still refuses (PARENT_SERVING, parent_unread);
 //   - a parent enabled between prepare and execute changes the state hash and stops the write (STATE_CHANGED), with the flag or without.
+// r25-live63-fixes (item 1; gate 63's live check of 2026-12-08, owner 2026-11-19: "a child created under a PAUSED parent asks no spend flag"): the rule has no
+// condition on the child's own status, so a child created PAUSED under a parent the review reads PAUSED asks no flag either (it had asked one, for the budget
+// or bid it carries). The same end to end checks hold for it, and what the owner has not decided stays as it was, each pinned here: a child created PAUSED under
+// parents the review reads ACTIVE or could not read, and the update of an existing object.
 // The same rule at the level of the plan and the states (no network), for every level of the three providers, is the last part of this file. A Reddit ad
 // is covered there only: its create needs a post, a profile and a pixel the end to end fixture does not carry.
 import test from 'node:test';
@@ -147,6 +151,8 @@ const levels = {
     {
       level: 'ad squad',
       kind: 'campaign',
+      // Whether the flag is asked for this level when nothing covers it, whatever its status: its budget names a spend.
+      asks: true,
       request: status => [
         'snapchat_adsquad_create',
         {
@@ -174,6 +180,7 @@ const levels = {
     {
       level: 'ad',
       kind: 'child',
+      asks: false,
       request: status => [
         'snapchat_ad_create',
         {ads: [{ad_squad_id: '200', name: 'Ad', type: 'SNAP_AD', creative_id: 'creative-1', status}]},
@@ -186,6 +193,7 @@ const levels = {
     {
       level: 'ad set',
       kind: 'campaign',
+      asks: true,
       request: status => [
         'meta_adset_create',
         {
@@ -204,6 +212,7 @@ const levels = {
     {
       level: 'ad',
       kind: 'child',
+      asks: false,
       request: status => ['meta_ad_create', {name: 'Ad', adset_id: '200', creative: {creative_id: '555'}, status}],
       sent: write => write.body.status,
     },
@@ -308,12 +317,13 @@ for (const platform of ['snapchat', 'meta'])
     subjects.push({
       name: platform + ' ' + level.level,
       kind: level.kind,
+      asks: level.asks,
       open(reading, allow = true) {
         const f = world(platform, allow);
         Object.assign(f.parents, reading);
         return {
-          prepare: () => f.prepare(...level.request('ACTIVE')),
-          inspect: () => f.inspect(...level.request('ACTIVE')),
+          prepare: (status = 'ACTIVE') => f.prepare(...level.request(status)),
+          inspect: (status = 'ACTIVE') => f.inspect(...level.request(status)),
           execute: f.execute,
           writes: () => f.writes.length,
           sent: () => level.sent(f.writes[0]),
@@ -325,11 +335,13 @@ for (const platform of ['snapchat', 'meta'])
 subjects.push({
   name: 'reddit ad group',
   kind: 'campaign',
+  // Reddit asks the flag of every create nothing covers (everyWriteConfirmsSpend), its bid beside it.
+  asks: true,
   open(reading, allow = true) {
     const f = redditWorld(allow, reading.campaign);
     return {
-      prepare: () => f.prepare('CREATE_AD_GROUP', redditGroup('ACTIVE')),
-      inspect: () => f.inspect('CREATE_AD_GROUP', redditGroup('ACTIVE')),
+      prepare: (status = 'ACTIVE') => f.prepare('CREATE_AD_GROUP', redditGroup(status)),
+      inspect: (status = 'ACTIVE') => f.inspect('CREATE_AD_GROUP', redditGroup(status)),
       execute: f.execute,
       writes: f.writes,
       sent: () => f.sent()[0].configured_status,
@@ -445,6 +457,57 @@ for (const s of subjects) {
       f.close();
     }
   });
+  // ---- r25-live63-fixes, item 1: the same create made PAUSED (gate 63's live check of 2026-12-08) -------------------------------------------------
+  test(`${s.name}: created PAUSED under a parent the review reads PAUSED it asks no spend flag, is config_write and is sent once as reviewed`, async () => {
+    for (const reading of parents.covered) {
+      const f = s.open(reading),
+        where = JSON.stringify(reading);
+      try {
+        const review = await f.prepare('PAUSED');
+        assert.equal(review.success, true, where + ' ' + short(review));
+        assert.equal(review.data.execute_requirements.spend_change_confirmed, false, where);
+        assert.deepEqual(flagsOf(review), [], where);
+        assert.equal(review.data.effect, 'config_write', where);
+        assert.equal(f.writes(), 0, 'nothing is sent while preparing');
+        const done = await f.execute(review, false);
+        assert.equal(done.success, true, where + ' ' + short(done));
+        assert.equal(f.writes(), 1, where);
+        assert.equal(f.sent(), 'PAUSED', where + ': created as reviewed, still PAUSED');
+      } finally {
+        f.close();
+      }
+    }
+  });
+  test(`${s.name}: created PAUSED under a parent the review reads PAUSED, the owner switch allow_activation off allows it (it activates nothing)`, async () => {
+    const f = s.open(parents.covered[0], false);
+    try {
+      const review = await f.prepare('PAUSED');
+      assert.equal(review.success, true, short(review));
+      const done = await f.execute(review, false);
+      assert.equal(done.success, true, short(done));
+      assert.equal(f.writes(), 1);
+    } finally {
+      f.close();
+    }
+  });
+  // Pins of what the owner has not decided (an open question), so that a later change of them is deliberate: a child created PAUSED under parents the
+  // review reads ACTIVE, or could not read, is judged by the generic rule as it was (the budget or bid it carries asks the flag), and it is not refused
+  // as an ACTIVE child under an unread parent is.
+  test(`${s.name}: created PAUSED under parents the review reads ACTIVE or could not read it keeps the generic answer, and is never refused (pin)`, async () => {
+    for (const reading of [parents.serving, ...parents.unread]) {
+      const f = s.open(reading),
+        where = JSON.stringify(reading);
+      try {
+        const review = await f.prepare('PAUSED');
+        assert.equal(review.success, true, where + ' ' + short(review));
+        assert.equal(review.data.execute_requirements.spend_change_confirmed, s.asks, where);
+        assert.equal(review.data.effect, s.asks ? 'spend_affecting' : 'config_write', where);
+        if (s.asks) assertRefused(await f.execute(review, false), 'SPEND_CONFIRMATION_REQUIRED', {writes: f.writes});
+      } finally {
+        f.close();
+      }
+    }
+  });
 }
 
 // ---- The same rule on the plan and the states the review read (no network), every level of the three providers -----------------------------
@@ -487,20 +550,29 @@ const adLevel = {
     ['ARCHIVED', 'ACTIVE'],
   ],
 };
+// `create(status, extra)` is the child create with its own status and, for a level whose create holds a budget or bid, `spend`: the fields that name a spend
+// (r25-live63-fixes: a create PAUSED carries them too). `asks` is whether the flag is asked of such a create when nothing covers it (Reddit asks it of every one).
 const units = [
   {
     name: 'snapchat ad squad',
     gateway: 'snapchat_native_action',
     ...campaignLevel,
-    create: status =>
-      plan('snapchat_native_action', '/v1/campaigns/camp-1/adsquads', {adsquads: [{campaign_id: 'camp-1', status}]}),
+    spend: {daily_budget_micro: 20000000},
+    asks: true,
+    create: (status, extra = {}) =>
+      plan('snapchat_native_action', '/v1/campaigns/camp-1/adsquads', {
+        adsquads: [{campaign_id: 'camp-1', status, ...extra}],
+      }),
     states: campaign => [{campaigns: [{campaign: {id: 'camp-1', ...withStatus('status', campaign)}}]}],
   },
   {
     name: 'snapchat ad',
     gateway: 'snapchat_native_action',
     ...adLevel,
-    create: status => plan('snapchat_native_action', '/v1/adsquads/sq-1/ads', {ads: [{status, ad_squad_id: 'sq-1'}]}),
+    spend: {},
+    asks: false,
+    create: (status, extra = {}) =>
+      plan('snapchat_native_action', '/v1/adsquads/sq-1/ads', {ads: [{status, ad_squad_id: 'sq-1', ...extra}]}),
     states: (child, campaign) => [
       {adsquads: [{adsquad: {id: 'sq-1', campaign_id: 'camp-1', ...withStatus('status', child)}}]},
       {campaigns: [{campaign: {id: 'camp-1', ...withStatus('status', campaign)}}]},
@@ -510,14 +582,20 @@ const units = [
     name: 'meta ad set',
     gateway: 'meta_native_action',
     ...campaignLevel,
-    create: status => plan('meta_native_action', '/v25.0/act_1234567890123/adsets', {status, campaign_id: '77'}),
+    spend: {daily_budget: 2000},
+    asks: true,
+    create: (status, extra = {}) =>
+      plan('meta_native_action', '/v25.0/act_1234567890123/adsets', {status, campaign_id: '77', ...extra}),
     states: campaign => [{id: '77', ...withStatus('status', campaign)}],
   },
   {
     name: 'meta ad',
     gateway: 'meta_native_action',
     ...adLevel,
-    create: status => plan('meta_native_action', '/v25.0/act_1234567890123/ads', {status, adset_id: '88'}),
+    spend: {},
+    asks: false,
+    create: (status, extra = {}) =>
+      plan('meta_native_action', '/v25.0/act_1234567890123/ads', {status, adset_id: '88', ...extra}),
     states: (child, campaign) => [
       {id: '88', campaign_id: '77', ...withStatus('status', child)},
       {id: '77', ...withStatus('status', campaign)},
@@ -527,9 +605,11 @@ const units = [
     name: 'reddit ad group',
     gateway: 'reddit_native_action',
     ...campaignLevel,
-    create: status =>
+    spend: {bid_value: 1000000},
+    asks: true,
+    create: (status, extra = {}) =>
       plan('reddit_native_action', '/api/v3/ad_accounts/1234567890123/ad_groups', {
-        data: {name: 'G', configured_status: status, campaign_id: 'c1', conversion_pixel_id: 'px1'},
+        data: {name: 'G', configured_status: status, campaign_id: 'c1', conversion_pixel_id: 'px1', ...extra},
       }),
     states: campaign => [redditRow('c1', campaign)],
   },
@@ -537,9 +617,11 @@ const units = [
     name: 'reddit ad',
     gateway: 'reddit_native_action',
     ...adLevel,
-    create: status =>
+    spend: {},
+    asks: true,
+    create: (status, extra = {}) =>
       plan('reddit_native_action', '/api/v3/ad_accounts/1234567890123/ads', {
-        data: {name: 'A', configured_status: status, ad_group_id: 'g1', post_id: 't3_1'},
+        data: {name: 'A', configured_status: status, ad_group_id: 'g1', post_id: 't3_1', ...extra},
       }),
     states: (child, campaign) => [redditRow('g1', child, {campaign_id: 'c1'}), redditRow('c1', campaign)],
   },
@@ -577,10 +659,43 @@ for (const u of units)
     // No state (inspect, a bare plan) asks, as it always did, whatever the parents are.
     assert.equal(spendConfirmationError(create)?.code, 'SPEND_CONFIRMATION_REQUIRED');
     assert.equal(effectClass(create), 'spend_affecting');
-    // A child that starts PAUSED is no cover, and the update of an existing entity is none.
+    // The update of an existing entity is no cover (an open owner question, pinned). That a child which starts PAUSED is no cover was this test's too, until
+    // r25-live63-fixes (gate 63, 2026-12-08): the owner's rule of 2026-11-19 has no condition on the child's own status; the next test holds the new answer.
     const paused = u.states(...u.covered[0]);
-    assert.equal(hook.pausedChildCreation(u.create('PAUSED'), paused), false);
     assert.equal(hook.pausedChildCreation({...create, method: 'PUT'}, paused), false);
+  });
+// r25-live63-fixes (item 1): a child created PAUSED under a parent the review reads PAUSED can start no spend either, so it asks no flag, whatever budget or bid it
+// carries. Under any other reading it is judged by the generic rule as it was (pinned: an open owner question), and it is never refused.
+for (const u of units)
+  test(`${u.name}: a child created PAUSED is covered by a parent read PAUSED too, and judged as it was under any other reading`, () => {
+    const create = u.create('PAUSED', u.spend),
+      hook = providerHooks(u.gateway).writes;
+    for (const reading of u.covered) {
+      const state = u.states(...reading),
+        where = JSON.stringify(reading);
+      assert.equal(hook.pausedChildCreation(create, state), true, where);
+      assert.equal(spendConfirmationError(create, state), undefined, where);
+      assert.equal(effectClass(create, state), 'config_write', where);
+      validatePausedParents(create, state);
+    }
+    for (const reading of [...u.serving, ...u.unread]) {
+      const state = u.states(...reading),
+        where = JSON.stringify(reading);
+      assert.equal(hook.pausedChildCreation(create, state), false, where);
+      assert.equal(
+        spendConfirmationError(create, state)?.code,
+        u.asks ? 'SPEND_CONFIRMATION_REQUIRED' : undefined,
+        where,
+      );
+      assert.equal(effectClass(create, state), u.asks ? 'spend_affecting' : 'config_write', where);
+      // Only an ACTIVE child is refused under a parent the review could not read; a paused one is not.
+      validatePausedParents(create, state);
+    }
+    // No state (inspect, a bare plan) asks as it always did: the cover is the review's.
+    assert.equal(spendConfirmationError(create)?.code, u.asks ? 'SPEND_CONFIRMATION_REQUIRED' : undefined);
+    assert.equal(effectClass(create), u.asks ? 'spend_affecting' : 'config_write');
+    // The update of an existing object is no cover (pinned).
+    assert.equal(hook.pausedChildCreation({...create, method: 'PUT'}, u.states(...u.covered[0])), false);
   });
 test('a campaign created ACTIVE has no parent to cover it: no provider answers the cover for it, and it still asks', () => {
   const campaigns = [

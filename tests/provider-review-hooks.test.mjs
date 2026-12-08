@@ -112,6 +112,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     ],
     google_business_native_action: ['accessPolicy', 'operation', 'publishesLive', 'shownRequest'],
     meta_native_action: [
+      // r25-live63-fixes item 3: the notice of a write under an ad account the review's account row shows UNSETTLED, DISABLED, ... (src/meta-account-status.ts), a moved pin.
+      'accountNotices',
       // r25-snap-shapes (owner 2026-12-02): the spend flag of a child created ACTIVE under parents the review reads serving, as TikTok's.
       'activatesUnderServingParent',
       'bulk',

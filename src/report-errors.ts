@@ -43,7 +43,7 @@ const categoryCodes: readonly [ReportErrorCategory, ReadonlySet<string>][] = [
       'INCOMPLETE_REPORT',
     ]),
   ],
-  ['provider', new Set(['PROVIDER_VERSION_UNSUPPORTED'])],
+  ['provider', new Set(['PROVIDER_VERSION_UNSUPPORTED', 'PROVIDER_ACCOUNT_NOT_WRITABLE'])],
   ['internal', new Set(['INTERNAL_ERROR', 'REPORT_FAILED'])],
 ];
 /**
@@ -64,6 +64,8 @@ const layerCategories: Record<string, ReportErrorCategory> = {
   rate_limit: 'rate_limit',
   api_version: 'provider',
   request: 'request',
+  // The ad account's own status refuses the change (r25-live63-fixes item 2): the provider's to resolve with the account's administrator, no login or request fault.
+  account_state: 'provider',
 };
 /**
  * V2-RPT-05: the category of a report error, by the first rule that matches: the explicit code sets, the transport's
@@ -193,6 +195,7 @@ export function reportSourceError(error: unknown, source: JsonObject): JsonObjec
     'rate_limit',
     'api_version',
     'request',
+    'account_state',
     'unknown',
   ].includes(e.details.layer as string)
     ? (e.details.layer as string)
@@ -315,6 +318,9 @@ export function reportSourceError(error: unknown, source: JsonObject): JsonObjec
     diagnostic.next_action = syncing
       ? 'The provider reports a permission this login has not granted, or one that was removed. Reauthorize the login in Connections and approve the permission the provider names, then sync again.'
       : 'The provider reports a permission this login has not granted, or one that was removed. Reauthorize the login in Connections and approve the permission the provider names, then retry this report.';
+  else if (layer === 'account_state' || e.code === 'PROVIDER_ACCOUNT_NOT_WRITABLE')
+    diagnostic.next_action =
+      'The provider will not serve this ad account in its current state (for example an unsettled balance, or a disabled or closed account). The account administrator or billing owner resolves the account status in the provider’s own Ads Manager (billing or account quality); reconnecting the login does not help.';
   else if (layer === 'api_version' || e.code === 'PROVIDER_VERSION_UNSUPPORTED')
     diagnostic.next_action =
       'The provider no longer accepts the API version AMCP sent. Ask the AMCP operator to move to a supported version; reconnecting does not change it.';

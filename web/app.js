@@ -279,7 +279,7 @@ const websiteRemedies = [
   ],
   [
     /^SNAPCHAT_PIXEL_NOT_OWNED$/,
-    'Nothing was sent. Correct the blocked step with a pixel this ad account owns, or have the pixel’s owner share it to the ad account in Snapchat Business Manager.',
+    'Nothing was sent. Prepare a new review with a pixel this ad account owns (in a campaign plan, correct the blocked step with it), or have the pixel’s owner share it to the ad account in Snapchat Business Manager.',
   ],
   [
     /^STATE_TARGET_MISMATCH$/,
@@ -309,6 +309,8 @@ const providerLayerRemedies = {
   api_version: 'The provider no longer accepts the API version AMCP used. The deployment owner needs to update AMCP.',
   request:
     'The provider says a value in this request is invalid or missing. Check the values you entered or selected, correct what the message names, then try again.',
+  account_state:
+    'The provider will not let anyone change this ad account in its current state, for example an unsettled balance, a disabled or closed account, or an account under review. The account’s administrator or billing owner must resolve the account status in the provider’s own Ads Manager (billing or account quality); reconnecting the login does not help.',
 };
 // When the server's remedy addresses an MCP client and no code above applies, its category decides the wording.
 const websiteCategoryRemedies = {

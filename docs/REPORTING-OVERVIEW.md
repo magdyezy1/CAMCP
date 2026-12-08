@@ -616,10 +616,14 @@ A provider refusal is classified from the provider's documented codes before its
 HTTP status (`src/provider-error-taxonomy.ts`, which reads each provider's documented
 error shapes from its adapter's wire profile, `src/<provider>-adapter.ts`). Each error carries `details.layer`
 (`credential`, `consent`, `role_or_asset_access`, `app_eligibility`, `rate_limit`,
-`api_version` or `unknown`), a closed-set `details.provider_code` (a token or a
+`api_version`, `account_state` or `unknown`), a closed-set `details.provider_code` (a token or a
 number, never provider text) and the provider request ID. Meta's code 190 is
 `REAUTHORIZATION_REQUIRED`, and codes 10 and 200–299 are `PROVIDER_PERMISSION_MISSING`,
-at any HTTP status. Meta throttles 4, 17, 613 and 80000/80003/80004/80014 and the
+at any HTTP status. Meta's code 200 subcodes 2490592 and 4841021 (seen live, not in Meta's
+reference) and, for a write, Google Ads' `CUSTOMER_NOT_ENABLED` and
+`ACTION_NOT_PERMITTED_FOR_SUSPENDED_ACCOUNT` and Microsoft's operation errors 1008 and 2192
+are `PROVIDER_ACCOUNT_NOT_WRITABLE` (layer `account_state`): the account's status, not the
+login, refuses, so reauthorizing does not help. Meta throttles 4, 17, 613 and 80000/80003/80004/80014 and the
 Google Ads `RESOURCE_TEMPORARILY_EXHAUSTED` quota body are `PLATFORM_RATE_LIMIT`. They
 wait for Meta's `estimated_time_to_regain_access` (60 s otherwise) or Google's
 `retryDelay` (30 s otherwise). An account-level Meta throttle cools down only that

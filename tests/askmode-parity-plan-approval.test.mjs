@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
-import {admin, createPlan, fixture as snapchatPlan, squadPlan} from '../dist/tests/snapchat-plan-fixture.js';
+import {admin, createPlan, fixture as snapchatPlan, livePlan} from '../dist/tests/snapchat-plan-fixture.js';
 
 /**
  * r25-askmode-parity, lead review S1-1: an implicit approval recorded under `never` must not outlive the mode. The owner saves `spending`
  * after a step was prepared; the next `run` may not send the plan's spending steps on the strength of an approval that was implied under
  * the old mode: a person's approve is needed again, and nothing is written until it is given. Synthetic Snapchat plan (a campaign, ad squads).
+ * The campaign is created ACTIVE: an ad squad under a PAUSED campaign asks no spend flag in any mode (r25-live63-fixes), so it would have no
+ * spending step to approve.
  */
 const mode = (f, ask_mode) =>
   saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode}});
@@ -14,7 +16,7 @@ const call = (f, input) => f.call('amcp_campaign', input);
 
 /** A plan under never whose implicit approval is recorded, whose first step ran and whose next step (squad_1) is prepared. */
 async function readyAtSquad(f) {
-  const id = (await createPlan(f, squadPlan(2))).data.id;
+  const id = (await createPlan(f, livePlan(2))).data.id;
   const queued = await call(f, {action: 'run_background', id});
   assert.equal(queued.success, true, JSON.stringify(queued).slice(0, 600));
   assert.equal(f.store.document('snap-plan', 'campaign_run', id).approval.implicit, 'ask_mode_never');

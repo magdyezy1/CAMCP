@@ -78,6 +78,7 @@ import {metaPixelLookups} from './meta-pixel-ownership.js';
 import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
+import {metaAccountNotices} from './meta-account-status.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
 import {metaTargetingAsSent, metaTimesAsSent} from './meta-targeting-readback.js';
 import {
@@ -105,10 +106,18 @@ const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.is
 // Meta Graph and Marketing API error codes (developers.facebook.com: Graph API "Handling Errors" and Marketing API
 // "Rate Limiting", read 2026-10-08, and again 2026-12-06 by r25-tiktok-error-truths: https://developers.facebook.com/docs/graph-api/overview/rate-limiting/,
 // which also lists 32 (Pages API, user token), 80001 (Pages), 80002 (Instagram), 80005 (LeadGen), 80006 (Messenger), 80008 (WhatsApp Business Management) and
-// 80009 (Catalog Management)). Only these documented codes are mapped; every other Meta code keeps its HTTP classification with layer `unknown`.
+// 80009 (Catalog Management)). Only these documented codes are mapped (and the two observed account subcodes below); every other Meta code keeps its HTTP classification with layer `unknown`.
 const metaThrottles = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]);
 /** The ad-account-level throttle subcodes Meta documents for codes 17 and 613. */
 const metaAccountSubcodes = new Set([2446079, 1487742]);
+/**
+ * The subcodes under Meta's code 200 that the gate-63 live checks (2026-12-08) met when a write was refused because the ad account itself would not take changes:
+ * 2490592 ("Ad account not writable") and 4841021 ("Ad account can't be edited"). Meta's Marketing API error reference (https://developers.facebook.com/docs/marketing-api/error-reference/,
+ * read 2026-12-08) lists neither, so they are mapped on that observation alone and reported `documented: false`. The same page names no other subcode of this meaning:
+ * 1404163 ("You're no longer allowed to use Facebook Products to advertise") restricts the advertiser, and 2654 with subcode 1713092 ("No write permission for this ad
+ * account") is a role on the account; neither is read here. The layer is `account_state`: the grant is not what Meta refuses, so no reauthorization helps.
+ */
+const metaAccountNotWritableSubcodes = new Set([2490592, 4841021]);
 /** A Meta refusal, classified from its documented codes (PRV-01); every Meta refusal is classified here. */
 function classifyMetaError(input: ProviderErrorInput, context: ProviderErrorContext): ProviderErrorClass {
   const {headers, readOnly} = input,
@@ -119,6 +128,15 @@ function classifyMetaError(input: ProviderErrorInput, context: ProviderErrorCont
     meta = {...base, ...(subcode !== undefined ? {providerSubcode: subcode} : {})};
   if (code === 190)
     return {...meta, code: 'REAUTHORIZATION_REQUIRED', layer: 'credential', retryable: false, documented: true};
+  // Code 200 is in the permission range below, but these two subcodes say the account is what refuses, not the login's grant.
+  if (code === 200 && subcode !== undefined && metaAccountNotWritableSubcodes.has(subcode))
+    return {
+      ...meta,
+      code: 'PROVIDER_ACCOUNT_NOT_WRITABLE',
+      layer: 'account_state',
+      retryable: false,
+      documented: false,
+    };
   if (code !== undefined && (code === 10 || (code >= 200 && code <= 299)))
     return {...meta, code: 'PROVIDER_PERMISSION_MISSING', layer: 'consent', retryable: false, documented: true};
   if (code !== undefined && metaThrottles.has(code)) {
@@ -674,6 +692,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
       metaTargetingPatchImpact(plan, state) ??
       metaCreativeImpact(plan, state) ??
       servingChildImpact('meta', plan, state),
+    // r25-live63-fixes item 3: an ad account Meta reports in a status that may refuse edits and deletes (UNSETTLED, DISABLED, ...) is said in the review,
+    // joined to whatever impact a family or this provider gives; a notice only (src/meta-account-status.ts).
+    accountNotices: metaAccountNotices,
     // r25-snap-shapes item 4 (owner 2026-12-02): an ad set or ad created ACTIVE under parents the review reads ACTIVE asks for the spend flag.
     activatesUnderServingParent: activeUnderServingParent,
     // r25-m13-x-linkedin (owner 2026-11-19, on every provider the API allows): an ad set or ad created ACTIVE under a parent the review reads

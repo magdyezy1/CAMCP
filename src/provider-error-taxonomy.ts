@@ -26,6 +26,9 @@ export {metaRegainAccessMs, providerReference} from './provider-error-core.js';
  * nothing documented identifies the cause, which is never guessed (a bare 403 stays here). `request` (r25-provider-param-remedy,
  * owner rule 2026-12-02, live finding 2026-12-07): the provider's own documented error says a parameter or field of the request
  * is invalid, missing or out of range, so the caller's argument is at fault, never the provider's access, scopes or tier.
+ * `account_state` (r25-live63-fixes item 2, the gate-63 live checks 2026-12-08): the provider refuses a change because the ad account itself is in a
+ * state that forbids it (unsettled, disabled, suspended, closed): neither the login's grant nor the request is at fault, and the account's
+ * administrator or billing owner resolves it in the platform. A write is refused this way only where the provider's own answer names the state.
  */
 export type ProviderErrorLayer =
   | 'credential'
@@ -36,6 +39,7 @@ export type ProviderErrorLayer =
   | 'rate_limit'
   | 'api_version'
   | 'request'
+  | 'account_state'
   | 'unknown';
 export interface ProviderErrorInput {
   gateway: string;

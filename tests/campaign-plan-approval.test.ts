@@ -8,6 +8,7 @@ import {
   campaignStep,
   createPlan,
   fixture,
+  livePlan,
   squadBody,
   squadPlan,
   squadStep,
@@ -91,13 +92,30 @@ test('an approval without the spending acknowledgement stops at the first budget
   const f = fixture();
   try {
     spendingGate(f);
-    const id = (await createPlan(f, squadPlan(3))).data.id;
+    // The campaign is created ACTIVE: ad squads under a PAUSED campaign ask no flag (r25-live63-fixes, the next test).
+    const id = (await createPlan(f, livePlan(3))).data.id;
     const {ran} = await approveAndRun(f, id, false);
     assert.equal(ran.data.run.stopped, 'needs_spend_change_confirmed');
-    assert.deepEqual(ran.data.run.executed, ['campaign']);
-    assert.equal(ran.data.step_id, 'squad_1');
+    assert.equal(ran.data.step_id, 'campaign');
     assert.ok(ran.data.review, 'the review the user must see');
-    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes.length, ran.data.run.executed.length);
+    assert.ok(f.writes.length < 3, 'no step after the one that asks is sent');
+  } finally {
+    f.close();
+  }
+});
+
+// r25-live63-fixes item 1: gate 63's live check found an ad set created PAUSED under a PAUSED campaign asking the flag for its budget. The same
+// plan, approved without the acknowledgement, used to stop at squad_1 (the test above, before it moved to an ACTIVE campaign); it now runs through.
+test('an approval without the spending acknowledgement runs a plan whose campaign is created PAUSED to the end', async () => {
+  const f = fixture();
+  try {
+    spendingGate(f);
+    const id = (await createPlan(f, squadPlan(3))).data.id;
+    const {ran} = await approveAndRun(f, id, false);
+    assert.equal(ran.data.run.stopped, 'complete', JSON.stringify(ran.data.run).slice(0, 600));
+    assert.deepEqual(ran.data.run.executed, ['campaign', 'squad_1', 'squad_2']);
+    assert.equal(f.writes.length, 3);
   } finally {
     f.close();
   }

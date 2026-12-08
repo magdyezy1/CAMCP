@@ -48,6 +48,9 @@ test('each report error code has one category, checked in a fixed order', () => 
     ['NEW_CODE', {layer: 'app_eligibility'}, 400, 'permission'],
     ['NEW_CODE', {layer: 'rate_limit'}, 400, 'rate_limit'],
     ['NEW_CODE', {layer: 'api_version'}, 400, 'provider'],
+    // r25-live63-fixes item 2: the ad account's own status refuses the change, whatever the HTTP status says (a 403 is not a permission here).
+    ['NEW_CODE', {layer: 'account_state'}, 403, 'provider'],
+    ['NEW_CODE', {layer: 'account_state'}, 400, 'provider'],
     ['NEW_CODE', {layer: 'credential'}, 403, 'connection'],
     ['NEW_CODE', {layer: 'unknown'}, 403, 'permission'],
     // F-L1-05: a generic provider code never hides the party the transport named.
@@ -93,7 +96,7 @@ test('every code of an explicit set keeps its category whatever the layer, statu
       'INVALID_DATE_RANGE',
       'INCOMPLETE_REPORT',
     ],
-    provider: ['PROVIDER_VERSION_UNSUPPORTED'],
+    provider: ['PROVIDER_VERSION_UNSUPPORTED', 'PROVIDER_ACCOUNT_NOT_WRITABLE'],
     internal: ['INTERNAL_ERROR', 'REPORT_FAILED'],
   };
   for (const [category, codes] of Object.entries(sets))

@@ -72,7 +72,7 @@ export const snapchatRemedies: readonly ProviderRemedy[] = [
       category: 'grant',
       owner: 'provider_or_account_admin',
       action:
-        'Nothing was submitted. Ask the user which pixel in details.owned_pixel_ids to use and amend the step with amcp_campaign recover_step, as the refusal’s next_call shows (a patch of the named pixel_id); the next prepare_next checks it again. Or have the pixel’s owner share it to this ad account in Snapchat Business Manager, then run preflight.',
+        'Nothing was submitted. Ask the user which pixel in details.owned_pixel_ids to use and prepare a new review with that pixel_id; in a saved plan, amend the step with amcp_campaign recover_step, as the refusal’s next_call shows (a patch of the named pixel_id), and the next prepare_next checks it again. Or have the pixel’s owner share it to this ad account in Snapchat Business Manager, then prepare again (in a saved plan, run preflight).',
       mutation_retry_safe: false,
     },
   },
