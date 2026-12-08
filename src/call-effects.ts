@@ -32,7 +32,7 @@ export function callEffects(call: {tool?: unknown; arguments?: JsonObject}): Jso
     return effects(live ? 'read_only' : 'none', live ? ['readiness', 'account_metadata'] : []);
   if (args.action === 'program_check')
     return effects(live ? 'read_only' : 'none', live ? ['conditional_program_observation'] : []);
-  if (['capabilities', 'contracts', 'dashboard', 'operations', 'history'].includes(args.action))
+  if (['capabilities', 'contracts', 'dashboard', 'operations', 'history', 'matrix'].includes(args.action))
     return effects('none', []);
 }
 

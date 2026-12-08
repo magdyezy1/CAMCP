@@ -74,10 +74,10 @@ const text = (v: unknown) => (typeof v === 'string' && v.trim() && v.length <= 3
 const normalized = normalizeAccount;
 
 /** The account as the login's last discovery listed it, with when that listing was read. */
-function discovered(store: Store, tenantId: string, c: Connection, accountId: string) {
+function discovered(store: Store, tenantId: string, c: Connection, accountId: string, refresh: boolean) {
   const assets = store.repo('website_assets', tenantId).payload(c.id);
-  // r25-auto-fresh: a login's listing older than a day is refreshed in the background when this resolver reads it.
-  store.attachmentsRead?.(c, assets);
+  // r25-auto-fresh: a login's listing older than a day is refreshed in the background when this resolver reads it, unless the caller sends no provider request at all (the account matrix, r25-m11-matrix).
+  if (refresh) store.attachmentsRead?.(c, assets);
   if (!assets) return undefined;
   const wanted = normalized(c.gateway, accountId);
   for (const group of Array.isArray(assets.groups) ? (assets.groups as JsonObject[]) : [])
@@ -107,10 +107,11 @@ export function resolveAccountMetadata(
   tenantId: string,
   c: Connection,
   accountId: string,
+  options: {refresh?: boolean} = {},
 ): ResolvedAccountMetadata {
   const kind = accountKind(c.gateway),
     live = recallAccountMetadata(store, tenantId, c.id, accountId),
-    listed = discovered(store, tenantId, c, accountId);
+    listed = discovered(store, tenantId, c, accountId, options.refresh !== false);
   if (live) {
     const name = text(live.name) ?? listed?.name ?? null;
     return {

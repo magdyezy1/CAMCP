@@ -125,6 +125,19 @@ const rows: Record<string, Row[]> = {
       ],
     ),
     row(
+      'matrix',
+      'One row per account and login: read and write as yes, no or unknown with a reason, credential, cooldown, evidence age and the next call that fixes it; local records only, paged.',
+      [],
+      ['gateway', 'connection_id', 'limit', 'cursor'],
+      local,
+      'reader',
+      [
+        [W, 'check'],
+        [W, 'dashboard'],
+      ],
+      {'limit': {'minimum': 1, 'maximum': 100, 'default': 50}},
+    ),
+    row(
       'operations',
       'Metadata-only feed of retained work across engines, each with a read-only next_call to its record.',
       [],

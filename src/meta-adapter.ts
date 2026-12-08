@@ -78,7 +78,13 @@ import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './met
 import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
-import {metaTargetingAsSent} from './meta-targeting-readback.js';
+import {metaTargetingAsSent, metaTimesAsSent} from './meta-targeting-readback.js';
+import {
+  metaTargetingPatchImpact,
+  metaTargetingPatchNotesOf,
+  metaTargetingPatchUnmerged,
+  validateMetaTargetingPatch,
+} from './meta-targeting-patch.js';
 import {canonicalAssetFeedSpec, metaCreativeStoredLinks, metaCreativeStoredName} from './meta-creative-assets.js';
 import {metaActivationGates, metaActivationRecord, metaActivationSteps} from './meta-recipe-activation.js';
 import {metaPreflight} from './meta-preflight.js';
@@ -257,6 +263,8 @@ const sentCreativeNames = new WeakMap<CompiledRequest, string>();
 const sentCreativeStories = new WeakMap<CompiledRequest, JsonObject>();
 /** The targeting an ad set write sent, by its verification read: Meta's read adds names to places and interests (src/meta-targeting-readback.ts). */
 const sentTargetings = new WeakMap<CompiledRequest, JsonObject>();
+/** What a write that sent a start_time or end_time sent, by its verification read: the same instant in another offset is the time sent (src/meta-targeting-readback.ts). */
+const sentTimes = new WeakMap<CompiledRequest, JsonObject>();
 /** The read that shows a Meta write took effect: its node, read back with the fields the write sent. */
 function metaVerification(
   plan: CompiledRequest,
@@ -298,6 +306,8 @@ function metaVerification(
       : [];
   const verifyRead = read(metaPrefix + id, {fields: ['id', ...Object.keys(expected)].join(',')});
   if (expected.targeting && typeof expected.targeting === 'object') sentTargetings.set(verifyRead, expected.targeting);
+  if (typeof expected.start_time === 'string' || typeof expected.end_time === 'string')
+    sentTimes.set(verifyRead, expected);
   // Meta appends its own suffix to a stored creative name (r25-fr-meta-fix F); the rename gets the same rule as a precaution.
   if ((creative || /^meta_creative(_id)?_update$/.test(plan.action)) && typeof expected.name === 'string')
     sentCreativeNames.set(verifyRead, expected.name);
@@ -416,6 +426,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
     // Meta's campaign and v26 request rules come first.
     request(plan: CompiledRequest) {
       validateMetaCampaign(plan);
+      validateMetaTargetingPatch(plan);
       validateMetaV26(plan);
       validateMetaAdSetPromotedObject(plan);
     },
@@ -450,6 +461,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
       const targeting = sentTargetings.get(read);
       if (targeting !== undefined && Object.hasOwn(data, 'targeting'))
         data = {...data, targeting: metaTargetingAsSent(targeting, data.targeting)};
+      const times = sentTimes.get(read);
+      if (times !== undefined) data = metaTimesAsSent(times, data);
       const story = sentCreativeStories.get(read);
       if (story !== undefined && Object.hasOwn(data, 'object_story_spec'))
         data = {...data, object_story_spec: metaCreativeStoredLinks(story, data.object_story_spec)};
@@ -652,9 +665,12 @@ export const metaHooks: ProviderHooks = Object.freeze({
       complete: metaCreativeComplete,
     }),
     parentChecks: metaAdSetAudienceChoice,
-    // A creative's shop destination and creative feature choices (src/write-impact.ts).
+    // An ad set's targeting_patch, merged onto the review's read (src/meta-targeting-patch.ts), a creative's shop destination and creative
+    // feature choices (src/write-impact.ts).
     impact: (plan: CompiledRequest, state: unknown[]) =>
-      metaCreativeImpact(plan, state) ?? servingChildImpact('meta', plan, state),
+      metaTargetingPatchImpact(plan, state) ??
+      metaCreativeImpact(plan, state) ??
+      servingChildImpact('meta', plan, state),
     // r25-snap-shapes item 4 (owner 2026-12-02): an ad set or ad created ACTIVE under parents the review reads ACTIVE asks for the spend flag.
     activatesUnderServingParent: activeUnderServingParent,
     // r25-m13-x-linkedin (owner 2026-11-19, on every provider the API allows): an ad set or ad created ACTIVE under a parent the review reads
@@ -684,6 +700,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
   listing: Object.freeze({
     // The account activity read, which the capture lacks, is what a search of the listing finds beyond the captured actions.
     extra: metaActivityActions,
+    // The ad set update's targeting_patch, in DESCRIBE_ACTION and amcp_tool_help only, never in tools/list.
+    notes: (action: Action) => metaTargetingPatchNotesOf(action.canonical_name || action.name),
+    operationNotes: metaTargetingPatchNotesOf,
     describe: (action: Action) =>
       action.name === 'meta_ad_account_id_adlabels_get'
         ? {
@@ -743,7 +762,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
               field: 'execution_options',
             },
           )
-        : undefined,
+        : metaTargetingPatchUnmerged(plan),
   }),
   // Wave 4c round 6 (w4c-arc6-catalog): its catalog destination's projection (src/catalog-ingestion.ts).
   catalogProjection: metaCatalogIngestion,
