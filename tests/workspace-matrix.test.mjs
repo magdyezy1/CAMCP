@@ -997,6 +997,76 @@ test('an administrator is told why an ID has no row: a login reaches it and noth
   assert.equal(w.requests.length, sent);
 });
 
+test('an ID one login binds and another only reaches answers every row the list shows for it: the unselected one too, for an administrator alone', async t => {
+  const {w, client} = visibility(t),
+    sent = w.requests.length;
+  // meta-two also reaches 10001 and 10002, which meta binds: the list shows each one twice to an administrator and once to everyone else.
+  w.store.putDocument(tenantId, 'website_assets', 'meta-two', {
+    groups: [
+      {
+        kind: 'ad_accounts',
+        complete: true,
+        assets: [
+          {id: 'act_10001', kind: 'ad_accounts', name: 'Alpha shop', source: 'vendor'},
+          {id: 'act_10002', kind: 'ad_accounts', name: 'Bravo shop', source: 'vendor'},
+        ],
+      },
+    ],
+    selected: [],
+    lastSync: Date.now(),
+  });
+  for (const [actor, connected] of [
+    [admin, [true, false]],
+    [operator, [true]],
+    [reader, [true]],
+  ]) {
+    const listed = (await w.ok({action: 'matrix'}, actor)).rows,
+      answer = await lookup(w, ['10001', 'act_10002', '10003'], {}, actor);
+    assert.deepEqual(
+      shape(answer),
+      [
+        ['10001', true, undefined],
+        ['act_10002', true, undefined],
+        ['10003', true, undefined],
+      ],
+      actor.role,
+    );
+    assert.deepEqual(
+      answer.results.map(e => e.rows.map(r => r.connected)),
+      [connected, connected, [true]],
+      actor.role,
+    );
+    for (const [entry, id] of [
+      [answer.results[0], '10001'],
+      [answer.results[1], '10002'],
+      [answer.results[2], '10003'],
+    ])
+      assert.deepEqual(entry.rows, rowsFor(listed, id), actor.role + ' ' + id);
+  }
+  // The row nothing binds is the list's own: the login that only reaches the account, with the call that selects it.
+  const rows = (await lookup(w, ['10001'])).results[0].rows;
+  assert.deepEqual(
+    rows.map(r => [r.connection_id, r.account_id, r.connected]),
+    [
+      ['meta', '10001', true],
+      ['meta-two', '10001', false],
+    ],
+  );
+  assert.deepEqual(rows[1].next_call, {website_path: '/connections'});
+  // A member limited to a client access set never reaches meta-two, so the set's account answers its one row and the account outside it
+  // answers like any other the member cannot see.
+  const own = (await w.ok({action: 'matrix'}, client)).rows,
+    limited = await lookup(w, ['10002', '10001'], {}, client);
+  assert.deepEqual(shape(limited), [
+    ['10002', true, undefined],
+    ['10001', false, 'not_visible'],
+  ]);
+  assert.deepEqual(limited.results[0].rows, rowsFor(own, '10002'));
+  assert.equal(limited.results[0].rows.length, 1);
+  assert.doesNotMatch(JSON.stringify(limited), /meta-two|"connected":false/);
+  assert.equal(w.requests.length, sent);
+});
+
 test('a member who is not an administrator gets one answer for every ID with no row, so no entry says whether an account exists', async t => {
   const {w, client} = visibility(t),
     sent = w.requests.length,

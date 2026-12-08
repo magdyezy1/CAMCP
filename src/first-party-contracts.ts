@@ -128,7 +128,7 @@ const rows: Record<string, Row[]> = {
       'matrix',
       'One row per account and login: read and write as yes, no or unknown with a reason, credential, cooldown, evidence age and the next call that fixes it; local records only, paged.',
       [],
-      ['gateway', 'connection_id', 'limit', 'cursor'],
+      ['gateway', 'connection_id', 'account_ids', 'limit', 'cursor'],
       local,
       'reader',
       [
@@ -2061,7 +2061,7 @@ const argumentNotes: Record<string, Record<string, string>> = {
     confirmed_count:
       'create_catalog_removal: the number of products in the preview, typed back by the person; required for a listed selection.',
     account_ids:
-      'check only: up to 20 accounts of one connection_id, checked four at a time with the same requirements and live setting; one result per account.',
+      'check: up to 20 accounts of one connection_id, checked four at a time with the same requirements and live setting; one result per account. matrix: up to 20 distinct account IDs of any of your logins, answered in one call with one result per ID in the order given and no paging (limit and cursor are refused); gateway and connection_id still narrow it.',
   },
   [P]: {
     ad_ids:
