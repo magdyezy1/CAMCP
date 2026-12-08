@@ -4,9 +4,11 @@
 // register and the spend-cap currency table); an answer AMCP cannot give is `unknown` and never counts as `yes`; a member limited to a
 // client access set sees that set alone; an account a login reaches that nothing binds is shown to an administrator only. Cap currency
 // (acceptance 4): an account whose currency AMCP cannot convert for a spend cap (KWD and OMR today) says `currency_unconvertible` on its
-// row and in `check`, which reports it and refuses nothing new. Every ID here is synthetic.
+// row and in `check`, which reports it and refuses nothing new. `account_ids` (r25-m11-matrix-lookup, MT8) asks about named accounts instead
+// of paging through every one: its tests are the last ones of this file. Every ID here is synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {Ajv} from 'ajv';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -14,6 +16,7 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {resolveAccountMetadata} from '../dist/src/account-metadata.js';
 import {metaCurrencyOffset, setMetaCurrencyOffsetsForTest, spendCapConversion} from '../dist/src/budget-units.js';
+import {callEffects} from '../dist/src/call-effects.js';
 import {recordAuthorized, recordRefreshFailed} from '../dist/src/connection-health.js';
 import {providerAccessStatus} from '../dist/src/provider-access.js';
 import {readinessLifetimeMs} from '../dist/src/readiness.js';
@@ -789,4 +792,496 @@ test('help names the matrix, and the rules behind its credential, access and cap
   setMetaCurrencyOffsetsForTest({USD: 100, KWD: 1000});
   assert.equal(spendCapConversion('meta_native_action', 'KWD'), 'convertible');
   assert.equal(spendCapConversion('meta_native_action', 'OMR'), 'currency_unconvertible');
+});
+
+// r25-m11-matrix-lookup (MT8): `account_ids` asks the matrix about named accounts instead of paging through every one. The answer holds one
+// entry per ID, in the order given and in one call. An ID with a row answers its rows exactly as the list shows them; an ID with none says
+// why, and only an administrator is told more than that the account is not visible.
+const lookup = (w, ids, extra = {}, actor = admin) => w.ok({action: 'matrix', account_ids: ids, ...extra}, actor),
+  // An entry with the ID it was asked about blanked: what is left is what the answer says of the account.
+  blind = entry => JSON.stringify({...entry, account_id: '*'}),
+  rowsFor = (rows, id) => rows.filter(r => r.account_id === id),
+  shape = answer => answer.results.map(e => [e.account_id, e.found, e.reason]);
+
+/** Logins that hold the same digits: two Meta logins and a Google Analytics property with 70001, and a Google Ads customer. */
+function crossing(t) {
+  const w = world(t);
+  w.add('meta-a', 'meta_native_action', ['70001', '70002'], {scopes: ['ads_read']});
+  w.add('meta-b', 'meta_native_action', ['70001'], {scopes: ['ads_read']});
+  w.add('ga4-x', 'ga4_native_action', ['70001'], {scopes: [google('analytics.readonly')]});
+  w.add('gads', 'google_ads_native_action', ['1234567890'], {scopes: [google('adwords')]});
+  return w;
+}
+
+test('account_ids answers one entry per ID in the order given, with the rows the list shows and no provider request', async t => {
+  const w = await sixty(t),
+    sent = w.requests.length,
+    refreshes = [],
+    listed = rowsOf(await pagesOf(w, {limit: 100})),
+    // All three logins: the throttled, the stale, the never-read, the refused and the rejected account, in an order the list does not have.
+    ids = ['30001', '10009', '20002', '10001', '10008', '10007', '20020', '10002'];
+  w.store.attachmentsRead = c => refreshes.push(c.id);
+  const answer = await lookup(w, ids);
+  assert.deepEqual(
+    answer.results.map(e => e.account_id),
+    ids,
+  );
+  assert.deepEqual(
+    [answer.record_kind, answer.network_requests, answer.total, answer.returned, answer.has_more, answer.next_cursor],
+    ['workspace_matrix', 0, ids.length, ids.length, false, null],
+  );
+  // No page, no filter echo and no count of what is not connected: the answer is its entries and the sentence that explains them.
+  for (const key of ['rows', 'next_call', 'filters', 'not_connected'])
+    assert.equal(Object.hasOwn(answer, key), false, key);
+  for (const entry of answer.results) {
+    assert.equal(entry.found, true, entry.account_id);
+    assert.equal(entry.rows.length, 1, entry.account_id);
+    assert.deepEqual(entry.rows, rowsFor(listed, entry.account_id), entry.account_id);
+  }
+  // The order is the caller's: the same IDs the other way round give the same entries the other way round.
+  assert.deepEqual((await lookup(w, [...ids].reverse())).results, [...answer.results].reverse());
+  // The same sentence and the same effects as the list: a lookup reads AMCP's records, sends nothing and saves nothing.
+  assert.equal(answer.meaning, (await w.ok({action: 'matrix', limit: 1})).meaning);
+  assert.deepEqual(callEffects({tool: 'amcp_workspace', arguments: {action: 'matrix', account_ids: ids}}), {
+    provider_requests: 'none',
+    saves: [],
+    advertising_writes: 0,
+  });
+  assert.equal(w.requests.length, sent, 'the lookup sent no provider request');
+  assert.deepEqual(refreshes, [], 'and started no background refresh of a discovery listing');
+});
+
+test('account_ids finds an ID in the form its provider writes it in: the entry says the form asked, each row the form AMCP binds', async t => {
+  const w = crossing(t),
+    listed = rowsOf(await pagesOf(w, {limit: 100})),
+    meta = rowsFor(
+      listed.filter(r => r.gateway === 'meta_native_action'),
+      '70001',
+    ),
+    ads = rowsFor(
+      listed.filter(r => r.gateway === 'google_ads_native_action'),
+      '1234567890',
+    ),
+    answer = await lookup(w, ['act_70001', '70001', '123-456-7890', '1234567890', 'act_1234567890', '700-01']),
+    [prefixed, plain, dashed, digits, wrongPrefix, wrongDashes] = answer.results;
+  assert.deepEqual(
+    meta.map(r => r.connection_id),
+    ['meta-a', 'meta-b'],
+  );
+  assert.equal(ads.length, 1);
+  // Meta's act_ prefix is dropped as AMCP drops it: both Meta logins answer, and the Analytics property with the same digits does not.
+  assert.deepEqual(prefixed, {account_id: 'act_70001', found: true, rows: meta});
+  assert.ok(prefixed.rows.every(r => r.account_id === '70001'));
+  // The digits alone are every account that holds them, whatever its provider.
+  assert.deepEqual(plain, {account_id: '70001', found: true, rows: rowsFor(listed, '70001')});
+  assert.deepEqual(
+    plain.rows.map(r => r.gateway),
+    ['ga4_native_action', 'meta_native_action', 'meta_native_action'],
+  );
+  // Google's dashes are dropped the same way, and the row says the form AMCP binds.
+  assert.deepEqual(dashed, {account_id: '123-456-7890', found: true, rows: ads});
+  assert.deepEqual(digits, {account_id: '1234567890', found: true, rows: ads});
+  assert.equal(dashed.rows[0].account_id, '1234567890');
+  // Another provider's form is no form of this account: Meta's prefix on a Google Ads ID, or Google's dashes on a Meta ID, match nothing.
+  assert.deepEqual(shape({results: [wrongPrefix, wrongDashes]}), [
+    ['act_1234567890', false, 'not_reached'],
+    ['700-01', false, 'not_reached'],
+  ]);
+});
+
+test('account_ids answers every login that binds an ID in the order the list has them, and counts entries, not rows', async t => {
+  const w = crossing(t),
+    listed = rowsOf(await pagesOf(w, {limit: 100})),
+    both = await lookup(w, ['70002', '70001']);
+  assert.deepEqual(
+    both.results.map(e => [e.account_id, e.rows.map(r => r.connection_id)]),
+    [
+      ['70002', ['meta-a']],
+      ['70001', ['ga4-x', 'meta-a', 'meta-b']],
+    ],
+  );
+  assert.deepEqual([both.total, both.returned], [2, 2]);
+  assert.deepEqual(both.results[1].rows, rowsFor(listed, '70001'));
+  // The filters narrow the logins an ID is looked for in, and the answer says which.
+  const meta = await lookup(w, ['70001'], {gateway: 'meta'});
+  assert.deepEqual(meta.filters, {gateway: 'meta'});
+  assert.deepEqual(
+    meta.results[0].rows.map(r => r.connection_id),
+    ['meta-a', 'meta-b'],
+  );
+  const one = await lookup(w, ['70001'], {connection_id: 'meta-b'});
+  assert.deepEqual(one.filters, {connection_id: 'meta-b'});
+  assert.deepEqual(
+    one.results[0].rows.map(r => r.connection_id),
+    ['meta-b'],
+  );
+  // Two forms of one ID are two entries with the same rows.
+  const twice = await lookup(w, ['act_70002', '70002']);
+  assert.deepEqual(twice.results[0].rows, twice.results[1].rows);
+  assert.equal(twice.total, 2);
+});
+
+test('an administrator is told why an ID has no row: a login reaches it and nothing binds it, or no login does', async t => {
+  const {w} = visibility(t);
+  // A second login whose stored discovery also lists 10091, so two logins reach it and neither binds it.
+  w.store.putDocument(tenantId, 'website_assets', 'meta-two', {
+    groups: [
+      {
+        kind: 'ad_accounts',
+        complete: true,
+        assets: [
+          {id: 'act_10095', kind: 'ad_accounts', name: 'Kilo shop', source: 'vendor'},
+          {id: 'act_10091', kind: 'ad_accounts', name: 'Delta unselected', currency: 'KWD', source: 'vendor'},
+        ],
+      },
+    ],
+    selected: [],
+    lastSync: Date.now(),
+  });
+  const sent = w.requests.length,
+    listed = (await w.ok({action: 'matrix'})).rows,
+    connections = {website_path: '/connections'},
+    ids = ['10091', 'act_10092', '20091', '99999', '10001', '10095', 'act_10091'],
+    answer = await lookup(w, ids),
+    entry = id => answer.results.find(e => e.account_id === id);
+  assert.deepEqual(shape(answer), [
+    ['10091', false, 'not_bound'],
+    ['act_10092', false, 'not_bound'],
+    ['20091', false, 'not_bound'],
+    ['99999', false, 'not_reached'],
+    ['10001', true, undefined],
+    ['10095', true, undefined],
+    ['act_10091', false, 'not_bound'],
+  ]);
+  // not_bound names every login that reaches the account and offers the call the list's own connected:false row offers.
+  const unbound = listed.filter(r => r.connected === false);
+  assert.deepEqual(
+    unbound.map(r => [r.connection_id, r.account_id]),
+    [
+      ['ga4', '20091'],
+      ['meta', '10091'],
+      ['meta', '10092'],
+      ['meta-two', '10091'],
+    ],
+  );
+  for (const r of unbound) assert.deepEqual(r.next_call, connections);
+  assert.deepEqual(entry('10091').connection_ids, ['meta', 'meta-two']);
+  assert.deepEqual(entry('act_10091').connection_ids, ['meta', 'meta-two']);
+  assert.deepEqual(entry('act_10092').connection_ids, ['meta']);
+  assert.deepEqual(entry('20091').connection_ids, ['ga4']);
+  // not_reached has no login to name. Both reasons say which call goes on, and neither carries a row, a name or a currency.
+  for (const id of ['10091', 'act_10092', '20091', 'act_10091']) {
+    assert.deepEqual(
+      Object.keys(entry(id)).sort(),
+      ['account_id', 'connection_ids', 'found', 'next_call', 'next_step', 'reason'],
+      id,
+    );
+    assert.deepEqual(entry(id).next_call, connections, id);
+  }
+  assert.deepEqual(Object.keys(entry('99999')).sort(), ['account_id', 'found', 'next_call', 'next_step', 'reason']);
+  assert.deepEqual(entry('99999').next_call, connections);
+  for (const id of ids) if (!entry(id).found) assert.ok(entry(id).next_step.length > 0, id);
+  // An ID with a row answers its rows exactly as the list shows them.
+  assert.deepEqual(entry('10001').rows, rowsFor(listed, '10001'));
+  assert.deepEqual(entry('10095').rows, rowsFor(listed, '10095'));
+  // Every ID the list shows as not connected is not_bound in a lookup, with the logins the list shows it on.
+  const every = await lookup(w, [...new Set(unbound.map(r => r.account_id))]);
+  for (const e of every.results) {
+    assert.equal(e.reason, 'not_bound', e.account_id);
+    assert.deepEqual(
+      e.connection_ids,
+      unbound.filter(r => r.account_id === e.account_id).map(r => r.connection_id),
+      e.account_id,
+    );
+  }
+  assert.equal(w.requests.length, sent);
+});
+
+test('an ID one login binds and another only reaches answers every row the list shows for it: the unselected one too, for an administrator alone', async t => {
+  const {w, client} = visibility(t),
+    sent = w.requests.length;
+  // meta-two also reaches 10001 and 10002, which meta binds: the list shows each one twice to an administrator and once to everyone else.
+  w.store.putDocument(tenantId, 'website_assets', 'meta-two', {
+    groups: [
+      {
+        kind: 'ad_accounts',
+        complete: true,
+        assets: [
+          {id: 'act_10001', kind: 'ad_accounts', name: 'Alpha shop', source: 'vendor'},
+          {id: 'act_10002', kind: 'ad_accounts', name: 'Bravo shop', source: 'vendor'},
+        ],
+      },
+    ],
+    selected: [],
+    lastSync: Date.now(),
+  });
+  for (const [actor, connected] of [
+    [admin, [true, false]],
+    [operator, [true]],
+    [reader, [true]],
+  ]) {
+    const listed = (await w.ok({action: 'matrix'}, actor)).rows,
+      answer = await lookup(w, ['10001', 'act_10002', '10003'], {}, actor);
+    assert.deepEqual(
+      shape(answer),
+      [
+        ['10001', true, undefined],
+        ['act_10002', true, undefined],
+        ['10003', true, undefined],
+      ],
+      actor.role,
+    );
+    assert.deepEqual(
+      answer.results.map(e => e.rows.map(r => r.connected)),
+      [connected, connected, [true]],
+      actor.role,
+    );
+    for (const [entry, id] of [
+      [answer.results[0], '10001'],
+      [answer.results[1], '10002'],
+      [answer.results[2], '10003'],
+    ])
+      assert.deepEqual(entry.rows, rowsFor(listed, id), actor.role + ' ' + id);
+  }
+  // The row nothing binds is the list's own: the login that only reaches the account, with the call that selects it.
+  const rows = (await lookup(w, ['10001'])).results[0].rows;
+  assert.deepEqual(
+    rows.map(r => [r.connection_id, r.account_id, r.connected]),
+    [
+      ['meta', '10001', true],
+      ['meta-two', '10001', false],
+    ],
+  );
+  assert.deepEqual(rows[1].next_call, {website_path: '/connections'});
+  // A member limited to a client access set never reaches meta-two, so the set's account answers its one row and the account outside it
+  // answers like any other the member cannot see.
+  const own = (await w.ok({action: 'matrix'}, client)).rows,
+    limited = await lookup(w, ['10002', '10001'], {}, client);
+  assert.deepEqual(shape(limited), [
+    ['10002', true, undefined],
+    ['10001', false, 'not_visible'],
+  ]);
+  assert.deepEqual(limited.results[0].rows, rowsFor(own, '10002'));
+  assert.equal(limited.results[0].rows.length, 1);
+  assert.doesNotMatch(JSON.stringify(limited), /meta-two|"connected":false/);
+  assert.equal(w.requests.length, sent);
+});
+
+test('a member who is not an administrator gets one answer for every ID with no row, so no entry says whether an account exists', async t => {
+  const {w, client} = visibility(t),
+    sent = w.requests.length,
+    // Bound outside the client set, bound on a login the set does not reach, discovered and unbound, and nowhere.
+    outside = ['10001', '10003', '10095', '20002', '10091', 'act_10092', '20091', '99999'],
+    hidden = /Alpha|Charlie|Golf|Delta|Echo|Hotel|meta-two|connection_ids|not_bound|not_reached/,
+    limited = await lookup(w, outside, {}, client),
+    same = blind(limited.results[0]);
+  // Each entry is the same entry apart from the ID asked: an account that exists reads as one that does not.
+  assert.deepEqual(
+    limited.results.map(e => e.account_id),
+    outside,
+  );
+  for (const e of limited.results) {
+    assert.deepEqual([e.found, e.reason], [false, 'not_visible'], e.account_id);
+    assert.equal(blind(e), same, e.account_id);
+    assert.deepEqual(Object.keys(e).sort(), ['account_id', 'found', 'next_step', 'reason'], e.account_id);
+  }
+  assert.doesNotMatch(JSON.stringify(limited), hidden);
+  // The accounts of the set answer as the client's own list shows them, among IDs that do not.
+  const own = (await w.ok({action: 'matrix'}, client)).rows,
+    mixed = await lookup(w, ['20001', '10091', '10002', '99999'], {}, client);
+  assert.deepEqual(shape(mixed), [
+    ['20001', true, undefined],
+    ['10091', false, 'not_visible'],
+    ['10002', true, undefined],
+    ['99999', false, 'not_visible'],
+  ]);
+  assert.deepEqual(mixed.results[0].rows, rowsFor(own, '20001'));
+  assert.deepEqual(mixed.results[2].rows, rowsFor(own, '10002'));
+  assert.equal(blind(mixed.results[1]), same);
+  assert.equal(blind(mixed.results[3]), same);
+  assert.doesNotMatch(JSON.stringify(mixed), hidden);
+  // An ID inside the set but outside a filter has no row in it, and says nothing more than any other.
+  const narrowed = await lookup(w, ['10002', '20001'], {gateway: 'ga4'}, client);
+  assert.deepEqual(narrowed.filters, {gateway: 'ga4'});
+  assert.deepEqual(shape(narrowed), [
+    ['10002', false, 'not_visible'],
+    ['20001', true, undefined],
+  ]);
+  assert.equal(blind(narrowed.results[0]), same);
+  // The members without a set see every bound account, and no more of an unbound or a missing one than the client does.
+  for (const actor of [operator, reader]) {
+    const rows = (await w.ok({action: 'matrix'}, actor)).rows,
+      answer = await lookup(w, ['10001', '10091', 'act_10092', '20091', '99999', '10095'], {}, actor);
+    assert.deepEqual(
+      shape(answer),
+      [
+        ['10001', true, undefined],
+        ['10091', false, 'not_visible'],
+        ['act_10092', false, 'not_visible'],
+        ['20091', false, 'not_visible'],
+        ['99999', false, 'not_visible'],
+        ['10095', true, undefined],
+      ],
+      actor.role,
+    );
+    assert.deepEqual(answer.results[0].rows, rowsFor(rows, '10001'), actor.role);
+    assert.deepEqual(answer.results[5].rows, rowsFor(rows, '10095'), actor.role);
+    for (const e of answer.results.filter(e => !e.found)) assert.equal(blind(e), same, actor.role + ' ' + e.account_id);
+    assert.doesNotMatch(JSON.stringify(answer.results.filter(e => !e.found)), hidden, actor.role);
+  }
+  // Only the administrator is told more: the same IDs, three different answers.
+  const full = await lookup(w, ['10091', '99999', '10001']);
+  assert.deepEqual(shape(full), [
+    ['10091', false, 'not_bound'],
+    ['99999', false, 'not_reached'],
+    ['10001', true, undefined],
+  ]);
+  assert.notEqual(blind(full.results[0]), same);
+  assert.notEqual(blind(full.results[1]), same);
+  // A login outside the set is as unknown to the client as one that does not exist.
+  const outsideLogin = await w.call({action: 'matrix', account_ids: ['10095'], connection_id: 'meta-two'}, client),
+    nowhere = await w.call({action: 'matrix', account_ids: ['10095'], connection_id: 'nowhere'}, client);
+  assertRefused(outsideLogin, 'CONNECTION_NOT_FOUND');
+  assertRefused(nowhere, 'CONNECTION_NOT_FOUND');
+  assert.equal(outsideLogin.error.message, nowhere.error.message);
+  assert.equal(w.requests.length, sent);
+});
+
+test('account_ids refuses a page size, a cursor and a list it cannot answer, naming each, and sends nothing', async t => {
+  const {w} = visibility(t),
+    sent = w.requests.length,
+    ids = ['10001', '10002'],
+    first = await w.ok({action: 'matrix', limit: 2});
+  // A page size or a cursor has nothing to apply to: the refusal names the field and the conflict, never INVALID_CURSOR.
+  for (const [field, extra] of [
+    ['limit', {limit: 10}],
+    ['limit', {limit: 0}],
+    ['limit', {limit: 101}],
+    ['cursor', {cursor: 'not-a-cursor'}],
+    ['cursor', {cursor: first.next_cursor}],
+  ]) {
+    const refused = await w.call({action: 'matrix', account_ids: ids, ...extra});
+    assertRefused(refused, 'INVALID_ARGUMENT', {message: new RegExp(field + ' does not apply with account_ids')});
+    assert.equal(refused.error.details.field, field);
+    assert.equal(refused.error.details.conflicts_with, 'account_ids');
+  }
+  // Both at once: every broken rule is listed, as the matrix lists those of its other arguments.
+  const both = await w.call({action: 'matrix', account_ids: ids, limit: 10, cursor: first.next_cursor});
+  assertRefused(both, 'INVALID_ARGUMENT');
+  assert.deepEqual(
+    both.error.details.violations.map(v => v.field),
+    ['limit', 'cursor'],
+  );
+  assert.equal(both.error.details.violations_count, 2);
+  // The offset the list never took is still refused.
+  assertRefused(await w.call({action: 'matrix', account_ids: ids, offset: 1}), 'INVALID_ARGUMENT', {
+    message: /next_cursor/,
+  });
+  // One to twenty distinct strings of at most 200 characters.
+  for (const account_ids of [range(80001, 20), ['9'.repeat(200)], ['10001']])
+    assert.deepEqual(
+      (await lookup(w, account_ids)).results.map(e => e.account_id),
+      account_ids,
+    );
+  for (const [name, account_ids] of [
+    ['more than 20', range(80001, 21)],
+    ['none', []],
+    ['a repeat', ['10001', '10001']],
+    ['a number', [10001]],
+    ['an empty ID', ['10001', '']],
+    ['an ID over 200 characters', ['9'.repeat(201)]],
+    ['not a list', '10001'],
+  ]) {
+    const refused = await w.call({action: 'matrix', account_ids});
+    assertRefused(refused, 'INVALID_ARGUMENT', {message: /account_ids takes 1 to 20 distinct account IDs/});
+    assert.equal(refused.error.details.field, 'account_ids', name);
+  }
+  // The listed schema bounds it the same way, so a client that validates what it sends never sends any of these.
+  const validate = new Ajv({strict: false}).compile(
+    w.service.listTools().find(tool => tool.name === 'amcp_workspace').inputSchema,
+  );
+  assert.equal(validate({action: 'matrix', account_ids: range(80001, 20)}), true, JSON.stringify(validate.errors));
+  for (const account_ids of [range(80001, 21), [], ['10001', '10001'], ['9'.repeat(201)]])
+    assert.equal(validate({action: 'matrix', account_ids}), false, JSON.stringify(account_ids).slice(0, 40));
+  assert.equal(w.requests.length, sent);
+});
+
+test('gateway and connection_id still narrow a lookup, and an ID outside the filter has no row in it', async t => {
+  const {w} = visibility(t),
+    sent = w.requests.length,
+    meta = await lookup(w, ['10001', '20001', '10095', '10091', '20091'], {gateway: 'meta'}),
+    two = await lookup(w, ['10095', '10001', '10091'], {connection_id: 'meta-two'}),
+    none = await lookup(w, ['10001'], {gateway: 'meta', connection_id: 'ga4'});
+  assert.deepEqual(meta.filters, {gateway: 'meta'});
+  assert.deepEqual(shape(meta), [
+    ['10001', true, undefined],
+    ['20001', false, 'not_reached'],
+    ['10095', true, undefined],
+    ['10091', false, 'not_bound'],
+    ['20091', false, 'not_reached'],
+  ]);
+  assert.deepEqual(two.filters, {connection_id: 'meta-two'});
+  assert.deepEqual(shape(two), [
+    ['10095', true, undefined],
+    ['10001', false, 'not_reached'],
+    ['10091', false, 'not_reached'],
+  ]);
+  // A filter that matches no login finds nothing, and the answer still has one entry per ID.
+  assert.deepEqual(none.filters, {gateway: 'meta', connection_id: 'ga4'});
+  assert.deepEqual(shape(none), [['10001', false, 'not_reached']]);
+  // An unknown login or gateway is refused as the list refuses it.
+  assertRefused(
+    await w.call({action: 'matrix', account_ids: ['10001'], connection_id: 'nowhere'}),
+    'CONNECTION_NOT_FOUND',
+  );
+  const unknown = await w.call({action: 'matrix', account_ids: ['10001'], gateway: 'nowhere'});
+  assertRefused(unknown, 'INVALID_ARGUMENT');
+  assert.ok(unknown.error.details.allowed.includes('meta'), 'the refusal lists the names it takes');
+  assert.equal(w.requests.length, sent);
+});
+
+test('a lookup answers a login in any state as the list does, and a Sheets destination when its ID is asked for', async t => {
+  const w = await states(t),
+    sent = w.requests.length,
+    listed = (await w.ok({action: 'matrix'})).rows,
+    sheet = (await w.ok({action: 'matrix', gateway: 'sheets'})).rows,
+    ids = ['40003', '40004', '40005', '40006', 'sheet-1', '40002', '40001'],
+    answer = await lookup(w, ids);
+  assert.deepEqual(
+    shape(answer),
+    ids.map(id => [id, true, undefined]),
+  );
+  for (const e of answer.results) assert.deepEqual(e.rows, rowsFor([...listed, ...sheet], e.account_id), e.account_id);
+  // The destination is no advertising account: the list leaves it out unless asked for, and a filter for another gateway leaves it out of a
+  // lookup, which asked for it by its ID alone otherwise.
+  assert.equal(
+    listed.some(r => r.account_id === 'sheet-1'),
+    false,
+  );
+  assert.deepEqual(shape(await lookup(w, ['sheet-1'], {gateway: 'meta'})), [['sheet-1', false, 'not_reached']]);
+  assert.equal(w.requests.length, sent);
+});
+
+test('help for the matrix says what account_ids answers and refuses, and check keeps its own text', async t => {
+  const w = world(t),
+    help = await w.ok({action: 'help', topic: 'matrix'}),
+    check = await w.ok({action: 'help', topic: 'check'});
+  for (const phrase of [
+    /account_ids/,
+    /one result per ID in the order given/,
+    /limit and cursor are refused/,
+    /not_bound/,
+    /not_reached/,
+    /not_visible/,
+  ])
+    assert.match(help.detail, phrase);
+  assert.ok(Object.hasOwn(help.arguments, 'account_ids'));
+  assert.match(help.arguments.account_ids.description, /matrix: up to 20 distinct account IDs/);
+  // The effects of the action are the matrix's own with account_ids too: no provider request, nothing saved.
+  assert.deepEqual(
+    [help.contract.effects.provider_requests, help.contract.effects.saves, help.contract.requires_role],
+    ['none', [], 'reader'],
+  );
+  assert.match(check.arguments.account_ids.description, /up to 20 accounts of one connection_id/);
+  assert.doesNotMatch(check.detail, /not_bound|not_reached|not_visible/);
 });

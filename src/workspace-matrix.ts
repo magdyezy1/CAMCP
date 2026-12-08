@@ -25,6 +25,13 @@ import {bad} from './workspace-core.js';
  * existing source, read the way the dashboard and `check` read it: truthful readiness (src/readiness.ts: the shared account-read
  * evidence, evaluated for this viewer), the recorded credential health, the transport's rate-limit view, the verified-write receipts,
  * the provider access register and the spend-cap currency table. An answer AMCP cannot give is `unknown`, never `yes`.
+ *
+ * With `account_ids` (r25-m11-matrix-lookup, item MT8) it answers about those accounts alone: one entry per ID, in the order asked, in one call and
+ * with no pages. An ID some login binds answers every row the list shows for it, one per login that reaches it (the administrator's
+ * `connected:false` rows included). An ID no login binds answers `found:false` and a reason. Only the administrator without a client access
+ * set, the one actor the list shows an unbound account to, is told whether a login reaches it (`not_bound`) or none does (`not_reached`);
+ * everyone else, a member limited to a client access set included, gets the same `not_visible` for every ID with no row, so no entry says
+ * whether an account they cannot see exists (SEC-08, as the list's counts).
  */
 export interface MatrixContext {
   store: Store;
@@ -35,7 +42,11 @@ export interface MatrixContext {
 /** Rows per page by default and at most (owner brief of M11: default 50, at most 100). */
 const defaultLimit = 50,
   maxLimit = 100,
+  /** The IDs one `account_ids` lookup takes: the bound of its schema, and of check's batch. */
+  maxIds = 20,
   emailLike = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+/** The one call the website offers for an account no selection binds and for a login not yet connected: its Connections page. */
+const connectionsCall = (): JsonObject => ({website_path: '/connections'});
 type Answer = 'yes' | 'no' | 'unknown';
 type CredentialState = 'healthy' | 'expired' | 'reauthorization_required' | 'unknown';
 interface Credential {
@@ -194,6 +205,8 @@ function unboundAccounts(store: Store, actor: Actor, c: Connection): {shown: Jso
   return {shown: rows.filter(r => r.connected === false), notConnected};
 }
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const matrixMeaning =
+  'Built from AMCP records only; no provider request was sent. yes is what the stored evidence says now, no is a known blocker with its reason, and unknown is what AMCP cannot tell: it is never counted as yes. Follow a row next_call to fix or explain one account.';
 
 export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObject): JsonObject {
   const {store, registry, transport, allowWrites} = ctx,
@@ -207,7 +220,17 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
         field: 'offset',
       });
   });
+  // With account_ids the answer is one entry per ID, in one call: a page size or a cursor has nothing to apply to.
+  const notWithIds = (field: string) => {
+    if (input.account_ids !== undefined && input[field] !== undefined)
+      bad(
+        field + ' does not apply with account_ids: that answer holds one entry per ID, in one call, with no pages.',
+        'INVALID_ARGUMENT',
+        {field, conflicts_with: 'account_ids'},
+      );
+  };
   rules.rule('limit', () => {
+    notWithIds('limit');
     const wanted = input.limit ?? defaultLimit;
     if (!Number.isSafeInteger(wanted) || wanted < 1 || wanted > maxLimit)
       bad('limit is a whole number of rows from 1 to ' + maxLimit + '.', 'INVALID_ARGUMENT', {
@@ -230,8 +253,25 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
     )
       bad('Use an exact connection_id of up to 200 characters.', 'INVALID_ARGUMENT', {field: 'connection_id'});
   });
+  rules.rule('cursor', () => notWithIds('cursor'));
+  rules.rule('account_ids', () => {
+    const wanted = input.account_ids;
+    if (
+      wanted !== undefined &&
+      (!Array.isArray(wanted) ||
+        !wanted.length ||
+        wanted.length > maxIds ||
+        wanted.some(id => typeof id !== 'string' || !id || id.length > 200) ||
+        new Set(wanted).size !== wanted.length)
+    )
+      bad('account_ids takes 1 to ' + maxIds + ' distinct account IDs.', 'INVALID_ARGUMENT', {
+        field: 'account_ids',
+        max: maxIds,
+      });
+  });
   rules.done();
-  const limit: number = input.limit ?? defaultLimit,
+  const ids: string[] | undefined = input.account_ids,
+    limit: number = input.limit ?? defaultLimit,
     gateway = input.gateway === undefined ? undefined : platforms.get(input.gateway),
     logins = store.connectionsFor(actor);
   // An unknown connection and one outside the actor's access set answer alike.
@@ -241,8 +281,10 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
       ...(input.gateway === undefined ? {} : {gateway: input.gateway}),
       ...(input.connection_id === undefined ? {} : {connection_id: input.connection_id}),
     },
-    // A report destination or media source is no advertising account: it is listed only when asked for, as list_accounts does (CON-05).
-    explicit = Object.keys(filters).length > 0,
+    filtered = Object.keys(filters).length > 0,
+    // A report destination or media source is no advertising account: it is listed only when asked for, as list_accounts does (CON-05):
+    // by a filter or, in a lookup, by its ID.
+    explicit = filtered || ids !== undefined,
     connections = logins.filter(
       c =>
         (gateway === undefined || c.gateway === gateway) &&
@@ -265,10 +307,18 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
   slots.push(
     ...unbound.sort((x, y) => order(x.c.gateway, y.c.gateway) || order(x.c.id, y.c.id) || order(x.account, y.account)),
   );
-  const binding = cursorBinding(store, actor, {action: 'matrix', limit, ...filters}),
+  // An account is the same in every form its provider writes it in (src/account-id.ts), as store.resolveConnection compares them.
+  const same = (s: Slot, id: string) => normalizeAccount(s.c.gateway, s.account) === normalizeAccount(s.c.gateway, id),
+    // An ID is found when some login binds it; an account the logins only reach is the list's connected:false row, not a found account.
+    binds = (hits: Slot[]) => hits.some(s => !s.asset),
+    asked = ids?.map(id => ({id, hits: slots.filter(s => same(s, id))})),
+    binding = cursorBinding(store, actor, {action: 'matrix', limit, ...filters}),
     offset = decodeOffsetCursor(input.cursor, binding, 'matrix'),
-    page = slots.slice(offset, offset + limit),
-    more = offset + page.length < slots.length,
+    // A lookup builds each row once, however many of the IDs asked name it: those of an ID some login binds, the unselected ones too.
+    page = asked
+      ? [...new Set(asked.flatMap(a => (binds(a.hits) ? a.hits : [])))]
+      : slots.slice(offset, offset + limit),
+    more = asked === undefined && offset + page.length < slots.length,
     next = more ? encodeOffsetCursor(binding, offset + page.length) : null,
     now = Date.now(),
     paused = writesPausedFor(store, actor.tenantId, 'advertising'),
@@ -317,7 +367,7 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
       provider_access: providerAccessStatus(c.gateway),
       evidence_age: null,
       ...spendCapFields(c.gateway, accountKind(c.gateway), currency),
-      next_call: {website_path: '/connections'},
+      next_call: connectionsCall(),
       next_step: 'An administrator selects this account for the login in Connections; AMCP then reads it.',
     };
   };
@@ -391,11 +441,63 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
       ...step,
     };
   };
+  const rowOf = (s: Slot) => (s.asset ? unboundRow(s) : boundRow(s));
+  // A lookup (r25-m11-matrix-lookup): one entry per ID asked, in the order asked. An ID some login binds answers every row the list shows for
+  // it, built the way the list builds them. An ID no login binds says why. Only the administrator without a client access set, the one actor
+  // the list shows an unbound account to (src/account-free-listing.ts), is told whether a login reaches the account; everyone else, a member
+  // limited to a client access set included, is told one thing whatever the account is, so the entry of an account they cannot see is the
+  // entry of one that does not exist, apart from the ID.
+  if (asked) {
+    const administrator = actor.role === 'admin' && !limited,
+      built = new Map(page.map(s => [s, rowOf(s)])),
+      missing = (id: string, listed: Slot[]): JsonObject =>
+        !administrator
+          ? {
+              account_id: id,
+              found: false,
+              reason: 'not_visible',
+              next_step:
+                'No account with this ID is visible to you. If you expect one, ask a workspace administrator whether it is connected and shared with you.',
+            }
+          : listed.length
+            ? {
+                account_id: id,
+                found: false,
+                reason: 'not_bound',
+                connection_ids: [...new Set(listed.map(s => s.c.id))],
+                next_call: connectionsCall(),
+                next_step:
+                  'An administrator selects this account for one of these logins in Connections; AMCP then reads it.',
+              }
+            : {
+                account_id: id,
+                found: false,
+                reason: 'not_reached',
+                next_call: connectionsCall(),
+                next_step:
+                  'No login you asked about is known to reach this account. An administrator connects the login that holds it in Connections and selects the account there; AMCP then reads it.',
+              },
+      results = asked.map(({id, hits}) =>
+        binds(hits) ? {account_id: id, found: true, rows: hits.map(s => built.get(s)!)} : missing(id, hits),
+      );
+    return {
+      record_kind: 'workspace_matrix',
+      at: now,
+      network_requests: 0,
+      ...(filtered ? {filters} : {}),
+      total: results.length,
+      returned: results.length,
+      has_more: false,
+      next_cursor: null,
+      results,
+      meaning: matrixMeaning,
+    };
+  }
   return {
     record_kind: 'workspace_matrix',
     at: now,
     network_requests: 0,
-    ...(explicit ? {filters} : {}),
+    ...(filtered ? {filters} : {}),
     total: slots.length,
     returned: page.length,
     has_more: more,
@@ -410,8 +512,7 @@ export function workspaceMatrix(ctx: MatrixContext, actor: Actor, input: JsonObj
       : {}),
     // Accounts a login reaches that nothing binds: listed (connected:false) for an administrator, only counted for everyone else.
     ...(limited ? {} : {not_connected: notConnected}),
-    rows: page.map(s => (s.asset ? unboundRow(s) : boundRow(s))),
-    meaning:
-      'Built from AMCP records only; no provider request was sent. yes is what the stored evidence says now, no is a known blocker with its reason, and unknown is what AMCP cannot tell: it is never counted as yes. Follow a row next_call to fix or explain one account.',
+    rows: page.map(rowOf),
+    meaning: matrixMeaning,
   };
 }
