@@ -261,3 +261,26 @@ test(`en: the page's own words for Snapchat's pixel refusal cover a new review a
   assert.match(parts.remedy, /Snapchat Business Manager/);
   assert.equal(p.run('agentDirected')(parts.remedy), false, 'the page’s words are for a person');
 });
+
+// r25-live63-fixes (item 2): a write the provider refuses because the ad account's own status forbids changes. The page words it by the
+// provider-error layer (account_state): the account's administrator or billing owner resolves it in the provider's own Ads Manager, and
+// reconnecting the login, which the permission layer asks for, does not help.
+test(`en: the page's own words for an ad account the provider will not let anyone change name its administrator and billing, and ask for no reconnect`, () => {
+  const p = page(),
+    server = errorResult(
+      new MirrorError(
+        'PROVIDER_ACCOUNT_NOT_WRITABLE',
+        'Platform returned HTTP 403',
+        {layer: 'account_state', provider_code: 200, provider_subcode: 2490592, http_status: 403, upstream: {}},
+        403,
+      ),
+      'synthetic-reference-0005',
+      0,
+    ),
+    parts = p.context.errorParts(p.context.requestError(server));
+  assert.equal(parts.remedy, p.run('providerLayerRemedies').account_state);
+  assert.match(parts.remedy, /administrator or billing owner/);
+  assert.match(parts.remedy, /reconnecting the login does not help/);
+  assert.doesNotMatch(parts.remedy, /Connections page|grant/);
+  assert.equal(p.run('agentDirected')(parts.remedy), false, 'the page’s words are for a person');
+});

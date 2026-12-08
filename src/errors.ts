@@ -802,6 +802,29 @@ function workflowRemedy(e: MirrorError): ErrorRemedy | undefined {
         'The provider reports a permission this login has not granted, or one that was removed. Reauthorize the login in Connections and approve that permission; if it is already granted, check the login’s role on the account.',
       mutation_retry_safe: false,
     };
+  // r25-live63-fixes item 2 (the gate-63 live checks, 2026-12-08): the provider refuses because the ad account's own status forbids changes (layer `account_state`:
+  // Meta's code 200 subcodes 2490592 and 4841021, Google Ads' CUSTOMER_NOT_ENABLED and suspended-account errors, Microsoft's operation errors 1008 and 2192). The
+  // login's grant is fine, so no reauthorization helps. Only a review the details mark as rejected is proven unapplied (src/write-rejection.ts); any other stays open.
+  if (e.code === 'PROVIDER_ACCOUNT_NOT_WRITABLE') {
+    const state =
+        'The provider will not let anyone change this ad account in its current state (for example an unsettled balance, a disabled or closed account, or an account under review). ',
+      who =
+        'The account administrator or billing owner must resolve the account status in the provider’s own Ads Manager (billing or account quality); reauthorizing the login does not help.';
+    return {
+      category: 'provider',
+      owner: 'provider_or_account_admin',
+      action:
+        e.details.submission === 'rejected'
+          ? 'Nothing was created or changed, and nothing in the request is wrong. ' +
+            state +
+            who +
+            ' Then prepare a new review.'
+          : state +
+            'If this was a write, it may have been applied, so inspect its receipt and do not send it again. ' +
+            who,
+      mutation_retry_safe: false,
+    };
+  }
   if (e.code === 'PROVIDER_VERSION_UNSUPPORTED')
     return {
       category: 'contract',

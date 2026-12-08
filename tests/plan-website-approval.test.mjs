@@ -7,6 +7,7 @@ import {
   admin,
   createPlan,
   fixture as snapchatPlan,
+  livePlan,
   squadPlan,
 } from '../dist/tests/snapchat-plan-fixture.js';
 
@@ -35,10 +36,15 @@ async function approveAs(f, who, id, {flag = true} = {}) {
   const next = preview.data.next_call;
   return call(f, who, {...next.arguments, ...(flag ? next.add_after_user_approval : {})});
 }
-const plan = async (f, count = 4, who = operator) => {
+/**
+ * A `live` plan goes live: the campaign is created ACTIVE, so it and every ad squad under it ask for the spend flag when their review is made. A squad
+ * created under a PAUSED campaign asks none whatever its own status (the owner's rule, r25-live63-fixes item 1), so a plan of paused steps no longer
+ * puts a spend step in front of the run-time approval checks below; those use the live plan, and the plan-level checks keep the paused one.
+ */
+const plan = async (f, count = 4, who = operator, {live = false} = {}) => {
   const made = await f.service.call(
     'amcp_campaign',
-    {action: 'create', name: 'Go live', brief: 'Synthetic', steps: squadPlan(count)},
+    {action: 'create', name: 'Go live', brief: 'Synthetic', steps: live ? livePlan(count) : squadPlan(count)},
     who,
   );
   assert.equal(made.success, true, JSON.stringify(made).slice(0, 600));
@@ -120,7 +126,7 @@ test('distinct_approver: the preparer’s own website approval covers nothing; a
     try {
       policy(f, mode('distinct_approver'));
       addMember(f);
-      const id = await plan(f, 3);
+      const id = await plan(f, 3, operator, {live: true});
       assert.equal((await approveAs(f, operator, id)).success, true);
       // The approver is another member, named the plan's approver; the preparer approves its own plan as its owner.
       if (approver.userId === 'member')
@@ -148,7 +154,7 @@ test('a door sign-in preparer: only the owner’s website approval of the plan c
     const id = (
       await f.service.call(
         'amcp_campaign',
-        {action: 'create', name: 'Go live', brief: 'Synthetic', steps: squadPlan(3)},
+        {action: 'create', name: 'Go live', brief: 'Synthetic', steps: livePlan(3)},
         door,
       )
     ).data.id;
@@ -231,7 +237,7 @@ test('an approval given without the spend flag covers no spend step', async () =
   const f = snapchatPlan();
   try {
     policy(f, mode('website_approval'));
-    const id = await plan(f, 3);
+    const id = await plan(f, 3, operator, {live: true});
     assert.equal((await approveAs(f, operator, id)).success, true);
     assert.equal((await approveAs(f, site(owner), id, {flag: false})).success, true);
     assert.deepEqual(stored(f, id).website_approval.spend_steps, []);
@@ -247,13 +253,13 @@ test('a spend step the approval did not list is not covered', async () => {
   const f = snapchatPlan();
   try {
     policy(f, mode('website_approval'));
-    const id = await plan(f, 4);
+    const id = await plan(f, 4, operator, {live: true});
     assert.equal((await approveAs(f, operator, id)).success, true);
     assert.equal((await approveAs(f, site(owner), id)).success, true);
     const run = stored(f, id);
     f.store.putDocument(tenant, 'campaign_run', id, {
       ...run,
-      website_approval: {...run.website_approval, spend_steps: ['squad_1', 'squad_2']},
+      website_approval: {...run.website_approval, spend_steps: ['campaign', 'squad_1', 'squad_2']},
     });
     const ran = await call(f, operator, {action: 'run', id});
     assert.equal(ran.data.run.stopped, 'needs_website_approval', JSON.stringify(ran.data.run).slice(0, 400));
@@ -482,7 +488,7 @@ test('a changed summary_hash voids the website approval: a preflight that runs a
 /** A plan under website_approval, approved by the AI client and the owner's website session, with squad_1 prepared and left ready (the campaign step done). */
 async function readyForSquad(f) {
   policy(f, mode('website_approval'));
-  const id = await plan(f, 3);
+  const id = await plan(f, 3, operator, {live: true});
   assert.equal((await approveAs(f, operator, id)).success, true);
   assert.equal((await approveAs(f, site(owner), id)).success, true);
   const p1 = await call(f, operator, {action: 'prepare_next', id});

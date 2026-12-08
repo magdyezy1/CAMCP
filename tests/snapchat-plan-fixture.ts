@@ -262,6 +262,18 @@ export const squadPlan = (count: number) => [
   campaignStep(),
   ...Array.from({length: count - 1}, (_, i) => squadStep(i + 1)),
 ];
+/**
+ * `squadPlan` with the campaign created ACTIVE: it serves, so the ad squads under it still ask the spend flag. Under a PAUSED campaign they ask none
+ * whatever their own status (the owner's rule of 2026-11-19, r25-live63-fixes), so the plans these tests run to a spend stop use this one.
+ */
+export const livePlan = (count: number): JsonObject[] => {
+  const [campaign, ...squads] = squadPlan(count) as [JsonObject, ...JsonObject[]],
+    args = campaign.arguments as {payload: {campaigns: JsonObject[]}};
+  return [
+    {...campaign, arguments: {...args, payload: {campaigns: [{...args.payload.campaigns[0]!, status: 'ACTIVE'}]}}},
+    ...squads,
+  ];
+};
 export const createPlan = (f: Fixture, steps: JsonObject[], extra: JsonObject = {}) =>
   f.call('amcp_campaign', {action: 'create', name: 'Snapchat plan', brief: 'Synthetic plan', steps, ...extra});
 /** Runs the plan the way an agent does, approving every review; returns every response. */

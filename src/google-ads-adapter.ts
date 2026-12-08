@@ -224,12 +224,27 @@ function googleRetryDelay(row: Record<string, any>): number | undefined {
     match = typeof value === 'string' ? /^(\d{1,6}(?:\.\d{1,9})?)s$/.exec(value) : null;
   return match ? Math.ceil(Number(match[1]) * 1000) : undefined;
 }
-/** RESOURCE_TEMPORARILY_EXHAUSTED is a documented throttle of the whole login; anything else is classified generically. */
+/**
+ * The AuthorizationError values that name the account's own state (Google Ads API reference, AuthorizationError enum, v22, read 2026-12-08; both are in the pinned schema
+ * generated/vendor-routes.json too): CUSTOMER_NOT_ENABLED, "The customer account can't be accessed because it is not yet enabled or has been deactivated", and
+ * ACTION_NOT_PERMITTED_FOR_SUSPENDED_ACCOUNT, an action the page does not permit because the Google Ads account is suspended. Only a write is answered by them
+ * (r25-live63-fixes item 2): a read of such an account is "cannot be accessed", which the report card words on its own (src/report-errors.ts). The enum's other values
+ * (ACTION_NOT_PERMITTED, a Cloud project without production access; a missing role; a developer token) name no account state and are not read here.
+ */
+const googleAccountStateErrors: ReadonlySet<string> = new Set([
+  'CUSTOMER_NOT_ENABLED',
+  'ACTION_NOT_PERMITTED_FOR_SUSPENDED_ACCOUNT',
+]);
+/**
+ * RESOURCE_TEMPORARILY_EXHAUSTED is a documented throttle of the whole login, and the account-state authorization errors above refuse a write; anything else is
+ * classified generically.
+ */
 function classifyGoogleError(input: ProviderErrorInput, context: ProviderErrorContext): ProviderErrorClass | undefined {
   const error = errorObject(errorObject(input.body).error);
   for (const detail of Array.isArray(error.details) ? error.details.slice(0, 10) : [])
-    for (const row of Array.isArray(errorObject(detail).errors) ? errorObject(detail).errors.slice(0, 10) : [])
-      if (errorObject(errorObject(row).errorCode).quotaError === 'RESOURCE_TEMPORARILY_EXHAUSTED')
+    for (const row of Array.isArray(errorObject(detail).errors) ? errorObject(detail).errors.slice(0, 10) : []) {
+      const errorCode = errorObject(errorObject(row).errorCode);
+      if (errorCode.quotaError === 'RESOURCE_TEMPORARILY_EXHAUSTED')
         return {
           ...context.base,
           code: 'PLATFORM_RATE_LIMIT',
@@ -239,6 +254,15 @@ function classifyGoogleError(input: ProviderErrorInput, context: ProviderErrorCo
           cooldownScope: 'login',
           documented: true,
         };
+      if (!input.readOnly && googleAccountStateErrors.has(String(errorCode.authorizationError)))
+        return {
+          ...context.base,
+          code: 'PROVIDER_ACCOUNT_NOT_WRITABLE',
+          layer: 'account_state',
+          retryable: false,
+          documented: true,
+        };
+    }
   return undefined;
 }
 

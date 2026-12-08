@@ -187,6 +187,14 @@ const microsoftMoneyFields = {bid: [] as string[], unsupported: [] as string[], 
 const microsoftInvalidValueCodes: ReadonlySet<string> = new Set(
   '113 201 203 206 606 609 610 700 1101 1106 1202 1301 1503 1538 2011 2040'.split(' '),
 );
+/**
+ * Operation error codes that the same page (read 2026-12-08, first 100000 characters) describes as the account's own status refusing the operation: 1008
+ * CampaignServiceInvalidAccountStatus, "The account status is not valid for the requested operation", and 2192, "The account may not be updated given its current
+ * lifecycle status". Only a write is answered by them (r25-live63-fixes item 2). The page's 105 (InvalidCredentials, whose reasons include AccountInactive) is a credential
+ * failure, 1126 (the existing status cannot move to the requested one) concerns the status change a request asks for, and 1472 (an account being linked or unlinked) is
+ * neither: none of the three is read here. The page's later ranges were not read.
+ */
+const microsoftAccountStatusCodes: ReadonlySet<string> = new Set(['1008', '2192']);
 /** Every operation error code of a fault body (bounded search, as hasCallRateExceeded reads it). */
 function operationCodes(body: unknown, depth = 0): string[] {
   if (!body || typeof body !== 'object' || depth > 3) return [];
@@ -289,17 +297,27 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
         return codes.length > 0 && codes.every(code => microsoftInvalidValueCodes.has(code));
       },
       classify(input: ProviderErrorInput, {base}: ProviderErrorContext): ProviderErrorClass | undefined {
-        if (!hasCallRateExceeded(input.body)) return undefined;
-        return {
-          ...base,
-          code: 'PLATFORM_RATE_LIMIT',
-          layer: 'rate_limit',
-          retryable: input.readOnly,
-          retryAfterMs: Math.max(60000, input.retryAfterMs ?? 0),
-          // Login-scoped: the page (handle-service-errors-exceptions, read 2026-12-07) does not say what the per-minute limit is per.
-          cooldownScope: 'login',
-          documented: true,
-        };
+        if (hasCallRateExceeded(input.body))
+          return {
+            ...base,
+            code: 'PLATFORM_RATE_LIMIT',
+            layer: 'rate_limit',
+            retryable: input.readOnly,
+            retryAfterMs: Math.max(60000, input.retryAfterMs ?? 0),
+            // Login-scoped: the page (handle-service-errors-exceptions, read 2026-12-07) does not say what the per-minute limit is per.
+            cooldownScope: 'login',
+            documented: true,
+          };
+        // The account's own status refuses a write (microsoftAccountStatusCodes); a throttle in the same fault came first, since waiting is what it asks for.
+        if (!input.readOnly && operationCodes(input.body).some(code => microsoftAccountStatusCodes.has(code)))
+          return {
+            ...base,
+            code: 'PROVIDER_ACCOUNT_NOT_WRITABLE',
+            layer: 'account_state',
+            retryable: false,
+            documented: true,
+          };
+        return undefined;
       },
     }),
   }),
