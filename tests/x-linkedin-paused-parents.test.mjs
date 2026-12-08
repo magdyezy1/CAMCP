@@ -397,7 +397,10 @@ const liGateway = 'linkedin_native_action',
   acct = 'urn:li:sponsoredAccount:507',
   groupUrn = n => 'urn:li:sponsoredCampaignGroup:' + n,
   campaignUrn = n => 'urn:li:sponsoredCampaign:' + n;
-/** `groups` and `campaigns`: id -> the status each reads. A status of undefined is a record with no status. */
+/**
+ * `groups` and `campaigns`: id -> the status each reads. A status of undefined is a record with no status. `extra` is more of a row's fields
+ * (what LinkedIn sets by itself, `servingStatuses`).
+ */
 function liWorld({allow = true, groups = {801: 'PAUSED'}, campaigns = {601: 'PAUSED'}} = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 92).toString('base64'));
   store.putConnection(
@@ -416,15 +419,16 @@ function liWorld({allow = true, groups = {801: 'PAUSED'}, campaigns = {601: 'PAU
   );
   policy(store, liOwner, allow);
   const rows = {adCampaignGroups: new Map(), adCampaigns: new Map(), creatives: new Map()};
-  const setGroup = (id, status) =>
+  const setGroup = (id, status, extra = {}) =>
     rows.adCampaignGroups.set(Number(id), {
       id: Number(id),
       account: acct,
       name: 'Group ' + id,
       ...(status === undefined ? {} : {status}),
       runSchedule: {start: 1234567890987},
+      ...extra,
     });
-  const setCampaign = (id, status, group = 801) =>
+  const setCampaign = (id, status, extra = {}, group = 801) =>
     rows.adCampaigns.set(Number(id), {
       id: Number(id),
       account: acct,
@@ -432,6 +436,7 @@ function liWorld({allow = true, groups = {801: 'PAUSED'}, campaigns = {601: 'PAU
       name: 'Campaign ' + id,
       ...(status === undefined ? {} : {status}),
       type: 'SPONSORED_UPDATES',
+      ...extra,
     });
   for (const [id, status] of Object.entries(groups)) setGroup(id, status);
   for (const [id, status] of Object.entries(campaigns)) setCampaign(id, status);
@@ -541,7 +546,8 @@ const liLevels = [
 const world = (kind, status) =>
   kind === 'group' ? liWorld({groups: {801: status}, campaigns: {}}) : liWorld({campaigns: {601: status}});
 const parentId = kind => (kind === 'group' ? 801 : 601);
-const flip = (f, kind, status) => (kind === 'group' ? f.setGroup(801, status) : f.setCampaign(601, status));
+const flip = (f, kind, status, extra) =>
+  kind === 'group' ? f.setGroup(801, status, extra) : f.setCampaign(601, status, extra);
 
 for (const [name, action, body, readPath, kind] of liLevels) {
   for (const status of ['PAUSED', 'DRAFT'])
@@ -612,6 +618,26 @@ for (const [name, action, body, readPath, kind] of liLevels) {
         const stopped = await f.execute(prepared, true);
         assert.equal(stopped.error?.code, 'STATE_CHANGED', short(stopped));
         assert.equal(f.writes(), 0);
+      } finally {
+        f.close();
+      }
+    },
+  );
+  test(
+    'linkedin ' +
+      name +
+      ': the parent’s serving state and modification stamp changing by themselves between prepare and execute stop nothing',
+    async () => {
+      const f = world(kind, 'PAUSED');
+      try {
+        // The parent's status is what the rule reads; servingStatuses and changeAuditStamps are LinkedIn's own (src/linkedin-review-volatile.ts).
+        flip(f, kind, 'PAUSED', {servingStatuses: ['RUNNABLE'], changeAuditStamps: {lastModified: {time: 1}}});
+        const prepared = await f.prepare(action, body(parentId(kind)));
+        assert.equal(prepared.success, true, short(prepared));
+        flip(f, kind, 'PAUSED', {servingStatuses: ['STOPPED'], changeAuditStamps: {lastModified: {time: 2}}});
+        const done = await f.execute(prepared, false);
+        assert.equal(done.success, true, short(done));
+        assert.equal(f.writes(), 1);
       } finally {
         f.close();
       }
