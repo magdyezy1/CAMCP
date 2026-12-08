@@ -880,6 +880,7 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           idle: xIdle,
           statuses: () => ['ACTIVE'],
           parentRow: (body, states) => xPromotionRow(states, 'line_item', body.line_item_id),
+          // `read` is never called: the creative family's own state reads the campaign (family.state skips write-review's follow-up read).
           campaign: {
             id: parent => parent.campaign_id,
             read: (parentRead, id) => ({
