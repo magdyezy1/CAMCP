@@ -49,6 +49,7 @@ export const gates = {
     'generate_cloudflare_check',
   ),
   bids: gate('npm run generate:bids:check', ['tools/google-bid-fields.mjs', '--check'], 'generate_bids_check'),
+  gaql: gate('npm run generate:gaql:check', ['tools/google-gaql-fields.mjs', '--check'], 'generate_gaql_check'),
   report: gate('npm run report -- --check', ['dist/tools/report.js', '--check'], 'report_check'),
   contracts: gate('npm run contracts:check', ['dist/tools/generate-contracts.js', '--check'], 'contracts_check'),
   actions: gate(
@@ -119,6 +120,16 @@ export const generatedArtifacts = [
     inputs: ['.mirror/VENDOR/google-ads-v25.json'],
     provenance: 'generated_by, source and source_sha256.',
     check: gates.bids,
+  },
+  {
+    // R2.5 M12: the Google Ads query validator's field table (src/google-gaql.ts).
+    id: 'google_gaql_fields',
+    outputs: ['generated/google-ads-gaql-fields.json'],
+    generator: 'tools/google-gaql-fields.mjs',
+    regenerate: 'npm run generate:gaql',
+    inputs: ['.mirror/VENDOR/google-ads-v25.json'],
+    provenance: 'generated_by, api_version, source and source_sha256.',
+    check: gates.gaql,
   },
   {
     id: 'cloudflare_ranges',

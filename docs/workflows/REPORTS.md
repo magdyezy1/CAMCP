@@ -418,3 +418,20 @@ codes, identifiers, measurement settings and request references remain original.
 until settings change or another explicit submit; edits do not automatically read the provider.
 Unknown native diagnostics stay literal. A failed capture does not authorize a write or retry an
 uncertain mutation. Exact-account refusal journeys are evaluated with fixed synthetic reads.
+
+### Google Ads queries are checked before they are sent
+
+A Google Ads `search` or `searchStream` query is read locally before the request. A field the pinned v25 document
+lacks is refused with `INVALID_ARGUMENT` and no request: `details.field`, `details.clause`, `details.did_you_mean`
+(`campaign.start_date` suggests `campaign.start_date_time`) and `details.gaql_issues` say what to change. Fields of a
+related resource are legal (`SELECT campaign.name FROM ad_group`), and a name inside a quoted string is never a field.
+A resource the document does not list, a name that differs from a field only in case or underscores, and a query the
+check cannot read are never refused. Three Google rules the document cannot settle give a `gaql_warnings` entry with
+the rule name and the fix, never a refusal: a filter or sort field that SELECT does not name, `campaign_budget` fields
+FROM `ad_group`, and `shopping_product` fields of a campaign without a filter on `shopping_product.campaign`. These
+rules are narrower than Google's: a filter on a field of the queried resource, on a `metrics.*` field or on a date
+segment never warns for not being selected, a sort field that SELECT does not name always does, the `campaign_budget`
+rule applies only FROM `ad_group`, and the shopping rule only when the query selects `shopping_product.campaign`,
+`shopping_product.ad_group` or a `campaign.*` field, so a query without a warning can still be refused by Google. With
+`dry_run: true` the result shows `gaql_issues` and `gaql_warnings` and sends nothing; when Google still answers with a
+`queryError`, the refusal carries the same findings as `details.gaql_issues`.
