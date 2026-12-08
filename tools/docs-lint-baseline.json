@@ -748,10 +748,16 @@
       "raised": [
         "reference_words 168800 → 169018"
       ]
+    },
+    {
+      "reason": "Package r25-m12-gaql-validator: +247 reference words (169018 -> 169265), all in docs/workflows/REPORTS.md: the section on Google Ads queries checked before they are sent (what is refused, what is only warned, the dry-run and queryError findings, and the narrowing of the three warning rules). No page added.",
+      "raised": [
+        "reference_words 169018 → 169265"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 169018
+    "reference_words": 169265
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
