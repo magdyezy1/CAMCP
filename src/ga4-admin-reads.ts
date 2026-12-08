@@ -1,6 +1,7 @@
 import type {CompiledRequest, Connection, JsonObject, ToolDefinition} from './types.js';
 import type {ScopeContext} from './provider-adapter.js';
 import {MirrorError} from './errors.js';
+import {ga4AdminWriteActions} from './ga4-admin-writes.js';
 
 /**
  * R2.5 M7 wave 1 (reads): the Google Analytics Admin API v1beta reads, through ga4_native_action. They are actions of the
@@ -39,6 +40,7 @@ export const ga4AdminReadActions: readonly string[] = ga4AdminReads.map(([action
 /** Operation help only (amcp_tool_help), not tools/list: a note every client would pay for on every connection is too costly for a one-read note (lead, 2026-12-07). */
 export const ga4OperationNotes: readonly string[] = Object.freeze([
   'The Measurement Protocol secret reads (admin_list_measurement_protocol_secrets, admin_get_measurement_protocol_secret) need a higher GA4 property role than read access. Google answers 403 "caller does not have permission" otherwise; AMCP gives the generic 403 advice because a bare 403 is never guessed.',
+  "Admin writes (admin_create_*, admin_update_*, admin_archive_*, admin_delete_* for custom dimensions, custom metrics, key events and conversion events, and admin_update_data_retention_settings) go through amcp_write prepare and execute only. They need the analytics.edit scope (a login with analytics.readonly alone must reconnect). A child must be one the property's own list returns. Key event and conversion event create, update and delete need spend_change_confirmed. Archive and delete cannot be undone (Google has no unarchive method and does not document that an archived custom dimension or metric frees its quota). Conversion events are deprecated by Google in favour of key events.",
 ]);
 
 /** The operation's schema with the Admin reads: the captured schema stays as it is, a copy is extended. */
@@ -47,7 +49,12 @@ export function extendGa4Tool(original: ToolDefinition): ToolDefinition {
     op = tool.operations?.find(o => o.operation === 'ga4_metadata_ops');
   if (op) {
     const properties = op.argumentsSchema.properties;
-    properties.action.enum.push(...ga4AdminReadActions);
+    properties.action.enum.push(...ga4AdminReadActions, ...ga4AdminWriteActions);
+    properties.updateMask = {
+      type: 'string',
+      description:
+        'Comma-separated top-level field names for an admin_update_* action. Only documented mutable fields; each must also be in request.',
+    };
     properties.action.description =
       'Captured Data API metadata actions plus AMCP admin_* reads of the Google Analytics Admin API v1beta.';
     properties.name = {

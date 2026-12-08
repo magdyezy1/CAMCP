@@ -14,6 +14,7 @@ import {
 import {gtmWorkflowKind, gtmWorkflowContracts} from './gtm-workflow-writes.js';
 import {analyticsScopes, appleScope, gtmWriteScopes, searchConsoleWriteScope} from './provider-grants.js';
 import {gtmWorkspaceKind, gtmWorkspaceContracts} from './gtm-workspace-writes.js';
+import {ga4AdminKind, ga4AdminWriteScopes} from './ga4-admin-writes.js';
 
 export const measurementWriteGateways = new Set([
   'ga4_native_action',
@@ -232,7 +233,9 @@ export function assertMeasurementWrite(p: CompiledRequest): void {
 export function assertMeasurementScopes(p: CompiledRequest, c: Connection): void {
   let scopes: string[] = [];
   if (p.gateway === 'google_search_console_native_action') scopes = [searchConsoleWriteScope];
-  if (p.gateway === 'ga4_native_action') scopes = [...analyticsScopes];
+  // R2.5 M7 (lead rule 7): an Admin API write needs analytics.edit or analytics, never analytics.readonly alone; the audience
+  // export and report task creations are Data API reads' siblings and keep either recorded Analytics scope.
+  if (p.gateway === 'ga4_native_action') scopes = ga4AdminKind(p) ? [...ga4AdminWriteScopes] : [...analyticsScopes];
   if (p.gateway === 'apple_ads_native_action') scopes = [appleScope];
   if (p.gateway === 'gtm_native_action') {
     const a = action(p),
@@ -468,7 +471,8 @@ export function measurementVerificationPhase(
   plan: CompiledRequest,
   state: JsonObject,
 ): 'verified' | 'pending' | 'failed' {
-  if (plan.gateway !== 'ga4_native_action') return 'verified';
+  // An Admin configuration row is no provider job: it has no phase, so a consistent read-back is the verification.
+  if (plan.gateway !== 'ga4_native_action' || plan.ga4AdminState) return 'verified';
   const phase = plan.path.includes('/reportTasks/') ? state.report_metadata?.state : state.state;
   if (phase === 'FAILED' || state.error_message || state.report_metadata?.error_message) return 'failed';
   if (phase === 'ACTIVE') return 'verified';

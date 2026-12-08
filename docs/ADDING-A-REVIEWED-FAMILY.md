@@ -279,7 +279,7 @@ review accepts against the vendor's own name for it, so a new route that creates
 
 ## Outside the registry
 
-Every reviewed family is registered: <!-- fact:reviewed_families -->185<!-- /fact --> today, listed by provider under
+Every reviewed family is registered: <!-- fact:reviewed_families -->186<!-- /fact --> today, listed by provider under
 [registered families](#registered-families). What stays in the lifecycle modules is gateway logic, which serves every
 request of a gateway rather than one family:
 
@@ -333,7 +333,7 @@ out until `AMCP_PROVIDERS` offers it.
 | Apple Ads | active | 2 | `apple_campaigns`, `apple_entities` |
 | Reddit | active | 2 | `reddit_classic`, `reddit_creatives` |
 | Display & Video 360 | active | 15 | `dv360_ad_assets`, `dv360_ad_group_targeting`, `dv360_advertiser_settings`, `dv360_advertiser_targeting`, `dv360_audience_edits`, `dv360_custom_bidding`, `dv360_custom_bidding_files`, `dv360_demand_gen_ad_groups`, `dv360_demand_gen_ads`, `dv360_inventory_source_groups`, `dv360_line_item_bulk_update`, `dv360_line_item_duplicate`, `dv360_line_item_targeting`, `dv360_lists`, `dv360_sdf_downloads` |
-| Google Analytics 4 | active | 1 | `ga4_export_jobs` |
+| Google Analytics 4 | active | 2 | `ga4_admin_config`, `ga4_export_jobs` |
 | Google Tag Manager | active | 3 | `gtm_entities`, `gtm_workflows`, `gtm_workspace` |
 | Google Search Console | active | 1 | `search_console_sites` |
 | Criteo | parked | 12 | `criteo_auction_line_items`, `criteo_audience_segments`, `criteo_bid_multipliers`, `criteo_budget_overrides`, `criteo_campaigns`, `criteo_catalog_requests`, `criteo_creatives`, `criteo_keywords`, `criteo_preferred_line_items`, `criteo_promoted_products`, `criteo_report_jobs`, `criteo_targeting` |

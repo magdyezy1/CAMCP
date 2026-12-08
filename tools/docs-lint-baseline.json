@@ -730,10 +730,22 @@
       "raised": [
         "reference_words 168738 → 168780"
       ]
+    },
+    {
+      "reason": "ga4_admin_config row in the generated reviewed-families table (1 word)",
+      "raised": [
+        "reference_words 168780 → 168781"
+      ]
+    },
+    {
+      "reason": "generated tables and counts for the ga4_admin_config family (1 family row, 13 ledger actions): +19 words",
+      "raised": [
+        "reference_words 168781 → 168800"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168780
+    "reference_words": 168800
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
