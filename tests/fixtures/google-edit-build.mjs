@@ -1,7 +1,9 @@
 // R2.5 M5 (r25-m5-google, L2-10): a synthetic Google customer for the atomic edit build and the spend and read-back rules around it.
-// It holds existing campaigns, budgets, ad groups, ads and asset groups by resource name (snake_case rows, as the other fixtures hold them),
-// answers every state read and read-back of one resource type with the rows of the names asked for, and applies a `googleAds:mutate` of
-// updates and removals all or nothing. `requests` counts every request it was sent, by kind. Every ID and name is synthetic.
+// It holds existing campaigns, budgets, ad groups, ad group ads, ads and asset groups by resource name (snake_case rows, as the other fixtures hold
+// them), answers every state read and read-back of one resource type with the rows of the names asked for (and a lookup of a resource by its name),
+// and applies a `googleAds:mutate` of creates, updates and removals all or nothing, a temporary name becoming the name Google allocates
+// (r25-google-ad-edits-mixed). The one-service `ads` and `adGroupAds` mutates validate and apply updates. `requests` counts every request it was
+// sent, by kind. Every ID and name is synthetic.
 import assert from 'node:assert/strict';
 import {Store} from '../../dist/src/store.js';
 import {Registry} from '../../dist/src/catalog.js';
@@ -23,11 +25,18 @@ const snakeKeys = v =>
           Object.entries(v).map(([k, x]) => [k.replace(/[A-Z]/g, c => '_' + c.toLowerCase()), snakeKeys(x)]),
         )
       : v;
+const camelKeys = v =>
+  Array.isArray(v)
+    ? v.map(camelKeys)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [camel(k), camelKeys(x)]))
+      : v;
 const keys = {
   campaign_budget_operation: ['campaignBudgets', 'campaign_budget', 'campaignBudgetResult'],
   campaign_operation: ['campaigns', 'campaign', 'campaignResult'],
   ad_group_operation: ['adGroups', 'ad_group', 'adGroupResult'],
   ad_group_ad_operation: ['adGroupAds', 'ad_group_ad', 'adGroupAdResult'],
+  ad_operation: ['ads', 'ad', 'adResult'],
   asset_group_operation: ['assetGroups', 'asset_group', 'assetGroupResult'],
 };
 const setPath = (target, path, value) => {
@@ -40,10 +49,26 @@ const leaves = (value, prefix = '') =>
   Object.entries(value).flatMap(([k, v]) =>
     v && typeof v === 'object' && !Array.isArray(v) ? leaves(v, prefix + k + '.') : [[prefix + k, v]],
   );
+/** The fields of `resource` a GAQL query selects (`campaign.name` of `campaign`: `name`), and the row cut to them, as Google answers a SELECT. */
+const selected = (query, resource) =>
+  (/^SELECT (.+?) FROM /.exec(query)?.[1] ?? '')
+    .split(',')
+    .map(f => f.trim())
+    .filter(f => f.startsWith(resource + '.'))
+    .map(f => f.slice(resource.length + 1));
+const only = (row, paths) => {
+  const out = {};
+  for (const p of paths) {
+    const value = p.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), row);
+    if (value !== undefined) setPath(out, p, value);
+  }
+  return out;
+};
 
 /**
  * `rows` maps a resource (`campaign`, `campaign_budget`, `ad_group`, `ad_group_ad`, `asset_group`) to {resourceName: row}. `reject` makes Google
  * refuse the mutate (nothing applied); `lose` answers the mutate with a lost connection after applying it. `tamper(resource, row)` changes what a read answers.
+ * `project` answers each read with the fields its SELECT names and no others, as Google does: two reads of one resource then hold different fields.
  */
 export function editCustomer({
   rows = {},
@@ -51,6 +76,7 @@ export function editCustomer({
   lose = false,
   short = false,
   tamper,
+  project = false,
   policy = {},
   ask_mode = 'spending',
 } = {}) {
@@ -84,6 +110,17 @@ export function editCustomer({
         return Response.json({results: [{customer: {id: account, currencyCode: 'USD', timeZone: 'UTC'}}]});
       const from = / FROM ([a-z_]+)/.exec(q)[1],
         names = [...q.matchAll(/'(customers\/[^']+)'/g)].map(m => m[1]);
+      // A lookup of resources by their own name (the name check of a create, and the lookup of an uncertain build): the live ones that bear it, as Google
+      // writes them (camelCase), which is how the lookup of an uncertain build reads them.
+      const byName = new RegExp(from + '\\.name IN \\(([^)]*)\\)').exec(q);
+      if (byName) {
+        const wanted = [...byName[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+        return Response.json({
+          results: Object.values(table[from] ?? {})
+            .filter(r => wanted.includes(r.name) && r.status !== 'REMOVED')
+            .map(row => ({[camel(from)]: camelKeys(row)})),
+        });
+      }
       // The live links of an asset group (the status filter of the query: ENABLED or PAUSED).
       if (from === 'asset_group_asset')
         return Response.json({
@@ -97,7 +134,7 @@ export function editCustomer({
           .map(n => {
             const row = {...table[from][n], ...(tamper?.(from, table[from][n]) ?? {})};
             return {
-              [camel(from)]: row,
+              [camel(from)]: project ? only(row, selected(q, from)) : row,
               // An ad group is read with its campaign's status beside it.
               ...(from === 'ad_group' ? {campaign: {status: table.campaign?.[row.campaign]?.status}} : {}),
               // An asset group is read with its campaign (channel, status, brand guideline mode).
@@ -114,6 +151,23 @@ export function editCustomer({
           const name = at('campaignBudgets', next++);
           table.campaign_budget ??= {};
           table.campaign_budget[name] = {resource_name: name, status: 'ENABLED', ...op.create};
+          return {resourceName: name};
+        }),
+      });
+    }
+    // The one-service mutates of an ad and of an ad group ad: validated, and an update applied.
+    const one = /\/(ads|adGroupAds):mutate$/.exec(path);
+    if (one) {
+      if (body.validate_only === true) {
+        requests.validate.push(body);
+        return Response.json({});
+      }
+      requests.mutate.push(body);
+      const [, resource] = keys[one[1] === 'ads' ? 'ad_operation' : 'ad_group_ad_operation'];
+      return Response.json({
+        results: body.operations.map(op => {
+          const {resource_name: name, ...record} = op.update;
+          for (const [p, value] of leaves(record)) setPath(table[resource][name], p, value);
           return {resourceName: name};
         }),
       });
@@ -164,9 +218,31 @@ export function editCustomer({
         return {assetGroupAssetResult: {resourceName: name}};
       }
       const key = Object.keys(op)[0],
-        [, resource, result] = keys[key],
-        inner = op[key],
-        name = inner.remove ?? inner.update.resource_name;
+        [collection, resource, result] = keys[key],
+        inner = op[key];
+      // A create: Google allocates the name, and a temporary name a later operation uses becomes it (r25-google-ad-edits-mixed).
+      if (inner.create) {
+        const real = v =>
+          typeof v === 'string' && temps.has(v)
+            ? temps.get(v)
+            : Array.isArray(v)
+              ? v.map(real)
+              : v && typeof v === 'object'
+                ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, real(x)]))
+                : v;
+        const {resource_name: temp, ...sent} = inner.create,
+          record = real(sent),
+          id = next++,
+          created =
+            collection === 'adGroupAds'
+              ? at(collection, record.ad_group.split('/').at(-1) + '~' + id)
+              : at(collection, id);
+        table[resource] ??= {};
+        table[resource][created] = {resource_name: created, status: 'ENABLED', ...record};
+        if (temp) temps.set(temp, created);
+        return {[result]: {resourceName: created}};
+      }
+      const name = inner.remove ?? inner.update.resource_name;
       if (inner.remove) table[resource][name] = {...table[resource][name], status: 'REMOVED'};
       else {
         const {resource_name: _, ...record} = inner.update;
@@ -243,6 +319,20 @@ export function existing({campaigns = 12, adGroups = 12, ads = 12} = {}) {
     };
   return out;
 }
+/**
+ * The existing ads themselves (AdService's `ad` resource, which an ad group ad holds), one for each ad group ad of `existing()`: `customers/123/ads/4001` is
+ * the ad of `customers/123/adGroupAds/3001~4001`. Responsive search ads, each with a final URL (r25-google-ad-edits-mixed).
+ */
+export function existingAds({ads = 12} = {}) {
+  const out = {ad: {}};
+  for (let i = 1; i <= ads; i++)
+    out.ad[at('ads', 4000 + i)] = {
+      resource_name: at('ads', 4000 + i),
+      type: 'RESPONSIVE_SEARCH_AD',
+      final_urls: ['https://example.test/old-' + i],
+    };
+  return out;
+}
 /** The update of one resource as a build takes it. */
 export const update = (key, name, record) => ({
   [key]: {
@@ -256,7 +346,8 @@ export const remove = (key, name) => ({[key]: {remove: name}});
 export const campaignName = i => at('campaigns', 2000 + i),
   budgetName = i => at('campaignBudgets', 1000 + i),
   adGroupName = i => at('adGroups', 3000 + i),
-  adName = i => at('adGroupAds', 3000 + i + '~' + (4000 + i));
+  adName = i => at('adGroupAds', 3000 + i + '~' + (4000 + i)),
+  adResourceName = i => at('ads', 4000 + i);
 /**
  * A Performance Max campaign (`status`) with one asset group (`groupStatus`) that links `headlines` headlines and the other minimums: 2 descriptions, a long
  * headline, a business name, a marketing image, a square image and a logo (asset 7001 to 7003 are the images, which exist). Names are synthetic.

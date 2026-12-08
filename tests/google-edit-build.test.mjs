@@ -90,16 +90,24 @@ test('a removal is read back as REMOVED, per ID, in the same request as the upda
   assert.equal(x.requests.search.length - before, 1, 'both ad group checks share one request');
   assert.equal(x.table.ad_group[adGroupName(2)].status, 'REMOVED');
 });
-test('a build that mixes creates with edits is refused, naming both routes, before any request', async t => {
+// r25-google-ad-edits-mixed (the owner's friction of 2026-12-08) changed this test, which was 'a build that mixes creates with edits is refused, naming
+// both routes, before any request' (drafter's call 4 of the M5 split): a request that creates and edits is one review and one request now
+// (tests/google-mixed-build.test.mjs holds the rest of it).
+test('a build that mixes creates with edits is one review and one request: both halves are applied together, and nothing is refused for mixing', async t => {
   const x = editCustomer({rows: existing()});
   t.after(() => x.store.close());
   const r = await x.prepare([
     update('campaign_operation', campaignName(1), {name: 'Renamed'}),
     {campaign_budget_operation: {create: {name: 'New', amount_micros: '1000000', delivery_method: 'STANDARD'}}},
   ]);
-  assertRefused(r, 'INVALID_GOOGLE_BUILD', {writes: x.requests.mutate.length, message: /create build.*edit build/});
-  assert.equal(r.error.details.operation, 1);
-  assert.equal(requestCount(x), 0, 'nothing sent');
+  assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
+  assert.equal(x.requests.mutate.length, 0, 'prepare writes nothing');
+  const done = await x.execute(r);
+  assert.equal(done.success, true, JSON.stringify(done).slice(0, 900));
+  assert.equal(x.requests.mutate.length, 1);
+  assert.equal(x.requests.mutate[0].mutate_operations.length, 2);
+  assert.equal(x.table.campaign[campaignName(1)].name, 'Renamed');
+  assert.ok(Object.values(x.table.campaign_budget).some(b => b.name === 'New'));
 });
 
 test('the refusals of an edit build: each is named by its operation, and nothing is sent', async t => {
