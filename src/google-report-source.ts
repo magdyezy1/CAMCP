@@ -75,7 +75,7 @@ export const googleReportSource: ReportSource = {
     'metrics.all_conversions',
     'metrics.all_conversions_value',
     'metrics.interactions',
-    'metrics.video_views',
+    'metrics.video_trueview_views',
     'metrics.engagements',
     'metrics.view_through_conversions',
   ],
@@ -134,7 +134,7 @@ export const googleReportSource: ReportSource = {
         clicks: value(m.clicks),
         conversions: value(m.conversions),
         conversion_value: value(m.conversionsValue),
-        video_views: value(m.videoViews),
+        video_views: value(m.videoTrueviewViews),
         engagements: value(m.engagements),
       },
     };

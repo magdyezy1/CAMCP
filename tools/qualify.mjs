@@ -71,6 +71,7 @@ export function profileStages(profile, {now} = {}) {
     gate('generate_feeds_check', ['tools/google-asset-set-fields.mjs', '--check']),
     gate('generate_cloudflare_check', ['tools/cloudflare-ranges.mjs', '--check']),
     gate('generate_bids_check', ['tools/google-bid-fields.mjs', '--check']),
+    gate('generate_gaql_check', ['tools/google-gaql-fields.mjs', '--check']),
     gate('report_check', ['dist/tools/report.js', '--check']),
     gate('contracts_check', ['dist/tools/generate-contracts.js', '--check']),
     gate('contracts_actions_check', ['dist/tools/action-contracts.js', '--check']),
