@@ -36,7 +36,11 @@
         "M16-spend-increase-percent-unchecked",
         "M17-spend-bid-cap-unchecked",
         "M30-writes-pause-ignored",
-        "M32-wire-contract-not-enforced"
+        "M32-wire-contract-not-enforced",
+        "M36-goal-graph-caller-input-accepts-unknown-goal",
+        "M37-goal-graph-default-switch-changes-unnamed-goal",
+        "M38-goal-graph-unnamed-config-level-decides",
+        "M40-conversion-action-unnamed-row-is-a-target"
       ],
       "live": [
         {"ref": "ACC-01", "what": "zero-spend live acceptance of the reviewed-write loop on an owner test account"},
@@ -69,7 +73,8 @@
         "M23-provider-double-exponent-refused",
         "M24-provider-rounding-half-up",
         "M25-provider-unit-divisor-ignored",
-        "M29-sheets-older-overwrites-newer"
+        "M29-sheets-older-overwrites-newer",
+        "M39-goal-graph-unnamed-rows-not-read-back"
       ],
       "live": [
         {"ref": "ACC-06", "what": "authorized read-only acceptance runs against provider accounts"},
@@ -104,7 +109,9 @@
         "M27-sheets-resend-inside-settle-window",
         "M28-sheets-never-resends",
         "M31-target-lock-wait-skipped",
-        "M33-sheets-schedule-withdrawal-ignored"
+        "M33-sheets-schedule-withdrawal-ignored",
+        "M34-portfolio-campaign-date-fields-v25",
+        "M35-goal-graph-state-row-uses-caller-input-check"
       ],
       "live": [
         {
