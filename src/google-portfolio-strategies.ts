@@ -53,6 +53,14 @@ function name(value: unknown): string {
     fail('Use an already-trimmed portfolio name of 1–255 UTF-8 bytes.');
   return value as string;
 }
+/**
+ * The name of a strategy Google returned (r25-google-rmf-fixes-2, 2026-12-10): text, kept as returned. `name` judges what a CALLER may send; a name Google
+ * holds that is not trimmed, or runs past 255 bytes in UTF-8 (a 130-letter Arabic name is 260), is Google's data, and the review never changes it.
+ */
+function returnedName(value: unknown): string {
+  if (typeof value !== 'string' || !value) incomplete('Google returned a portfolio strategy without a name.');
+  return value as string;
+}
 const account = (p: CompiledRequest) => {
   const id = p.accountId?.replaceAll('-', '');
   if (!id || !/^\d+$/.test(id)) fail('Select an exact Google Ads client customer.');
@@ -400,7 +408,7 @@ function strategy(p: CompiledRequest, row: JsonObject, currency: string): JsonOb
     incomplete('The portfolio identity or enabled status was not verified.');
   return {
     resourceName: rn,
-    name: name(row.name),
+    name: returnedName(row.name),
     status: row.status,
     type: row.type,
     currencyCode: currency,
@@ -445,7 +453,7 @@ async function snapshot(p: CompiledRequest, r: ReturnType<typeof reader>) {
     const rn = resource(p, row.resourceName);
     if (Object.hasOwn(inventory, rn) || row.status !== 'ENABLED' || row.id !== rn.split('/').at(-1))
       incomplete('Portfolio discovery returned duplicate, foreign or incomplete identities.');
-    inventory[rn] = {name: name(row.name)};
+    inventory[rn] = {name: returnedName(row.name)};
     if (targets.includes(rn)) {
       strategies[rn] = strategy(p, row, customer.currencyCode);
       counts[rn] = {all: nativeInt(row.campaignCount ?? '0'), current: nativeInt(row.nonRemovedCampaignCount ?? '0')};

@@ -839,6 +839,7 @@ test('the name a request sends is still judged as caller input, whatever other s
   try {
     f.seed('500');
     f.seed('501', {name: ' Padded name '});
+    f.seed('502', {name: 'Other CPA'});
     f.attach();
     for (const name of [' Padded name ', '', 'x'.repeat(256), 'Tabbed\tname'])
       assertRefused(
@@ -853,7 +854,7 @@ test('the name a request sends is still judged as caller input, whatever other s
     );
     // A name another strategy holds is still taken, as returned.
     assertRefused(
-      await f.prepare([{update: {resourceName: rn(), name: 'Client CPA'}, updateMask: 'name'}]),
+      await f.prepare([{update: {resourceName: rn(), name: 'Other CPA'}, updateMask: 'name'}]),
       'INVALID_PORTFOLIO_STRATEGY',
       {writes: f.writes, message: /unique/},
     );
