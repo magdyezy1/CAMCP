@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {conversionActivityFixture} from './fixtures/google-conversion-activity-data.mjs';
+import {googleRecipeGoalsData} from './fixtures/google-recipe-goals-data.mjs';
 
 // MSR-02: Google Ads conversion goals as a read-only Measurement task. The synthetic transport serves only selected
 // account GAQL searches; it has no event, mutation or other-customer route.
@@ -163,4 +164,35 @@ test('MSR-02 refusals happen before any provider request', async t => {
   assert.equal(out.success, false);
   assert.equal(out.error.code, 'CONNECTION_REQUIRED');
   assert.equal(f.data.requests.length, 0, 'an account not granted to the login is never read');
+});
+
+// r25-google-rmf-fixes-2 (2026-12-10): a goal Google returns as UNKNOWN~GOOGLE_HOSTED (field report RMF C.65) refused the whole read; it is now one row of it,
+// reported as Google returned it and marked, and no other row is joined to it by equality.
+test('MSR-02 a goal Google returns as UNKNOWN is reported as returned and marked, and the configuration stays complete', async t => {
+  const rows = googleRecipeGoalsData(),
+    unknown = {
+      resourceName: 'customers/' + rows.customer.id + '/customerConversionGoals/UNKNOWN~GOOGLE_HOSTED',
+      category: 'UNKNOWN',
+      origin: 'GOOGLE_HOSTED',
+      biddable: true,
+    },
+    f = fixture(t, {data: {goals: [rows.goal('PURCHASE', true), unknown]}}),
+    out = await f.goals();
+  assert.equal(out.success, true, JSON.stringify(out));
+  assert.equal(out.data.complete, true, JSON.stringify(out.data.error));
+  assert.equal(out.data.dependency_statuses.account_default_conversion_goals, 'ready');
+  assert.equal(out.data.dependency_statuses.primary_conversion_actions, 'ready');
+  assert.deepEqual(
+    out.data.goals.find(g => g.category === 'UNKNOWN'),
+    {
+      resource_name: unknown.resourceName,
+      category: 'UNKNOWN',
+      origin: 'GOOGLE_HOSTED',
+      biddable: true,
+      unrecognized: true,
+      matching_primary_actions: null,
+    },
+  );
+  assert.equal(out.data.summary.unrecognized_goals, 1);
+  assert.equal(out.data.provider_mutations, 0);
 });

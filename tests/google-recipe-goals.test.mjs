@@ -548,3 +548,259 @@ test('a failed provider diagnostic remains unknown without returning its raw bod
   assert.doesNotMatch(JSON.stringify(proof(out)), /synthetic-private-diagnostic/);
   assert.equal(f.attempts(), 2);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Package r25-google-rmf-fixes-2 (2026-12-10). A live account listed the goal UNKNOWN~GOOGLE_HOSTED (field report RMF C.65, which r25-google-rmf-fixes
+// answered in the conversion goal and action reviews), and this read-only inspection refused the whole account for it. The pinned v25 document says of
+// a category "UNKNOWN: Used for return value only. Represents value unknown in this version." and of an origin "UNKNOWN: The conversion origin is not
+// known in this version."; proto3 JSON leaves a default (UNSPECIFIED) out of a row. Such a row is Google's data: it is listed as Google returned it and
+// marked, it is never joined to another row by equality (an UNKNOWN is not known to be another UNKNOWN), and every other row is inspected as before.
+// Every ID is synthetic.
+const account = googleConversionBrief.account_id,
+  goalOf = (category, origin, biddable) => ({
+    resourceName: `customers/${account}/customerConversionGoals/${category ?? 'UNSPECIFIED'}~${origin ?? 'UNSPECIFIED'}`,
+    ...(category === undefined ? {} : {category}),
+    ...(origin === undefined ? {} : {origin}),
+    biddable,
+  }),
+  unknownGoal = goalOf('UNKNOWN', 'GOOGLE_HOSTED', true),
+  d = googleRecipeGoalsData(),
+  /** An action Google lists with a category or origin this API version cannot name. */
+  unnamedAction = (id, primary = true, category = 'UNKNOWN', origin = 'GOOGLE_HOSTED') => ({
+    ...d.action(id, category, primary),
+    origin,
+  }),
+  purchaseGoal = `customers/${account}/customerConversionGoals/PURCHASE~WEBSITE`;
+
+test('a goal Google returns as UNKNOWN~GOOGLE_HOSTED is listed as returned and marked, and every other row is inspected as before', async t => {
+  const f = fixture(t, {goals: [d.goal('PURCHASE', true), d.goal('SUBMIT_LEAD_FORM', false), unknownGoal]}),
+    out = await f.call(),
+    p = proof(out);
+  assert.equal(out.success, true, JSON.stringify(out));
+  assert.equal(p.complete, true, JSON.stringify(p.error));
+  assert.equal(p.error, undefined);
+  assert.equal(dependency(out, 'account_default_conversion_goals').status, 'ready');
+  assert.equal(dependency(out, 'primary_conversion_actions').status, 'ready');
+  assert.deepEqual(
+    [p.summary.goals, p.summary.biddable_goals, p.summary.matching_primary_actions, p.summary.unknown_primary_flags],
+    [3, 2, 1, 0],
+  );
+  assert.deepEqual(
+    [p.summary.unrecognized_goals, p.summary.unrecognized_actions, p.summary.unverified_primary_links],
+    [1, 0, 0],
+  );
+  const rows = Object.fromEntries(p.goals.map(g => [g.resource_name, g]));
+  assert.deepEqual(rows[unknownGoal.resourceName], {
+    resource_name: unknownGoal.resourceName,
+    category: 'UNKNOWN',
+    origin: 'GOOGLE_HOSTED',
+    biddable: true,
+    unrecognized: true,
+    matching_primary_actions: null,
+  });
+  assert.equal(rows[purchaseGoal].matching_primary_actions, 1);
+  assert.equal(Object.hasOwn(rows[purchaseGoal], 'unrecognized'), false, 'a row AMCP can name is unmarked, as before');
+  assert.match(p.meaning, /UNVERIFIED/);
+  assert.equal(p.provider_mutations, 0);
+  assert.equal(p.source_references.length, 6);
+});
+
+test('a goal or action whose category or origin Google leaves out is listed the same way, with null for what it did not return', async t => {
+  const noCategory = goalOf(undefined, 'WEBSITE', true),
+    action = d.action('9', 'PURCHASE', true),
+    f = fixture(t, {
+      goals: [d.goal('PURCHASE', true), noCategory],
+      actions: [d.action('1', 'PURCHASE', true), (delete action.category, action)],
+    }),
+    out = await f.call(),
+    p = proof(out);
+  assert.equal(p.complete, true, JSON.stringify(p.error));
+  assert.deepEqual(
+    p.goals.find(g => g.resource_name === noCategory.resourceName),
+    {
+      resource_name: noCategory.resourceName,
+      category: null,
+      origin: 'WEBSITE',
+      biddable: true,
+      unrecognized: true,
+      matching_primary_actions: null,
+    },
+  );
+  assert.deepEqual(
+    p.unrecognized_actions.map(a => [
+      a.resource_name,
+      a.category,
+      a.origin,
+      a.status,
+      a.primary_for_goal,
+      a.unrecognized,
+    ]),
+    [[action.resourceName, null, 'WEBSITE', 'ENABLED', true, true]],
+  );
+  // The one action AMCP can name is the only primary action: the other cannot be joined to a goal by a category it does not have.
+  assert.deepEqual(
+    p.primary_actions.map(a => a.resource_name),
+    ['customers/123/conversionActions/1'],
+  );
+  assert.equal(dependency(out, 'primary_conversion_actions').status, 'ready');
+});
+
+test('a goal and an action that are both UNKNOWN are never joined by equality: the link is UNVERIFIED, neither ready nor blocked', async t => {
+  const cases = [
+    // [name, goals, actions, primary_conversion_actions, unverified links, matching primary actions]
+    ['both UNKNOWN~GOOGLE_HOSTED', [unknownGoal], [unnamedAction('7')], 'unknown', 1, 0],
+    [
+      'a primary flag Google leaves out',
+      [unknownGoal],
+      [{...unnamedAction('7'), primaryForGoal: undefined}],
+      'unknown',
+      1,
+      0,
+    ],
+    [
+      'only the origin is UNKNOWN on both',
+      [goalOf('PURCHASE', 'UNKNOWN', true)],
+      [unnamedAction('7', true, 'PURCHASE', 'UNKNOWN')],
+      'unknown',
+      1,
+      0,
+    ],
+    // A named goal beside it changes nothing about the unnamed pair; an enabled primary action AMCP can name beside it is the verified match.
+    ['a named goal beside it', [d.goal('PURCHASE', true), unknownGoal], [unnamedAction('7')], 'unknown', 1, 0],
+    [
+      'a verified primary action beside it',
+      [d.goal('PURCHASE', true), unknownGoal],
+      [d.action('1', 'PURCHASE', true), unnamedAction('7')],
+      'ready',
+      1,
+      1,
+    ],
+    // What cannot be the same value is not a link: a name this version knows is never an UNKNOWN, and a secondary action serves no goal.
+    ['a named goal only', [d.goal('PURCHASE', true)], [unnamedAction('7')], 'blocked', 0, 0],
+    ['a goal that is not biddable', [goalOf('UNKNOWN', 'GOOGLE_HOSTED', false)], [unnamedAction('7')], 'blocked', 0, 0],
+    ['a secondary action', [unknownGoal], [unnamedAction('7', false)], 'blocked', 0, 0],
+    ['a hidden action', [unknownGoal], [{...unnamedAction('7'), status: 'HIDDEN'}], 'blocked', 0, 0],
+    [
+      'an origin that is named on one side',
+      [goalOf('PURCHASE', 'UNKNOWN', true)],
+      [unnamedAction('7', true, 'PURCHASE', 'WEBSITE')],
+      'blocked',
+      0,
+      0,
+    ],
+  ];
+  for (const [name, goals, actions, primary, links, matching] of cases) {
+    const f = fixture(t, {goals, actions}),
+      out = await f.call(),
+      p = proof(out);
+    assert.equal(p.complete, true, name + ': ' + JSON.stringify(p.error));
+    assert.equal(dependency(out, 'primary_conversion_actions').status, primary, name);
+    assert.equal(p.summary.unverified_primary_links, links, name);
+    assert.equal(p.summary.matching_primary_actions, matching, name);
+    assert.ok(
+      p.primary_actions.every(a => !a.unrecognized),
+      name + ': an unnamed action is never listed as a primary action that matches',
+    );
+    assert.match(p.meaning, /UNVERIFIED/, name);
+    if (primary === 'blocked')
+      assert.ok(
+        out.data.blockers.some(b => b.code === 'GOOGLE_PRIMARY_ACTIONS_UNAVAILABLE'),
+        name,
+      );
+    else assert.ok(!out.data.blockers.some(b => b.code === 'GOOGLE_PRIMARY_ACTIONS_UNAVAILABLE'), name);
+  }
+});
+
+test('the review says in words that a link through a row this API version cannot name is UNVERIFIED, and invents no blocker for it', async t => {
+  const f = fixture(t, {goals: [unknownGoal], actions: [unnamedAction('7')]}),
+    out = await f.call(),
+    primary = dependency(out, 'primary_conversion_actions');
+  assert.equal(out.success, true, JSON.stringify(out));
+  assert.equal(primary.status, 'unknown');
+  assert.match(primary.meaning, /cannot name/);
+  assert.match(primary.meaning, /UNVERIFIED/);
+  assert.equal(primary.evidence.summary.unverified_primary_links, 1);
+  assert.equal(dependency(out, 'account_default_conversion_goals').status, 'ready');
+  assert.ok(!out.data.blockers.some(b => /^GOOGLE_(BIDDABLE_GOALS|PRIMARY_ACTIONS)_UNAVAILABLE$/.test(b.code)));
+  // An account with no such row reads as it always did: no new key, no new sentence.
+  const plain = await fixture(t).call();
+  assert.doesNotMatch(dependency(plain, 'primary_conversion_actions').meaning, /UNVERIFIED/);
+  for (const key of ['unrecognized_goals', 'unrecognized_actions', 'unverified_primary_links'])
+    assert.equal(Object.hasOwn(proof(plain).summary, key), false, key);
+  assert.equal(Object.hasOwn(proof(plain), 'unrecognized_actions'), false);
+});
+
+test('a row AMCP cannot name is still refused when it is malformed, duplicated, out of scope or not what its own name says', async t => {
+  const own = `customers/${account}/customerConversionGoals/`;
+  assert.equal(
+    proof(await fixture(t, {goals: [unknownGoal], actions: [unnamedAction('7')]}).call())?.complete,
+    true,
+    'the control',
+  );
+  for (const options of [
+    {goals: [{...unknownGoal, resourceName: own + 'UNKNOWN~WEBSITE'}]},
+    {goals: [{...unknownGoal, resourceName: own + 'GOOGLE_HOSTED~UNKNOWN'}]},
+    {goals: [{...unknownGoal, resourceName: 'customers/999/customerConversionGoals/UNKNOWN~GOOGLE_HOSTED'}]},
+    {goals: [{...unknownGoal, resourceName: own + 'UNKNOWN~GOOGLE_HOSTED/1'}]},
+    {goals: [unknownGoal, unknownGoal]},
+    {goals: [{...unknownGoal, biddable: 'true'}]},
+    {goals: [{...unknownGoal, biddable: null}]},
+    {goals: [{...unknownGoal, category: 5}]},
+    {goals: [{...unknownGoal, descriptiveName: 'unselected'}]},
+    // A word outside the pinned contract is no value Google can return for this version.
+    {goals: [goalOf('NOT_A_CATEGORY', 'WEBSITE', true)]},
+    {goals: [goalOf('PURCHASE', 'NOT_AN_ORIGIN', true)]},
+    {actions: [{...unnamedAction('7'), category: 'NOT_A_CATEGORY'}]},
+    {actions: [{...unnamedAction('7'), origin: 5}]},
+    {actions: [{...unnamedAction('7'), status: 'UNKNOWN'}]},
+    {actions: [{...unnamedAction('7'), ownerCustomer: 'customers/999'}]},
+    {actions: [{...unnamedAction('7'), primaryForGoal: 'true'}]},
+    {actions: [{...unnamedAction('7'), name: ' '}]},
+    {actions: [{...unnamedAction('7'), resourceName: `customers/${account}/conversionActions/0`}]},
+    {actions: [unnamedAction('7'), unnamedAction('7')]},
+    {actions: [{...unnamedAction('7'), type: 'WEBPAGE'}]},
+  ]) {
+    const f = fixture(t, options),
+      out = await f.call(),
+      p = proof(out);
+    assert.equal(out.success, true, JSON.stringify(out));
+    assert.equal(p?.complete, false, JSON.stringify(options));
+    assert.equal(p?.error?.code, 'GOOGLE_GOAL_INSPECTION_INVALID', JSON.stringify(options));
+    assert.equal(p?.goals, undefined);
+    assert.equal(dependency(out, 'account_default_conversion_goals').status, 'unknown');
+    assert.equal(dependency(out, 'primary_conversion_actions').status, 'unknown');
+  }
+});
+
+test('a row AMCP cannot name that changes between the two reads is a change of the configuration, not an invalid row', async t => {
+  for (const [resource, key, change] of [
+    [
+      'customer_conversion_goal',
+      'customerConversionGoal',
+      row => (row.category === 'UNKNOWN' ? {...row, biddable: false} : row),
+    ],
+    [
+      'conversion_action',
+      'conversionAction',
+      row => (row.category === 'UNKNOWN' ? {...row, primaryForGoal: false} : row),
+    ],
+  ]) {
+    const f = fixture(t, {
+        goals: [d.goal('PURCHASE', true), unknownGoal],
+        actions: [d.action('1', 'PURCHASE', true), unnamedAction('7')],
+        transform: args => {
+          if (args.resource === resource && args.pass === 2 && args.page === 0)
+            args.envelope.results = args.envelope.results.map(r => ({[key]: change(r[key])}));
+        },
+      }),
+      out = await f.call();
+    assert.equal(out.success, true, JSON.stringify(out));
+    assert.equal(proof(out)?.complete, false);
+    assert.equal(proof(out)?.error?.code, 'GOOGLE_GOAL_INSPECTION_CHANGED', resource);
+    assert.equal(proof(out)?.goals, undefined);
+  }
+  // The state the two reads agree on carries the row: its hash moves when the row does.
+  const hash = async biddable =>
+    proof(await fixture(t, {goals: [d.goal('PURCHASE', true), {...unknownGoal, biddable}]}).call()).state_hash;
+  assert.notEqual(await hash(true), await hash(false));
+});
