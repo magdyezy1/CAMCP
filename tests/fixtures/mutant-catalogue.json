@@ -264,6 +264,62 @@
       "find": "if (!schedule.is_active || (schedule.definition_version ?? 0) !== (r.schedule_version ?? 0)) throw new MirrorError('JOB_CANCELLED'",
       "replace": "if (false) throw new MirrorError('JOB_CANCELLED'",
       "tests": ["tests/sheets-authority.test.mjs"]
+    },
+    {
+      "id": "M34-portfolio-campaign-date-fields-v25",
+      "guards": "r25-google-rmf-fixes (RMF M.96, M.97): the portfolio state read selects only fields v25 has; campaign.start_date and campaign.end_date made Google refuse every portfolio update",
+      "file": "src/google-portfolio-strategies.ts",
+      "find": "'start_date_time',",
+      "replace": "'start_date',",
+      "tests": ["tests/google-portfolio-strategies.test.ts"]
+    },
+    {
+      "id": "M35-goal-graph-state-row-uses-caller-input-check",
+      "guards": "r25-google-rmf-fixes (RMF C.65): a goal row Google returns is read with the state-row name check; the caller-input check refused UNKNOWN~GOOGLE_HOSTED as if the caller had named it",
+      "file": "src/google-conversion-goals.ts",
+      "find": "const name = stateName(p, row.resourceName, kind),",
+      "replace": "const name = rn(p, row.resourceName, kind),",
+      "tests": ["tests/google-conversion-goals.test.ts", "tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M36-goal-graph-caller-input-accepts-unknown-goal",
+      "guards": "r25-google-rmf-fixes (RMF C.65): a request that names a goal as UNKNOWN or UNSPECIFIED is still refused as caller input",
+      "file": "src/google-conversion-goals.ts",
+      "find": ".filter(v => v !== 'UNSPECIFIED' && v !== 'UNKNOWN')",
+      "replace": ".filter(v => v !== 'UNSPECIFIED')",
+      "tests": ["tests/google-conversion-goals.test.ts"]
+    },
+    {
+      "id": "M37-goal-graph-default-switch-changes-unnamed-goal",
+      "guards": "r25-google-rmf-fixes (RMF C.65): a switch to the account default that would change a campaign goal AMCP cannot name is refused naming it",
+      "file": "src/google-conversion-goals.ts",
+      "find": "if (g.biddable !== source.biddable)",
+      "replace": "if (false)",
+      "tests": ["tests/google-conversion-goals.test.ts"]
+    },
+    {
+      "id": "M38-goal-graph-unnamed-config-level-decides",
+      "guards": "r25-google-rmf-fixes (RMF C.65): a request whose effect depends on a goal configuration level AMCP cannot name is refused naming it",
+      "file": "src/google-conversion-goals.ts",
+      "find": "if (unrecognizedRow('conversionGoalCampaignConfigs', c))",
+      "replace": "if (false)",
+      "tests": ["tests/google-conversion-goals.test.ts"]
+    },
+    {
+      "id": "M39-goal-graph-unnamed-rows-not-read-back",
+      "guards": "r25-google-rmf-fixes (RMF C.65): the read-back shows every row AMCP cannot name unchanged, and a change to one is not a pass",
+      "file": "src/google-conversion-goals.ts",
+      "find": "if (!unrecognizedRow(collection, row))",
+      "replace": "if (true)",
+      "tests": ["tests/google-conversion-goals.test.ts"]
+    },
+    {
+      "id": "M40-conversion-action-unnamed-row-is-a-target",
+      "guards": "r25-google-rmf-fixes (RMF C.65): a conversion action AMCP cannot name is refused as a target by a rule of the goal graph that names it",
+      "file": "src/google-conversion-actions.ts",
+      "find": "if (row && unrecognizedRow('conversionActions', row))",
+      "replace": "if (false)",
+      "tests": ["tests/google-conversion-actions.test.ts"]
     }
   ]
 }
