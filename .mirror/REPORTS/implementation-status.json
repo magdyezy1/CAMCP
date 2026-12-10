@@ -27,10 +27,10 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 622,
+      "modules": 623,
       "write_path_codes": 551,
-      "documented_codes": 377,
-      "family_codes": 130,
+      "documented_codes": 378,
+      "family_codes": 129,
       "listed_codes": 44,
       "missing_gateways": [],
       "undeclared_codes": [],
