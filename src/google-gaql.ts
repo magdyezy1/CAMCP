@@ -13,7 +13,9 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * message and which a value, not which message Google refuses, so the rule is the one the public v23 field tables bear out (they list the
  * values under every message that holds one, and never the message, except `keyword_plan.forecast_period`, which the table of the
  * generator lists): a message with no field, or only lists, a list of messages, and a filter or an ordering on a message are left to
- * Google. The table is generated from the pinned Discovery document
+ * Google. Which field is selectable is Google's answer per resource, which the document does not give: the fields of the bidding schemes of a campaign
+ * are the one place this module holds Google's own list (below), and a field of them that Google does not list as selectable on campaign is refused
+ * in SELECT as Google answers it (r25-google-rmf-fixes-3, RMF M.98 again, 2026-12-10). The table is generated from the pinned Discovery document
  * (tools/google-gaql-fields.mjs, generated/google-ads-gaql-fields.json), never read from `.mirror/` at run time. It lists every
  * field of every resource, `metrics` and `segments`, and a field is looked up in the schema of its own first name, so a
  * related resource's fields (`SELECT campaign.name FROM ad_group`) are legal. The table is a superset of what GAQL selects, so a
@@ -167,18 +169,47 @@ function holdsValue(table: FieldTable, id: number, held: number[] = [id]): boole
 const refusedMessage = (table: FieldTable, w: Extract<Walk, {kind: 'ok'}>) =>
   w.end > 0 && !table.selectable_messages.includes(w.path) && holdsValue(table, w.end);
 /**
- * The selectable fields under the message a path names (r25-google-rmf-fixes-2, RMF M.98, 2026-12-10): its values and its lists of messages, and the same
- * inside each message it holds one of, so that a reader that has only a path (the mask of an update) can read it without selecting the message,
- * which Google refuses. A message with no field of its own gives []. Undefined for a path that is no message to read through: a value, a list of messages
- * (Google selects it as it is), a message the table lists as selectable (`keyword_plan.forecast_period`), a path the table lacks, or a bare resource.
- * A message that holds itself is entered once.
- * shortcut: a field the pinned text calls mutate-only or input-only (ImageAsset.data, MediaBundleAsset.data, YouTubeVideoUpload.video_title and
- * video_description) is listed like any other, as the table cannot tell it apart; upgrade when a read names a message that holds one.
+ * Which fields of a campaign Google lets a query select under its bidding schemes (r25-google-rmf-fixes-3, RMF M.98 again, the owner's showcase run on 057fa493,
+ * 2026-12-10). The Discovery document lists every field of a message, and selectability is per resource: the state read of `update_mask: maximize_conversions`
+ * selected `campaign.maximize_conversions.cpc_bid_ceiling_micros` and `.cpc_bid_floor_micros`, and Google answered HTTP 400 PROHIBITED_FIELD_IN_SELECT_CLAUSE,
+ * because they are fields of `bidding_strategy` and not of `campaign`. This is Google's own list, the lead's reading of the v25 field reference of campaign
+ * (https://developers.google.com/google-ads/api/fields/v25/campaign, fetched 2026-12-10): each field below has its own "Selectable: True" line there, and
+ * manual_cpm, manual_cpv, manual_cpa and target_cpv are empty messages the page marks selectable, so they are selected whole. The page says nothing general about
+ * the fields of a message, so a field of the document that the page does not list, under these schemes or any other message, is never selected on this evidence:
+ * the fields of `maximize_conversions` and `maximize_conversion_value` that no section of the page lists are the four Google refuses (the first two seen live).
+ * A test pins every row (tests/google-gaql-messages.test.mjs), and each of the sixteen schemes of src/google-state-reads.ts has one.
  */
-export function gaqlMessageLeaves(path: string): string[] | undefined {
-  const table = fieldTable(),
-    w = path.includes('.') ? walk(path, table) : undefined;
-  if (w?.kind !== 'ok' || w.end <= 0 || table.selectable_messages.includes(w.path)) return undefined;
+const campaignScheme = (scheme: string, ...fields: string[]) => fields.map(field => 'campaign.' + scheme + '.' + field);
+const campaignSelectable: ReadonlySet<string> = new Set([
+  ...campaignScheme('maximize_conversions', 'target_cpa_micros'),
+  ...campaignScheme('maximize_conversion_value', 'target_roas'),
+  ...campaignScheme('target_cpa', 'target_cpa_micros', 'cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'),
+  ...campaignScheme('target_roas', 'target_roas', 'cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'),
+  ...campaignScheme('target_spend', 'target_spend_micros', 'cpc_bid_ceiling_micros'),
+  ...campaignScheme('manual_cpc', 'enhanced_cpc_enabled'),
+  ...campaignScheme('target_impression_share', 'location', 'location_fraction_micros', 'cpc_bid_ceiling_micros'),
+  ...campaignScheme('commission', 'commission_rate_micros'),
+  ...campaignScheme('percent_cpc', 'cpc_bid_ceiling_micros', 'enhanced_cpc_enabled'),
+  ...campaignScheme('target_cpm', 'target_frequency_goal.target_count'),
+  ...campaignScheme('fixed_cpm', 'goal'),
+  ...campaignScheme('target_cpc', 'target_cpc_micros'),
+]);
+const campaignSelectedWhole: ReadonlySet<string> = new Set(
+  ['manual_cpm', 'manual_cpv', 'manual_cpa', 'target_cpv'].map(scheme => 'campaign.' + scheme),
+);
+const campaignRefused: ReadonlySet<string> = new Set([
+  ...campaignScheme('maximize_conversions', 'cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'),
+  ...campaignScheme('maximize_conversion_value', 'cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'),
+]);
+
+type MessageWalk = Extract<Walk, {kind: 'ok'}>;
+/** The message a path names, or undefined for a path that is no message to read through: a value, a list of messages (Google selects it as it is), a message the table lists as selectable (`keyword_plan.forecast_period`), a path the table lacks, or a bare resource. */
+function messageAt(table: FieldTable, path: string): MessageWalk | undefined {
+  const w = path.includes('.') ? walk(path, table) : undefined;
+  return w?.kind === 'ok' && w.end > 0 && !table.selectable_messages.includes(w.path) ? w : undefined;
+}
+/** Every value and every list of messages the table holds under a message, and the same inside each message it holds one of; a message that holds itself is entered once. */
+function leavesUnder(table: FieldTable, w: MessageWalk): string[] {
   const out: string[] = [],
     enter = (at: string, id: number, held: number[]) => {
       for (const [name, next] of Object.entries(table.messages[id - 1]!))
@@ -187,6 +218,37 @@ export function gaqlMessageLeaves(path: string): string[] | undefined {
     };
   enter(w.path, w.end, [w.end]);
   return out;
+}
+/** What a read through a message selects: the message itself where the evidence lists it whole, else the fields under it that the evidence lists. */
+const readThrough = (table: FieldTable, w: MessageWalk): string[] =>
+  campaignSelectedWhole.has(w.path) ? [w.path] : leavesUnder(table, w).filter(leaf => campaignSelectable.has(leaf));
+
+/**
+ * The fields a reader that has only a path (the mask of an update, src/google-state-reads.ts) selects to read the message the path names, without selecting the
+ * message, which Google refuses (r25-google-rmf-fixes-2, RMF M.98, 2026-12-10): the values and the lists of messages under it, and the same inside each message it
+ * holds one of, that the evidence above lists as selectable on its resource (r25-google-rmf-fixes-3). A message nothing is listed for gives [], never a field
+ * without evidence that Google allows it on that resource; a message the evidence lists whole gives itself. Undefined for a path that is no message to read
+ * through (see `messageAt`). A message that holds itself is entered once.
+ */
+export function gaqlMessageLeaves(path: string): string[] | undefined {
+  const table = fieldTable(),
+    w = messageAt(table, path);
+  return w && readThrough(table, w);
+}
+
+/**
+ * What a read through a path leaves out, which the review says it does not read (r25-google-rmf-fixes-3): the fields the table holds under the message that
+ * `gaqlMessageLeaves` does not give, or, for a field Google refuses on campaign, the field itself. [] for anything read as it is.
+ */
+export function gaqlUnreadLeaves(path: string): string[] {
+  const table = fieldTable(),
+    w = messageAt(table, path);
+  if (w) {
+    const read = readThrough(table, w);
+    return leavesUnder(table, w).filter(leaf => !read.includes(leaf));
+  }
+  const leaf = path.includes('.') ? walk(path, table) : undefined;
+  return leaf?.kind === 'ok' && campaignRefused.has(leaf.path) ? [leaf.path] : [];
 }
 
 const closeNames = (name: string, candidates: string[]) => nameCandidates(name, candidates).did_you_mean as string[];
@@ -231,7 +293,10 @@ function absent(clause: GaqlClause, path: string, w: Extract<Walk, {kind: 'absen
   };
 }
 
-/** One message that holds a value in SELECT: Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE (field report RMF M.98); its fields are what a query selects. */
+/**
+ * One message that holds a value in SELECT: Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE (field report RMF M.98); its fields are what a query selects.
+ * The fix names only fields Google lists as selectable on that resource (r25-google-rmf-fixes-3: it suggested the two the live prepare was refused for), or none.
+ */
 function selectedMessage(path: string, v: string): GaqlFinding {
   const leaves = gaqlMessageLeaves(path) ?? [];
   return {
@@ -244,7 +309,27 @@ function selectedMessage(path: string, v: string): GaqlFinding {
       ' is a message of Google Ads ' +
       v +
       ', not a value, and Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE to a message in SELECT.',
-    fix: 'Select a field of it, such as ' + leaves.slice(0, 3).join(', ') + '.',
+    fix:
+      'Select a field of it' +
+      (leaves.length
+        ? ', such as ' + leaves.slice(0, 3).join(', ')
+        : ', one the Google Ads ' + v + ' field reference lists as selectable') +
+      '.',
+  };
+}
+/** One campaign field that Google does not list as selectable on campaign (r25-google-rmf-fixes-3, RMF M.98 again): Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE, as the live prepare was answered. */
+function refusedLeaf(path: string, v: string): GaqlFinding {
+  return {
+    severity: 'error',
+    rule: 'PROHIBITED_FIELD_IN_SELECT_CLAUSE',
+    clause: 'SELECT',
+    field: show(path),
+    message:
+      show(path) +
+      ' is not a field of Google Ads ' +
+      v +
+      ' that a query selects on campaign, and Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE.',
+    fix: 'Leave it out of SELECT: Google lists it as selectable on bidding_strategy, not on campaign.',
   };
 }
 
@@ -284,6 +369,7 @@ export function checkGaql(query: string): GaqlCheck {
       if (w.kind === 'root') add(unmapped(w.name, clause, table));
       else if (w.kind === 'absent') add(absent(clause, path, w, v));
       else if (w.kind === 'ok' && clause === 'SELECT' && refusedMessage(table, w)) add(selectedMessage(path, v));
+      else if (w.kind === 'ok' && clause === 'SELECT' && campaignRefused.has(w.path)) add(refusedLeaf(path, v));
       else if (w.kind === 'value')
         add({
           severity: 'error',

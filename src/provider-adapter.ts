@@ -2136,6 +2136,13 @@ export interface WriteReviewHooks {
    * where the provider documents the statuses: none of the others does.
    */
   accountNotices?(plan: CompiledRequest, state: readonly unknown[]): JsonObject[] | undefined;
+  /**
+   * What the provider's own state reads (`snapshots`) leave out of the review (r25-google-rmf-fixes-3, RMF M.98 again: Google's reads select only the fields it holds
+   * evidence for under a mask that names a message, so the before value of the rest is not read): notices ({effect, reason, next_action?}, as an impact's `notices`),
+   * or undefined. src/write-impact.ts adds them as it adds `accountNotices`, and only for a request whose state is read by `snapshots` itself, never by a family's own
+   * (src/write-snapshots.ts); a notice reads nothing, refuses nothing and asks for no flag. Stateless, from the request alone, and total: undefined for any it cannot read.
+   */
+  snapshotNotices?(plan: CompiledRequest): JsonObject[] | undefined;
   // A long request's parts under one approval (src/write-groups.ts splittableBatch).
   /**
    * The record list a request's payload is split along into parts of 25 under one approval (Google Ads' operations,

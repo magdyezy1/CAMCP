@@ -86,7 +86,7 @@ import {
   googleRemovesUnusedBudgets,
   validateGooglePausedParents,
 } from './google-paused-parents.js';
-import {googleReferencedBudget, googleStateReads} from './google-state-reads.js';
+import {googleReferencedBudget, googleStateReadNotices, googleStateReads} from './google-state-reads.js';
 import {googleBatch as googleReadBatch} from './google-batched-reads.js';
 import {googleClone, googleCloneSelection, googleCloneShrinkAdvice} from './google-campaign-clone.js';
 import {composeGoogleBuild} from './google-atomic-builds.js';
@@ -1150,6 +1150,8 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
     batch: googleBatch,
     // A mutation's state reads: its targets, the customer of a create, and each existing parent.
     snapshots: googleStateReads,
+    // What those reads leave out of a mask that names a message, said in the review (r25-google-rmf-fixes-3, RMF M.98 again).
+    snapshotNotices: googleStateReadNotices,
     prerequisites(plan: CompiledRequest, values: unknown[]) {
       // A Standard Shopping tree edit has its own state check (its ad group and campaign, the whole tree); a unit it creates
       // under a serving ad group is that review's activation, which the owner's switch decides, not a targeting write that

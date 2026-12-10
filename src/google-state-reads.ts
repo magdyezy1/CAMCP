@@ -7,7 +7,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {ReferencedMoney, StateReadBuilder} from './provider-adapter.js';
 import {normalizeAccount} from './account-id.js';
 import {googleAdsCustomers} from './google-version.js';
-import {gaqlMessageLeaves} from './google-gaql.js';
+import {gaqlMessageLeaves, gaqlUnreadLeaves} from './google-gaql.js';
 import {object, fail, snake} from './write-common.js';
 
 /** The resources of the mutations above that have a name of their own (an ad group ad and a criterion have none: they are named by what they hold). */
@@ -16,7 +16,8 @@ const hasName = new Set(['asset', 'campaign', 'ad_group', 'campaign_budget', 'ad
 /**
  * The bidding schemes of a campaign (r25-google-rmf-fixes-2, 2026-12-10, field report RMF M.98): the messages of `campaign` that are also
  * members of `campaign.bidding_strategy_type`, in upper case, in the pinned v25 document (a test compares this list with it). A mask path that names one is read with `campaign.bidding_strategy_type`, which says which scheme the campaign has; a scheme that
- * is an empty message has no other field to say it.
+ * is an empty message has no other field to say it. Each has a row of the evidence of which of its fields Google lists as selectable on campaign (src/google-gaql.ts; a test pins
+ * that all sixteen are covered).
  */
 export const campaignBiddingSchemes: ReadonlySet<string> = new Set([
   'commission',
@@ -37,24 +38,46 @@ export const campaignBiddingSchemes: ReadonlySet<string> = new Set([
   'target_spend',
 ]);
 
+/** The resource each mutate collection of the reads below writes. */
+const stateResources: Readonly<Record<string, string>> = {
+  assets: 'asset',
+  campaigns: 'campaign',
+  adGroups: 'ad_group',
+  adGroupAds: 'ad_group_ad',
+  campaignBudgets: 'campaign_budget',
+  ads: 'ad',
+  assetGroups: 'asset_group',
+  campaignCriteria: 'campaign_criterion',
+  adGroupCriteria: 'ad_group_criterion',
+};
+/** A path of an update mask is a dotted name: nothing else is read, or said of. */
+const maskName = /^[A-Za-z][A-Za-z0-9_.]*$/;
+
+/**
+ * What the state read selects for one path of an update mask (r25-google-rmf-fixes-3, RMF M.98 again). A path that names a message is read through the fields the
+ * repository holds Google's own selectable list for (the bidding schemes of a campaign, src/google-gaql.ts) and, for a bidding scheme, through
+ * `campaign.bidding_strategy_type`, which says which scheme the campaign has (an empty scheme has no field to say it): Google refuses the message itself in SELECT
+ * (RMF M.98, PROHIBITED_FIELD_IN_SELECT_CLAUSE), and a field it does not list as selectable on the resource (`campaign.maximize_conversions.cpc_bid_ceiling_micros`)
+ * in the same way. A message nothing is listed for gives no field at all, and so does a field Google refuses on campaign: the review reads the base fields of the
+ * target and says that the before value is not read (`googleStateReadNotices`). A value, a list of messages and a field inside a message are read as they are.
+ */
+function maskFields(resource: string, path: string): string[] {
+  const full = resource + '.' + path,
+    inside = gaqlMessageLeaves(full);
+  if (inside)
+    return resource === 'campaign' && campaignBiddingSchemes.has(path)
+      ? [...inside, 'campaign.bidding_strategy_type']
+      : inside;
+  return gaqlUnreadLeaves(full).length ? [] : [full];
+}
+
 export function googleStateReads(plan: CompiledRequest, base: StateReadBuilder): CompiledRequest[] {
   const id = normalizeAccount(plan.gateway, plan.accountId!),
     body = object(plan.body);
-  const kind = plan.path.match(/\/([^/]+):mutate$/)?.[1],
-    map: Record<string, string> = {
-      assets: 'asset',
-      campaigns: 'campaign',
-      adGroups: 'ad_group',
-      adGroupAds: 'ad_group_ad',
-      campaignBudgets: 'campaign_budget',
-      ads: 'ad',
-      assetGroups: 'asset_group',
-      campaignCriteria: 'campaign_criterion',
-      adGroupCriteria: 'ad_group_criterion',
-    };
-  if (!kind || !map[kind])
+  const kind = plan.path.match(/\/([^/]+):mutate$/)?.[1];
+  if (!kind || !Object.hasOwn(stateResources, kind))
     fail('WRITE_CONTRACT_UNAVAILABLE', 'This Google mutation has no implemented state-read contract.');
-  const resource = map[kind]!,
+  const resource = stateResources[kind!]!,
     snapshots: CompiledRequest[] = [],
     // The name of what the request edits is read with it (R2.5 r25-approval-fields, the owner's friction report B6): the review's summary line names the object.
     fields = new Set([resource + '.resource_name', ...(hasName.has(resource) ? [resource + '.name'] : [])]),
@@ -71,15 +94,10 @@ export function googleStateReads(plan: CompiledRequest, base: StateReadBuilder):
       const mask = op.update_mask ?? op.updateMask;
       if (typeof mask !== 'string' || !mask) fail('MISSING_UPDATE_MASK', 'Updates require an explicit field mask.');
       for (const f of mask.split(',')) {
-        if (!/^[A-Za-z][A-Za-z0-9_.]*$/.test(f)) fail('INVALID_UPDATE_MASK', 'Invalid field mask.');
-        // A mask path that names a message (`maximize_conversions`) is read through the fields of the message: Google refuses the message itself in
-        // SELECT (RMF M.98, 2026-12-10, PROHIBITED_FIELD_IN_SELECT_CLAUSE). A scheme with no field of its own is read through its discriminator alone;
-        // a value, a list of messages and a field inside a message are read as they are.
-        const path = snake(f),
-          inside = gaqlMessageLeaves(resource + '.' + path);
-        for (const leaf of inside ?? [resource + '.' + path]) fields.add(leaf);
-        if (inside && resource === 'campaign' && campaignBiddingSchemes.has(path))
-          fields.add('campaign.bidding_strategy_type');
+        if (!maskName.test(f)) fail('INVALID_UPDATE_MASK', 'Invalid field mask.');
+        // A mask path that names a message (`maximize_conversions`) is read through the fields of it that Google lists as selectable on the resource, never the
+        // message (RMF M.98, 2026-12-10, PROHIBITED_FIELD_IN_SELECT_CLAUSE), and a field Google refuses on the resource is not selected (maskFields).
+        for (const leaf of maskFields(resource, snake(f))) fields.add(leaf);
         // A campaign moved to another shared budget: the amount of the budget it leaves, beside the amount of the one it moves to (read below).
         if (resource === 'campaign' && snake(f) === 'campaign_budget')
           for (const budget of ['resource_name', 'amount_micros']) fields.add('campaign_budget.' + budget);
@@ -147,6 +165,44 @@ export function googleStateReads(plan: CompiledRequest, base: StateReadBuilder):
     }
   if (!snapshots.length) fail('WRITE_CONTRACT_UNAVAILABLE', 'Each operation must contain create, update or remove.');
   return snapshots;
+}
+
+/**
+ * What the reads above leave out of a review, said in words (r25-google-rmf-fixes-3, RMF M.98 again; the provider's `writes.snapshotNotices`): a mask path that names
+ * a message is read only through the fields Google lists as selectable on the resource, and a message nothing is listed for, or a field Google refuses on campaign,
+ * is not read, so the before state shows no value for it. One notice for the whole request, naming each such field once (a message nothing is listed for by its path,
+ * not by the many fields it holds), or undefined when the reads leave nothing out. It reads nothing, refuses nothing and asks for no flag. Total: any request that
+ * is no update of a kind these reads serve has none.
+ */
+export function googleStateReadNotices(plan: CompiledRequest): JsonObject[] | undefined {
+  const kind = plan.path.match(/\/([^/]+):mutate$/)?.[1],
+    operations = object(plan.body).operations;
+  if (!kind || !Object.hasOwn(stateResources, kind) || !Array.isArray(operations)) return undefined;
+  const resource = stateResources[kind]!,
+    left = new Set<string>();
+  for (const op of operations) {
+    const update = object(op),
+      mask = update.update ? (update.update_mask ?? update.updateMask) : undefined;
+    for (const f of typeof mask === 'string' ? mask.split(',') : []) {
+      if (!maskName.test(f)) continue;
+      const full = resource + '.' + snake(f),
+        unread = gaqlUnreadLeaves(full);
+      if (unread.length) for (const name of gaqlMessageLeaves(full)?.length === 0 ? [full] : unread) left.add(name);
+    }
+  }
+  return left.size
+    ? [
+        {
+          effect: 'before_value_not_read',
+          reason:
+            'The review reads no before value for ' +
+            [...left].join(', ') +
+            ': Google refuses a read that selects a field it does not list as selectable on that resource, and AMCP selects only fields it holds that evidence for (the bidding schemes of a campaign). The update is not held back.',
+          next_action:
+            'To see what the update replaces there, read the fields Google lists under it with a Google Ads search before approving.',
+        },
+      ]
+    : undefined;
 }
 
 /**

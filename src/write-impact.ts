@@ -35,16 +35,23 @@ export const withNotices = (provider: string, impact: JsonObject | undefined, no
 /**
  * r25-live63-fixes item 3: the notices the provider draws from the account row the review already read (`writes.accountNotices`) join the impact
  * whatever made it, a family, the provider or an active campaign. They ride the impact's `notices`, which src/write-review.ts shows beside the
- * review's other reasons; they ask for no flag and add no request.
+ * review's other reasons; they ask for no flag and add no request. So do the notices of what the provider's own state reads leave out
+ * (`writes.snapshotNotices`, r25-google-rmf-fixes-3), asked only where those reads answered (`ownReads`): a family that reads the state itself (src/write-snapshots.ts)
+ * leaves out what it leaves out, not what the provider's reads do.
  */
 function withAccountNotices(
   plan: CompiledRequest,
   state: unknown[],
   impact: JsonObject | undefined,
+  ownReads: boolean,
 ): JsonObject | undefined {
   const provider = providerOf(plan.gateway),
-    notices = providerHooks(plan.gateway)?.writes?.accountNotices?.(plan, state);
-  return provider && notices?.length ? withNotices(provider.id, impact, notices) : impact;
+    writes = providerHooks(plan.gateway)?.writes,
+    notices = [
+      ...(writes?.accountNotices?.(plan, state) ?? []),
+      ...(ownReads ? (writes?.snapshotNotices?.(plan) ?? []) : []),
+    ];
+  return provider && notices.length ? withNotices(provider.id, impact, notices) : impact;
 }
 
 /** What a reviewed write changes beyond its target: a family's impact first, then its provider's; undefined for none. */
@@ -65,5 +72,6 @@ export function writeImpact(
     plan,
     state,
     !active ? existing : existing ? {...existing, may_affect_serving: true, serving_disclosure: active.effect} : active,
+    !family?.snapshots,
   );
 }
