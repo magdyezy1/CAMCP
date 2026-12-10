@@ -28,6 +28,10 @@ export interface Resource {
   upgradedTargeting?: unknown;
   /** An ad group's type. */
   type?: string;
+  /** A campaign's `bidding_strategy_type`, as the search returns it (r25-google-rmf-fixes-2, RMF M.98). */
+  biddingStrategyType?: string;
+  /** Other fields of a campaign row a search may return, by their GAQL names (`'maximize_conversions.target_cpa_micros': '5000000'`). */
+  row?: JsonObject;
 }
 /** An existing ad of the customer: its status and ad group, as a search of ad_group_ad returns them (r25-field-pausedspend's enable edits). */
 export interface AdGroupAd {
@@ -132,6 +136,8 @@ export function googleResponder(options: Pick<GoogleWorldOptions, 'world' | 'val
           campaign_budget: 'customers/123/campaignBudgets/1',
           advertising_channel_type: c.channel,
           'demand_gen_campaign_settings.upgraded_targeting': c.upgradedTargeting,
+          bidding_strategy_type: c.biddingStrategyType,
+          ...c.row,
         }
       );
     }

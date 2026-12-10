@@ -617,6 +617,26 @@ for (const profile of ['legacy', 'v2']) {
   );
 }
 
+test('a query that selects a message is refused with the rule, the field and the clause, and nothing is sent (RMF M.98)', async t => {
+  const x = setup();
+  t.after(() => x.store.close());
+  const r = await search(x, 'SELECT campaign.id, campaign.maximize_conversions FROM campaign');
+  assertRefused(r, 'INVALID_ARGUMENT', {
+    message:
+      /^The query has a problem that Google Ads refuses, so AMCP did not send it\. campaign\.maximize_conversions is a message of Google Ads v25/,
+  });
+  assert.equal(r.error.details.field, 'campaign.maximize_conversions');
+  assert.equal(r.error.details.clause, 'SELECT');
+  assert.deepEqual(r.error.details.gaql_issues.map(triple), [
+    ['PROHIBITED_FIELD_IN_SELECT_CLAUSE', 'SELECT', 'campaign.maximize_conversions'],
+  ]);
+  assert.equal(x.sent.length, 0, 'the refused query made no request');
+  // Its fields are no problem: the same query with them is sent.
+  const fine = await search(x, 'SELECT campaign.id, campaign.maximize_conversions.target_cpa_micros FROM campaign');
+  assert.equal(fine.success, true, JSON.stringify(fine).slice(0, 300));
+  assert.equal(x.sent.length, 1);
+});
+
 test('the same refusal for the native search action and for searchStream', async t => {
   const x = setup(() => Response.json([{results: rows}]));
   t.after(() => x.store.close());
@@ -743,7 +763,10 @@ test('the five owner examples agree with the pinned document itself, not only wi
   assert.ok('campaignBudget' in campaign);
 });
 
-test('every top-level field of every v25 resource, of metrics and of segments is accepted', () => {
+// r25-google-rmf-fixes-2 (RMF M.98, 2026-12-10): Google refuses a single message in SELECT (PROHIBITED_FIELD_IN_SELECT_CLAUSE) and selects a list of
+// messages, so the property of this test is kept for every field Google can select and made stricter for the rest: a field the document gives a
+// `$ref` is refused, one by one, as that rule.
+test('every top-level field of every v25 resource, of metrics and of segments is accepted unless it is one message, which is refused in SELECT', () => {
   const sets = Object.keys(pinned)
     .filter(name => name.startsWith(prefix + 'Resources__'))
     .map(name => [gaqlName(snake(lowerFirst(name.slice((prefix + 'Resources__').length)))), pinned[name], null]);
@@ -751,10 +774,16 @@ test('every top-level field of every v25 resource, of metrics and of segments is
     ['metrics', pinned[prefix + 'Common__Metrics'], 'campaign'],
     ['segments', pinned[prefix + 'Common__Segments'], 'campaign'],
   );
-  let total = 0;
+  let total = 0,
+    messages = 0;
   for (const [root, schema, from] of sets) {
-    const names = Object.keys(schema.properties ?? {}).map(p => root + '.' + snake(p));
-    total += names.length;
+    const fields = Object.entries(schema.properties ?? {}).map(([key, property]) => [
+        root + '.' + snake(key),
+        !!property.$ref,
+      ]),
+      names = fields.filter(([, message]) => !message).map(([name]) => name),
+      single = fields.filter(([, message]) => message).map(([name]) => name);
+    total += fields.length;
     const r = checkGaql('SELECT ' + names.join(', ') + ' FROM ' + (from ?? root));
     const bad = [...r.issues, ...r.warnings.filter(w => w.rule === BAD || w.rule === UNMAPPED)];
     assert.deepEqual(
@@ -762,8 +791,21 @@ test('every top-level field of every v25 resource, of metrics and of segments is
       [],
       root,
     );
+    // Twenty at a time: a query reports at most 25 findings of one kind.
+    for (let i = 0; i < single.length; i += 20) {
+      const chunk = single.slice(i, i + 20);
+      assert.deepEqual(
+        checkGaql('SELECT ' + chunk.join(', ') + ' FROM ' + (from ?? root)).issues.map(f => f.rule + ' ' + f.field),
+        chunk.map(name => 'PROHIBITED_FIELD_IN_SELECT_CLAUSE ' + name),
+        root,
+      );
+      messages += chunk.length;
+    }
   }
-  assert.ok(sets.length >= 250 && total >= 2000, sets.length + ' roots, ' + total + ' fields');
+  assert.ok(
+    sets.length >= 250 && total >= 2000 && messages >= 300,
+    sets.length + ' roots, ' + total + ' fields, ' + messages + ' messages',
+  );
 });
 
 // A synthetic document, small but for the hundred resources the generator wants, to show what the generator does with it.
@@ -795,11 +837,12 @@ test('the generator builds a message graph in snake_case, with a shared message 
   const campaign = messages[roots.campaign - 1];
   assert.deepEqual(Object.keys(campaign), ['google_analytics_4_settings', 'name', 'network_settings', 'tags']);
   assert.equal(campaign.name, 0, 'a value has no message');
-  assert.ok(campaign.network_settings > 0);
-  assert.equal(campaign.tags, campaign.google_analytics_4_settings, 'a message reached twice is one entry');
+  assert.ok(campaign.network_settings > 0, 'one message is its index');
+  assert.ok(campaign.tags < 0, 'a list of messages is the negative of the index of its message');
+  assert.equal(-campaign.tags, campaign.google_analytics_4_settings, 'a message reached twice is one entry');
   assert.deepEqual(messages[campaign.network_settings - 1], {target_search: 0});
-  const tag = messages[campaign.tags - 1];
-  assert.equal(tag.parent, campaign.tags, 'a message that holds itself points at itself');
+  const tag = messages[campaign.google_analytics_4_settings - 1];
+  assert.equal(tag.parent, campaign.google_analytics_4_settings, 'a message that holds itself points at itself');
   assert.equal(
     JSON.stringify(gaqlFieldTable(miniDocument(), 'v25')),
     JSON.stringify({roots, messages}),
