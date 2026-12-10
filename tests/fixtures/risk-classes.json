@@ -77,7 +77,17 @@
         "M29-sheets-older-overwrites-newer",
         "M39-goal-graph-unnamed-rows-not-read-back",
         "M44-goal-inspection-unnamed-rows-joined-by-equality",
-        "M45-goal-inspection-unverified-link-reads-as-blocked"
+        "M45-goal-inspection-unverified-link-reads-as-blocked",
+        "M53-review-summary-ratio-field-said-in-the-money-unit",
+        "M54-ratio-field-converted-to-an-amount-of-money",
+        "M55-goal-inspection-link-to-bidding-not-said-unverified",
+        "M56-recipe-dependency-link-to-bidding-not-said-unverified",
+        "M57-conversion-action-google-filled-field-excused-on-an-update",
+        "M59-conversion-action-field-the-request-set-excused-as-google-filled",
+        "M61-conversion-action-missing-account-goal-of-a-new-pair-passes",
+        "M62-conversion-action-unnamed-rows-not-read-back",
+        "M66-state-read-notice-for-a-family-owned-state-read",
+        "M67-state-read-leaves-a-before-value-unsaid"
       ],
       "live": [
         {"ref": "ACC-06", "what": "authorized read-only acceptance runs against provider accounts"},
@@ -122,7 +132,15 @@
         "M47-conversion-action-returned-window-judged-as-caller-input",
         "M49-change-history-unknown-row-refuses-the-read",
         "M50-portfolio-returned-name-judged-as-caller-name",
-        "M51-legacy-creative-read-selects-the-ad-types-as-messages"
+        "M51-legacy-creative-read-selects-the-ad-types-as-messages",
+        "M52-change-history-empty-changed-fields-refuses-the-read",
+        "M58-conversion-action-google-filled-field-fails-a-create",
+        "M60-conversion-action-new-pair-goals-not-expected-as-added",
+        "M63-gaql-campaign-leaf-without-evidence-is-read",
+        "M64-gaql-campaign-leaf-not-listed-as-selectable-passes-the-validator",
+        "M65-state-read-selects-a-leaf-google-refuses-on-campaign",
+        "M68-gaql-empty-bidding-scheme-not-selected-whole",
+        "M69-state-read-bidding-scheme-without-its-discriminator"
       ],
       "live": [
         {

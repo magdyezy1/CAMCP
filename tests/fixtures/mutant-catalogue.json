@@ -339,9 +339,9 @@
     },
     {
       "id": "M43-state-read-mask-message-selected-whole",
-      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF M.98: a mask path that names a message is read through its fields, never as the message",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10), moved into maskFields by r25-google-rmf-fixes-3: RMF M.98: a mask path that names a message is read through its fields, never as the message",
       "file": "src/google-state-reads.ts",
-      "find": "inside = gaqlMessageLeaves(resource + '.' + path)",
+      "find": "inside = gaqlMessageLeaves(full)",
       "replace": "inside = undefined",
       "tests": ["tests/google-message-masks.test.ts", "tests/google-gaql-messages.test.mjs"]
     },
@@ -408,6 +408,150 @@
       "find": "responsiveAdFields.flatMap(([type, fields]) => fields.map(field => `ad_group_ad.ad.${type}.${field}`))",
       "replace": "['ad_group_ad.ad.responsive_search_ad', 'ad_group_ad.ad.responsive_display_ad']",
       "tests": ["tests/google-gaql-messages.test.mjs"]
+    },
+    {
+      "id": "M52-change-history-empty-changed-fields-refuses-the-read",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): a change Google returns with an empty changedFields (a creation or a removal) is read as no changed path, not as one empty path that refuses the whole read",
+      "file": "src/google-change-history.ts",
+      "find": "typeof changed === 'string' && changed !== ''",
+      "replace": "typeof changed === 'string'",
+      "tests": ["tests/google-change-history.test.mjs"]
+    },
+    {
+      "id": "M53-review-summary-ratio-field-said-in-the-money-unit",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): a ratio field (a ROAS target, a bid modifier) is never given its platform's money unit in a review line",
+      "file": "src/review-summary.ts",
+      "find": "money && !ratioField(leaf) && isAmount(r.new)",
+      "replace": "money && isAmount(r.new)",
+      "tests": ["tests/review-summary-changes.test.mjs"]
+    },
+    {
+      "id": "M54-ratio-field-converted-to-an-amount-of-money",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): a ratio field is no amount of money on any platform: readableAmount gives none, which the review line and the approval card both rely on",
+      "file": "src/budget-units.ts",
+      "find": "ratioField(field) ||",
+      "replace": "",
+      "tests": ["tests/review-summary-changes.test.mjs"]
+    },
+    {
+      "id": "M55-goal-inspection-link-to-bidding-not-said-unverified",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): the goal inspection says that the link of a goal or action AMCP cannot name to bidding or reporting is UNVERIFIED, not only its join to other rows",
+      "file": "src/google-goal-inspection.ts",
+      "find": "The link of each such row to bidding or reporting is UNVERIFIED too.",
+      "replace": "",
+      "tests": ["tests/google-recipe-goals.test.mjs"]
+    },
+    {
+      "id": "M56-recipe-dependency-link-to-bidding-not-said-unverified",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): the recipe dependency check says that the link of a goal or action AMCP cannot name to bidding or reporting is UNVERIFIED",
+      "file": "src/recipe-eligibility.ts",
+      "find": "The link of each such row to bidding or reporting is UNVERIFIED too.",
+      "replace": "",
+      "tests": ["tests/google-recipe-goals.test.mjs"]
+    },
+    {
+      "id": "M57-conversion-action-google-filled-field-excused-on-an-update",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): only a create excuses a field Google filled and the request did not set; on an update the same field stays a difference",
+      "file": "src/google-conversion-actions.ts",
+      "find": "filled = created ? Object.entries(returned)",
+      "replace": "filled = true ? Object.entries(returned)",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M58-conversion-action-google-filled-field-fails-a-create",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): RMF C.65: a field Google fills on a create (phoneCallDurationSeconds 60 on a WEBPAGE) is reported as google_filled and does not make the read-back inconclusive",
+      "file": "src/google-conversion-actions.ts",
+      "find": "filled = created ? Object.entries(returned).filter(([k]) => !Object.hasOwn(expected, k)) : []",
+      "replace": "filled = []",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M59-conversion-action-field-the-request-set-excused-as-google-filled",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): a field the request set must still equal what Google holds on a create; only a field it did not set is Google's own",
+      "file": "src/google-conversion-actions.ts",
+      "find": ".filter(([k]) => !Object.hasOwn(expected, k))",
+      "replace": ".filter(([k]) => true)",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M60-conversion-action-new-pair-goals-not-expected-as-added",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): RMF C.65: the account goal and campaign goals Google adds for a category and origin the account had no goal for are that create's expected side effects, not a difference",
+      "file": "src/google-conversion-actions.ts",
+      "find": "if (!Object.values(prior.goals.customerConversionGoals).some((g) => pair(g) === key)) {",
+      "replace": "if (false) {",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M61-conversion-action-missing-account-goal-of-a-new-pair-passes",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): the account goal of a category and origin a create introduced must exist: its absence is not a pass",
+      "file": "src/google-conversion-actions.ts",
+      "find": "report(accountName, accountGoal, { kind: 'account_goal' });",
+      "replace": "",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M62-conversion-action-unnamed-rows-not-read-back",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): the action read-back shows each goal or action AMCP cannot name as it was read, and a change to one is not a pass (the code the goal family uses)",
+      "file": "src/google-conversion-actions.ts",
+      "find": "checks.push(...unrecognizedRowChecks(prior, actual, normalize));",
+      "replace": "",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M63-gaql-campaign-leaf-without-evidence-is-read",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): RMF M.98 again: a message is read only through the fields the pinned v25 campaign field reference lists as selectable, never through every Discovery leaf",
+      "file": "src/google-gaql.ts",
+      "find": "leavesUnder(table, w).filter(leaf => campaignSelectable.has(leaf))",
+      "replace": "leavesUnder(table, w)",
+      "tests": ["tests/google-gaql-messages.test.mjs", "tests/google-message-masks.test.ts"]
+    },
+    {
+      "id": "M64-gaql-campaign-leaf-not-listed-as-selectable-passes-the-validator",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): RMF M.98 again: a campaign leaf Google does not list as selectable on campaign is refused in SELECT as Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE",
+      "file": "src/google-gaql.ts",
+      "find": "clause === 'SELECT' && campaignRefused.has(w.path)",
+      "replace": "clause === 'SELECT' && false",
+      "tests": ["tests/google-gaql-messages.test.mjs", "tests/google-gaql-guard.test.ts"]
+    },
+    {
+      "id": "M65-state-read-selects-a-leaf-google-refuses-on-campaign",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): RMF M.98 again: a mask path that names a leaf Google refuses on campaign is not selected by the state read (the review says its before value is not read)",
+      "file": "src/google-state-reads.ts",
+      "find": "return gaqlUnreadLeaves(full).length ? [] : [full];",
+      "replace": "return [full];",
+      "tests": ["tests/google-message-masks.test.ts", "tests/google-gaql-messages.test.mjs"]
+    },
+    {
+      "id": "M66-state-read-notice-for-a-family-owned-state-read",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): the before_value_not_read notice of the provider's own state reads is asked only where no family reads the state itself",
+      "file": "src/write-impact.ts",
+      "find": "...(ownReads ? (writes?.snapshotNotices?.(plan) ?? []) : [])",
+      "replace": "...(writes?.snapshotNotices?.(plan) ?? [])",
+      "tests": ["tests/google-gaql-messages.test.mjs"]
+    },
+    {
+      "id": "M67-state-read-leaves-a-before-value-unsaid",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): a mask path whose before value the state read leaves out is said in a before_value_not_read notice, never silently",
+      "file": "src/google-state-reads.ts",
+      "find": "if (unread.length)",
+      "replace": "if (false)",
+      "tests": ["tests/google-message-masks.test.ts", "tests/google-gaql-messages.test.mjs"]
+    },
+    {
+      "id": "M68-gaql-empty-bidding-scheme-not-selected-whole",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): manual_cpm, manual_cpv, manual_cpa and target_cpv are empty messages the v25 campaign field reference lists as selectable, so a read selects each whole",
+      "file": "src/google-gaql.ts",
+      "find": "campaignSelectedWhole.has(w.path) ? [w.path] :",
+      "replace": "",
+      "tests": ["tests/google-gaql-messages.test.mjs"]
+    },
+    {
+      "id": "M69-state-read-bidding-scheme-without-its-discriminator",
+      "guards": "r25-google-rmf-fixes-3 (2026-12-10): a mask path that names a bidding scheme is read with campaign.bidding_strategy_type, which says which scheme the campaign has",
+      "file": "src/google-state-reads.ts",
+      "find": "? [...inside, 'campaign.bidding_strategy_type']",
+      "replace": "? inside",
+      "tests": ["tests/google-message-masks.test.ts", "tests/google-gaql-messages.test.mjs"]
     }
   ]
 }

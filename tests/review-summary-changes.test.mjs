@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {googleReconcileFixture} from './helpers/google-reconcile-fixture.mjs';
 import {applyExecutionRisk} from '../dist/src/execution-risk.js';
 import {normalizeAccount} from '../dist/src/scope.js';
+import {ratioField, readableAmount} from '../dist/src/budget-units.js';
 import {reviewSummary} from '../dist/src/review-summary.js';
 
 /**
@@ -328,6 +329,34 @@ test('a ratio field (a ROAS target, a bid modifier) is not said in the money uni
   assert.deepEqual(
     mixed.money.map(m => [m.field.split('/').at(-1), m.native_unit]),
     [['cpc_bid_ceiling_micros', 'micros']],
+  );
+});
+
+// The same guard sits in readableAmount, which the approval card calls too (src/plan-approval.ts): a platform that counts the account currency, and Meta with its currency
+// offset, never turn a ratio into an amount of money either, while an amount through the same call still converts.
+test('readableAmount gives no amount for a ratio field on any platform, and an amount still converts', () => {
+  for (const gateway of [
+    'google_ads_native_action',
+    'microsoft_ads_native_action',
+    'linkedin_native_action',
+    'apple_ads_native_action',
+    'meta_native_action',
+  ])
+    for (const [field, native] of [
+      ['target_roas', '3000000'],
+      ['bidModifier', '3'],
+      ['roas_average_floor', '10000'],
+    ])
+      assert.equal(readableAmount(gateway, field, native, 'USD'), undefined, gateway + ' ' + field);
+  assert.deepEqual(readableAmount('microsoft_ads_native_action', 'DailyBudget', '12.5', 'USD'), {
+    amount: '12.50',
+    unit: 'account currency',
+    currency: 'USD',
+  });
+  assert.equal(readableAmount('meta_native_action', 'daily_budget', '10000', 'USD')?.amount, '100.00');
+  assert.deepEqual(
+    [ratioField('daily_budget'), ratioField('TargetRoas'), ratioField('target_roas')],
+    [false, true, true],
   );
 });
 
