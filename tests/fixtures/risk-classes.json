@@ -40,7 +40,8 @@
         "M36-goal-graph-caller-input-accepts-unknown-goal",
         "M37-goal-graph-default-switch-changes-unnamed-goal",
         "M38-goal-graph-unnamed-config-level-decides",
-        "M40-conversion-action-unnamed-row-is-a-target"
+        "M40-conversion-action-unnamed-row-is-a-target",
+        "M48-conversion-action-caller-click-window-range-widened"
       ],
       "live": [
         {"ref": "ACC-01", "what": "zero-spend live acceptance of the reviewed-write loop on an owner test account"},
@@ -74,7 +75,9 @@
         "M24-provider-rounding-half-up",
         "M25-provider-unit-divisor-ignored",
         "M29-sheets-older-overwrites-newer",
-        "M39-goal-graph-unnamed-rows-not-read-back"
+        "M39-goal-graph-unnamed-rows-not-read-back",
+        "M44-goal-inspection-unnamed-rows-joined-by-equality",
+        "M45-goal-inspection-unverified-link-reads-as-blocked"
       ],
       "live": [
         {"ref": "ACC-06", "what": "authorized read-only acceptance runs against provider accounts"},
@@ -111,7 +114,14 @@
         "M31-target-lock-wait-skipped",
         "M33-sheets-schedule-withdrawal-ignored",
         "M34-portfolio-campaign-date-fields-v25",
-        "M35-goal-graph-state-row-uses-caller-input-check"
+        "M35-goal-graph-state-row-uses-caller-input-check",
+        "M41-gaql-message-with-a-value-allowed-in-select",
+        "M42-gaql-documented-selectable-message-refused",
+        "M43-state-read-mask-message-selected-whole",
+        "M46-goal-inspection-unknown-category-refuses-the-read",
+        "M47-conversion-action-returned-window-judged-as-caller-input",
+        "M49-change-history-unknown-row-refuses-the-read",
+        "M50-portfolio-returned-name-judged-as-caller-name"
       ],
       "live": [
         {
