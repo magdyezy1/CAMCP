@@ -121,7 +121,8 @@
         "M46-goal-inspection-unknown-category-refuses-the-read",
         "M47-conversion-action-returned-window-judged-as-caller-input",
         "M49-change-history-unknown-row-refuses-the-read",
-        "M50-portfolio-returned-name-judged-as-caller-name"
+        "M50-portfolio-returned-name-judged-as-caller-name",
+        "M51-legacy-creative-read-selects-the-ad-types-as-messages"
       ],
       "live": [
         {
