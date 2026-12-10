@@ -37,8 +37,11 @@ const changeEventSchema = () =>
   pinnedJson('.mirror/VENDOR/' + googleAdsContract + '.json').document.schemas[
     'GoogleAdsGoogleads' + googleAdsVersion.toUpperCase() + 'Resources__ChangeEvent'
   ].properties;
+/** What a caller may ask for: a name of the pinned v25 contract. UNKNOWN and UNSPECIFIED are no type, operation or client to filter by. */
 const nativeEnum = (field: string): string[] =>
   (changeEventSchema()[field].enum as string[]).filter(v => !['UNSPECIFIED', 'UNKNOWN'].includes(v));
+/** What Google may return in a row: any word of the contract, UNKNOWN included (the document's "value unknown in this version"; r25-google-rmf-fixes-2, 2026-12-10). */
+const returnedEnum = (field: string): string[] => changeEventSchema()[field].enum as string[];
 function day(value: unknown): number | null {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const time = Date.parse(value + 'T00:00:00Z');
@@ -183,7 +186,7 @@ export async function googleChangeHistory(store: Store, call: ToolCall, actor: A
         enumOrNull = (field: string, v: unknown) =>
           v === undefined
             ? null
-            : typeof v === 'string' && nativeEnum(field).includes(v)
+            : typeof v === 'string' && returnedEnum(field).includes(v)
               ? v
               : invalid('Google Ads returned an unrecognized change value.'),
         seen = new Set<string>();
