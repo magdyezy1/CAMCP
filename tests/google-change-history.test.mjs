@@ -229,3 +229,33 @@ test('a change Google returns with an UNKNOWN resource type, operation or client
     assertRefused(await f.read(), 'CHANGE_HISTORY_INVALID');
   }
 });
+
+// r25-google-rmf-fixes-3 (2026-12-10, the owner's live showcase run): proto3 JSON writes the FieldMask of a change that names no field (a create or a remove)
+// as an empty string, and `''.split(',')` is one empty path, which failed the path check and refused the whole window ("malformed changed field paths").
+// An empty list is no paths; a list that is malformed (an empty part among others, a character a path never holds) is still refused.
+test('a change Google returns with an empty changedFields is listed with no changed fields and does not refuse the read', async t => {
+  const f = fixture(t);
+  f.respond(() => ({
+    results: [
+      event(1, {changedFields: ''}),
+      event(2, {resourceChangeOperation: 'CREATE', changedFields: ''}),
+      event(3, {changedFields: undefined}),
+      event(4),
+    ],
+  }));
+  const out = ok(await f.read());
+  assert.equal(out.row_count, 4);
+  assert.deepEqual(
+    out.rows.map(r => [r.change_event.split('/').at(-1), r.changed_fields]),
+    [
+      ['4', ['status', 'campaign_budget']],
+      ['3', []],
+      ['2', []],
+      ['1', []],
+    ],
+  );
+  for (const bad of ['a,,b', ',', 'a,', ',a', ' ', 'status;drop', 'status, campaign_budget']) {
+    f.respond(() => ({results: [event(5, {changedFields: bad})]}));
+    assertRefused(await f.read(), 'CHANGE_HISTORY_INVALID');
+  }
+});
