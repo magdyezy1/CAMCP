@@ -320,6 +320,86 @@
       "find": "if (row && unrecognizedRow('conversionActions', row))",
       "replace": "if (false)",
       "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M41-gaql-message-with-a-value-allowed-in-select",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF M.98: a message that holds a value is refused in SELECT, as Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE",
+      "file": "src/google-gaql.ts",
+      "find": "w.end > 0 && !table.selectable_messages.includes(w.path) && holdsValue(table, w.end)",
+      "replace": "false",
+      "tests": ["tests/google-gaql-messages.test.mjs", "tests/google-gaql.test.mjs"]
+    },
+    {
+      "id": "M42-gaql-documented-selectable-message-refused",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): a message the public field tables list as selectable (keyword_plan.forecast_period) is not refused in SELECT",
+      "file": "src/google-gaql.ts",
+      "find": "!table.selectable_messages.includes(w.path) && holdsValue(table, w.end)",
+      "replace": "holdsValue(table, w.end)",
+      "tests": ["tests/google-gaql-messages.test.mjs", "tests/google-gaql.test.mjs"]
+    },
+    {
+      "id": "M43-state-read-mask-message-selected-whole",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF M.98: a mask path that names a message is read through its fields, never as the message",
+      "file": "src/google-state-reads.ts",
+      "find": "inside = gaqlMessageLeaves(resource + '.' + path)",
+      "replace": "inside = undefined",
+      "tests": ["tests/google-message-masks.test.ts", "tests/google-gaql-messages.test.mjs"]
+    },
+    {
+      "id": "M44-goal-inspection-unnamed-rows-joined-by-equality",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF C.65: a goal or action AMCP cannot name is never joined to another row by equality (UNKNOWN is not known to be UNKNOWN)",
+      "file": "src/google-goal-inspection.ts",
+      "find": "matches = (a) => !a.unrecognized && verified.some(",
+      "replace": "matches = (a) => selected.some(",
+      "tests": ["tests/google-recipe-goals.test.mjs"]
+    },
+    {
+      "id": "M45-goal-inspection-unverified-link-reads-as-blocked",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF C.65: a link through a row AMCP cannot name is UNVERIFIED (unknown), never blocked",
+      "file": "src/google-goal-inspection.ts",
+      "find": "unknown.length || unverified.length",
+      "replace": "unknown.length",
+      "tests": ["tests/google-recipe-goals.test.mjs"]
+    },
+    {
+      "id": "M46-goal-inspection-unknown-category-refuses-the-read",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF C.65: one goal or action Google returns as UNKNOWN does not refuse the whole read-only inspection",
+      "file": "src/google-goal-inspection.ts",
+      "find": "schema(resource).properties[field].enum.includes(value)",
+      "replace": "value !== 'UNKNOWN' && schema(resource).properties[field].enum.includes(value)",
+      "tests": ["tests/google-recipe-goals.test.mjs", "tests/measurement-google-goals.test.mjs"]
+    },
+    {
+      "id": "M47-conversion-action-returned-window-judged-as-caller-input",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): a window or call duration Google returned is kept as returned and never judged by the caller-input range check",
+      "file": "src/google-conversion-actions.ts",
+      "find": "out[k] = returnedWhole(row[k]);",
+      "replace": "out[k] = integer(row[k], 1, 90);",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M48-conversion-action-caller-click-window-range-widened",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): a click-through window a request sets is still judged as caller input (1-30 days, 1-60 for call types)",
+      "file": "src/google-conversion-actions.ts",
+      "find": "integer(row.clickThroughLookbackWindowDays, 1, calls(type) ? 60 : 30)",
+      "replace": "integer(row.clickThroughLookbackWindowDays, 1, 3000)",
+      "tests": ["tests/google-conversion-actions.test.ts"]
+    },
+    {
+      "id": "M49-change-history-unknown-row-refuses-the-read",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): a change Google returns with an UNKNOWN resource type, operation or client type does not refuse the whole change history read",
+      "file": "src/google-change-history.ts",
+      "find": "typeof v === 'string' && returnedEnum(field).includes(v)",
+      "replace": "typeof v === 'string' && nativeEnum(field).includes(v)",
+      "tests": ["tests/google-change-history.test.mjs"]
+    },
+    {
+      "id": "M50-portfolio-returned-name-judged-as-caller-name",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): the name of a portfolio strategy Google returned is kept as returned and never judged by the caller name rule",
+      "file": "src/google-portfolio-strategies.ts",
+      "find": "inventory[rn] = { name: returnedName(row.name) };",
+      "replace": "inventory[rn] = { name: name(row.name) };",
+      "tests": ["tests/google-portfolio-strategies.test.ts"]
     }
   ]
 }
