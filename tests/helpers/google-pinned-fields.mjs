@@ -58,3 +58,44 @@ export const messagesOf = resource =>
   Object.entries(resourceSchema(resource)?.properties ?? {})
     .filter(([, property]) => property.$ref)
     .map(([key, property]) => [snake(key), property.$ref]);
+
+/**
+ * Whether the document gives a value below a schema, directly or through the messages it holds one of: a property that is neither one message nor
+ * a list of messages (a list of strings is a value). A list of messages is no value: Google selects it as it is. A message that holds itself is
+ * entered once.
+ */
+export function docHoldsValue(schemaName, open = [schemaName]) {
+  return Object.values(pinned[schemaName].properties ?? {}).some(property =>
+    property.$ref
+      ? !open.includes(property.$ref) && docHoldsValue(property.$ref, [...open, property.$ref])
+      : !property.items?.$ref,
+  );
+}
+
+/** The schema of the one message a path names under a resource, or undefined when the path is no message (a value, a list, absent). */
+export function messageSchemaAt(resource, path) {
+  let schema = resourceSchema(resource),
+    ref;
+  for (const part of path.split('.')) {
+    const property = schema?.properties?.[camel(part)];
+    if (!property?.$ref) return undefined;
+    ref = property.$ref;
+    schema = pinned[ref];
+  }
+  return ref;
+}
+
+/**
+ * The public v23 field tables the repository keeps (tests/fixtures/google-*-fields-v23.json, extracted from developers.google.com/google-ads/api/fields/v23
+ * by tools/google-*-field-evidence.mjs): `[resource, path, {selectable, repeated}]` for each row. A table with a resource of its own names it in `source`.
+ */
+export function officialRows(directory = 'tests/fixtures') {
+  const rows = [];
+  for (const file of fs.readdirSync(directory).filter(name => /^google-.*-fields-v23\.json$/.test(name))) {
+    const document = JSON.parse(fs.readFileSync(directory + '/' + file, 'utf8')),
+      tables = document.resources ?? {[document.source.split('/').at(-1)]: document};
+    for (const [resource, table] of Object.entries(tables))
+      for (const [path, flags] of Object.entries(table.fields ?? {})) rows.push([resource, path, flags]);
+  }
+  return rows;
+}

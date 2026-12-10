@@ -7,10 +7,35 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {ReferencedMoney, StateReadBuilder} from './provider-adapter.js';
 import {normalizeAccount} from './account-id.js';
 import {googleAdsCustomers} from './google-version.js';
+import {gaqlMessageLeaves} from './google-gaql.js';
 import {object, fail, snake} from './write-common.js';
 
 /** The resources of the mutations above that have a name of their own (an ad group ad and a criterion have none: they are named by what they hold). */
 const hasName = new Set(['asset', 'campaign', 'ad_group', 'campaign_budget', 'ad', 'asset_group']);
+
+/**
+ * The bidding schemes of a campaign (r25-google-rmf-fixes-2, 2026-12-10, field report RMF M.98): the messages of `campaign` that are also
+ * members of `campaign.bidding_strategy_type`, in upper case, in the pinned v25 document (a test compares this list with it). A mask path that names one is read with `campaign.bidding_strategy_type`, which says which scheme the campaign has; a scheme that
+ * is an empty message has no other field to say it.
+ */
+export const campaignBiddingSchemes: ReadonlySet<string> = new Set([
+  'commission',
+  'fixed_cpm',
+  'manual_cpa',
+  'manual_cpc',
+  'manual_cpm',
+  'manual_cpv',
+  'maximize_conversion_value',
+  'maximize_conversions',
+  'percent_cpc',
+  'target_cpa',
+  'target_cpc',
+  'target_cpm',
+  'target_cpv',
+  'target_impression_share',
+  'target_roas',
+  'target_spend',
+]);
 
 export function googleStateReads(plan: CompiledRequest, base: StateReadBuilder): CompiledRequest[] {
   const id = normalizeAccount(plan.gateway, plan.accountId!),
@@ -47,7 +72,14 @@ export function googleStateReads(plan: CompiledRequest, base: StateReadBuilder):
       if (typeof mask !== 'string' || !mask) fail('MISSING_UPDATE_MASK', 'Updates require an explicit field mask.');
       for (const f of mask.split(',')) {
         if (!/^[A-Za-z][A-Za-z0-9_.]*$/.test(f)) fail('INVALID_UPDATE_MASK', 'Invalid field mask.');
-        fields.add(resource + '.' + snake(f));
+        // A mask path that names a message (`maximize_conversions`) is read through the fields of the message: Google refuses the message itself in
+        // SELECT (RMF M.98, 2026-12-10, PROHIBITED_FIELD_IN_SELECT_CLAUSE). A scheme with no field of its own is read through its discriminator alone;
+        // a value, a list of messages and a field inside a message are read as they are.
+        const path = snake(f),
+          inside = gaqlMessageLeaves(resource + '.' + path);
+        for (const leaf of inside ?? [resource + '.' + path]) fields.add(leaf);
+        if (inside && resource === 'campaign' && campaignBiddingSchemes.has(path))
+          fields.add('campaign.bidding_strategy_type');
         // A campaign moved to another shared budget: the amount of the budget it leaves, beside the amount of the one it moves to (read below).
         if (resource === 'campaign' && snake(f) === 'campaign_budget')
           for (const budget of ['resource_name', 'amount_micros']) fields.add('campaign_budget.' + budget);

@@ -24,7 +24,13 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {withContractProfile} from '../dist/src/contract-profile.js';
 import {googleLegacyCoverage} from '../dist/src/google-legacy.js';
 import {NativeCampaignReports, nativeMetricExamples} from '../dist/src/report-native.js';
-import {gaqlFieldTable, googleGaqlFieldsArtifact, output as tablePath} from '../tools/google-gaql-fields.mjs';
+import {
+  gaqlFieldTable,
+  googleGaqlFieldsArtifact,
+  output as tablePath,
+  selectableMessages,
+} from '../tools/google-gaql-fields.mjs';
+import {docHoldsValue} from './helpers/google-pinned-fields.mjs';
 
 const BAD = 'UNRECOGNIZED_FIELD';
 const UNMAPPED = 'UNMAPPED_RESOURCE';
@@ -763,10 +769,10 @@ test('the five owner examples agree with the pinned document itself, not only wi
   assert.ok('campaignBudget' in campaign);
 });
 
-// r25-google-rmf-fixes-2 (RMF M.98, 2026-12-10): Google refuses a single message in SELECT (PROHIBITED_FIELD_IN_SELECT_CLAUSE) and selects a list of
-// messages, so the property of this test is kept for every field Google can select and made stricter for the rest: a field the document gives a
-// `$ref` is refused, one by one, as that rule.
-test('every top-level field of every v25 resource, of metrics and of segments is accepted unless it is one message, which is refused in SELECT', () => {
+// r25-google-rmf-fixes-2 (RMF M.98, 2026-12-10): Google refuses a message that holds a value in SELECT (PROHIBITED_FIELD_IN_SELECT_CLAUSE) and selects a list
+// of messages, so the property of this test is kept for every field Google can select and made stricter for the rest: a field the document gives a
+// `$ref` that holds a value (and that the generator does not list as selectable) is refused, one by one, as that rule.
+test('every top-level field of every v25 resource, of metrics and of segments is accepted unless it is one message that holds a value, which is refused in SELECT', () => {
   const sets = Object.keys(pinned)
     .filter(name => name.startsWith(prefix + 'Resources__'))
     .map(name => [gaqlName(snake(lowerFirst(name.slice((prefix + 'Resources__').length)))), pinned[name], null]);
@@ -779,10 +785,12 @@ test('every top-level field of every v25 resource, of metrics and of segments is
   for (const [root, schema, from] of sets) {
     const fields = Object.entries(schema.properties ?? {}).map(([key, property]) => [
         root + '.' + snake(key),
-        !!property.$ref,
+        !!property.$ref && docHoldsValue(property.$ref) && !selectableMessages.includes(root + '.' + snake(key)),
       ]),
-      names = fields.filter(([, message]) => !message).map(([name]) => name),
-      single = fields.filter(([, message]) => message).map(([name]) => name);
+      names = fields.filter(([, refused]) => !refused).map(([name]) => name),
+      single = fields.filter(([, refused]) => refused).map(([name]) => name),
+      // A finding shows a field of at most 64 characters, and two shown alike are one finding.
+      shown = name => (name.length <= 64 ? name : name.slice(0, 61) + '...');
     total += fields.length;
     const r = checkGaql('SELECT ' + names.join(', ') + ' FROM ' + (from ?? root));
     const bad = [...r.issues, ...r.warnings.filter(w => w.rule === BAD || w.rule === UNMAPPED)];
@@ -796,7 +804,7 @@ test('every top-level field of every v25 resource, of metrics and of segments is
       const chunk = single.slice(i, i + 20);
       assert.deepEqual(
         checkGaql('SELECT ' + chunk.join(', ') + ' FROM ' + (from ?? root)).issues.map(f => f.rule + ' ' + f.field),
-        chunk.map(name => 'PROHIBITED_FIELD_IN_SELECT_CLAUSE ' + name),
+        [...new Set(chunk.map(shown))].map(name => 'PROHIBITED_FIELD_IN_SELECT_CLAUSE ' + name),
         root,
       );
       messages += chunk.length;

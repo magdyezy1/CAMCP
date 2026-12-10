@@ -9,6 +9,7 @@ import {csvField} from './csv-safety.js';
 import {auditCampaign, optimizationSuggestions, type CampaignAuditInput} from './campaign-audit.js';
 import {unavailableOperation} from './unavailable-operations.js';
 import {assetsWithinAccess} from './access-sets.js';
+import {gaqlMessageLeaves} from './google-gaql.js';
 
 /** Independently implemented workflow semantics. Captured action routes are evidence,
  * not evidence that these composite response envelopes match AMCP byte-for-byte. */
@@ -626,7 +627,10 @@ export function compileEntityRead(operation: string, args: JsonObject): NativeSt
           'ad_group_ad.ad.type',
           'ad_group_ad.ad.final_urls',
           ...(args.lightweight === false || operation.includes('creative')
-            ? ['ad_group_ad.ad.responsive_search_ad', 'ad_group_ad.ad.responsive_display_ad']
+            ? // Each ad type is one message, and Google refuses a message in SELECT (RMF M.98, r25-google-rmf-fixes-2, 2026-12-10): the fields are read.
+              ['responsive_search_ad', 'responsive_display_ad'].flatMap(
+                type => gaqlMessageLeaves('ad_group_ad.ad.' + type) ?? [],
+              )
             : []),
         ]
       : children

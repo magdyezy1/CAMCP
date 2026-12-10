@@ -1,9 +1,12 @@
 // R2.5 r25-google-rmf-fixes-2, RMF M.98 (field report, 2026-12-10): a campaign update with `update_mask: "maximize_conversions"` made AMCP's own
 // state read select the message `campaign.maximize_conversions`, and Google answered HTTP 400 QUERY_ERROR PROHIBITED_FIELD_IN_SELECT_CLAUSE.
-// The pinned v25 document says which field is one message ($ref, not selectable) and which a list of messages (items.$ref, selectable:
-// AMCP selects campaign.url_custom_parameters live); the generated table keeps the difference, the validator refuses a message in SELECT, and
+// The pinned v25 document says which field is one message ($ref) and which a list of messages (items.$ref, selectable: AMCP selects
+// campaign.url_custom_parameters live); the generated table keeps the difference. The document cannot say which message Google refuses, so the
+// rule is the one the public v23 field tables of the repository bear out (tests/fixtures/google-*-fields-v23.json: 626 rows): they list the
+// values under every message that holds one and never the message, except keyword_plan.forecast_period; they list a message with no field, or
+// with lists only, as selectable in some cases. The validator refuses a message that holds a value in SELECT and leaves the others to Google, and
 // `gaqlMessageLeaves` gives the selectable fields under a message for the one reader that has only a mask path (src/google-state-reads.ts).
-// Every expectation here is read from the pinned document by tests/helpers/google-pinned-fields.mjs, never from the generated table.
+// Every expectation here is read from the pinned document and the public tables by tests/helpers/google-pinned-fields.mjs, never from the generated table.
 // Synthetic; nothing reaches Google.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,11 +17,14 @@ import {googleStateReads} from '../dist/src/google-state-reads.js';
 import {keywordPlanResources} from '../dist/src/google-keyword-plan-writes.js';
 import {googleConfigurationContracts} from '../dist/src/google-configuration-writes.js';
 import {googleCampaignBidStrategyFields} from '../dist/src/google-campaign-bid-modifiers.js';
-import {output as tablePath} from '../tools/google-gaql-fields.mjs';
+import {output as tablePath, selectableMessages} from '../tools/google-gaql-fields.mjs';
 import {
+  docHoldsValue,
   docLeaves,
   kindOf,
+  messageSchemaAt,
   messagesOf,
+  officialRows,
   pinned,
   prefix,
   resourceSchema,
@@ -53,18 +59,22 @@ test('the generated table says, for every field of every root, what the pinned d
   assert.ok(seen.size > 700 && lists > 100, seen.size + ' messages, ' + lists + ' lists');
 });
 
-test('a message in SELECT is an issue of the rule Google answers; its fields, a list of messages and a value are not', () => {
+test('a message that holds a value, in SELECT, is an issue of the rule Google answers; its fields, a list, a message with no value and a value are not', () => {
   assert.deepEqual(issuesOf('SELECT campaign.id, campaign.maximize_conversions FROM campaign'), [
     [PROHIBITED, 'SELECT', 'campaign.maximize_conversions'],
   ]);
-  assert.deepEqual(issuesOf('SELECT campaign.network_settings, campaign.manual_cpm FROM campaign'), [
+  assert.deepEqual(issuesOf('SELECT campaign.network_settings, campaign.shopping_setting FROM campaign'), [
     [PROHIBITED, 'SELECT', 'campaign.network_settings'],
-    [PROHIBITED, 'SELECT', 'campaign.manual_cpm'],
+    [PROHIBITED, 'SELECT', 'campaign.shopping_setting'],
   ]);
   // A message inside a message, and a message of a related resource.
   assert.deepEqual(issuesOf('SELECT ad_group_ad.ad.responsive_search_ad, campaign.shopping_setting FROM ad_group_ad'), [
     [PROHIBITED, 'SELECT', 'ad_group_ad.ad.responsive_search_ad'],
     [PROHIBITED, 'SELECT', 'campaign.shopping_setting'],
+  ]);
+  // A message that holds only messages holds a value through them.
+  assert.deepEqual(issuesOf('SELECT campaign.video_campaign_settings FROM campaign'), [
+    [PROHIBITED, 'SELECT', 'campaign.video_campaign_settings'],
   ]);
   for (const query of [
     'SELECT campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversions.cpc_bid_ceiling_micros FROM campaign',
@@ -72,6 +82,15 @@ test('a message in SELECT is an issue of the rule Google answers; its fields, a 
     'SELECT campaign.url_custom_parameters, campaign.frequency_caps FROM campaign',
     'SELECT ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions FROM ad_group_ad',
     'SELECT campaign.id, campaign.name, campaign.bidding_strategy_type, campaign.network_settings.target_google_search FROM campaign',
+    // The five messages the public v23 tables list as selectable: three hold no value, one holds only a list, and keyword_plan.forecast_period
+    // is the one that holds a value and is listed by the generator (its fields are not in the tables).
+    'SELECT keyword_plan.forecast_period FROM keyword_plan',
+    'SELECT audience.exclusion_dimension FROM audience',
+    'SELECT bidding_strategy.enhanced_cpc FROM bidding_strategy',
+    'SELECT asset.book_on_google_asset FROM asset',
+    'SELECT asset_group_listing_group_filter.path FROM asset_group_listing_group_filter',
+    // A message with no field or with lists only has no value to ask for instead: left to Google, which lists some of these as selectable.
+    'SELECT campaign.manual_cpm, campaign.manual_cpv, campaign.targeting_setting FROM campaign',
   ])
     assert.deepEqual(issuesOf(query), [], query);
 });
@@ -85,8 +104,6 @@ test('the finding of a message in SELECT says what Google answers, and the fix n
   assert.match(issue.message, /^campaign\.maximize_conversions is a message of Google Ads v25, not a value/);
   assert.match(issue.message, /Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE/);
   assert.match(issue.fix, /^Select a field of it, such as campaign\.maximize_conversions\.cpc_bid_ceiling_micros/);
-  const [empty] = checkGaql('SELECT campaign.manual_cpm FROM campaign').issues;
-  assert.match(empty.fix, /^campaign\.manual_cpm has no field of its own to select/);
   // Only SELECT: a filter or an ordering on a message is left to Google, as before.
   assert.deepEqual(
     checkGaql('SELECT campaign.id FROM campaign WHERE campaign.maximize_conversions IS NOT NULL').issues,
@@ -101,6 +118,8 @@ test('gaqlMessageLeaves: the selectable fields under one message, and nothing fo
     'campaign.maximize_conversions.target_cpa_micros',
   ]);
   assert.deepEqual(gaql.gaqlMessageLeaves('campaign.manual_cpm'), [], 'a message with no field of its own has no leaf');
+  // A message the table lists as selectable is read as it is (a reader that selects it gets what the public tables document).
+  assert.equal(gaql.gaqlMessageLeaves('keyword_plan.forecast_period'), undefined);
   assert.equal(gaql.gaqlMessageLeaves('campaign.maximizeConversions'), undefined, 'AMCP names are snake_case');
   // A message inside a message is entered; a list of messages is selectable as itself and is never entered.
   const rsa = gaql.gaqlMessageLeaves('ad_group_ad.ad.responsive_search_ad');
@@ -119,19 +138,21 @@ test('gaqlMessageLeaves: the selectable fields under one message, and nothing fo
 });
 
 test('for every message of every root, the leaves are what the document holds under it, and Google can select each of them', () => {
-  let messages = 0,
-    widest = 0;
+  let messages = 0;
   const wrong = [];
   for (const root of Object.keys(table.roots))
     for (const [name, schemaName] of messagesOf(root)) {
       const path = root + '.' + name,
         leaves = gaql.gaqlMessageLeaves(path);
       messages++;
+      if (table.selectable_messages.includes(path)) {
+        assert.equal(leaves, undefined, path);
+        continue;
+      }
       if (!leaves) {
         wrong.push(path + ' has no leaves');
         continue;
       }
-      widest = Math.max(widest, leaves.length);
       assert.deepEqual([...leaves].sort(), docLeaves(schemaName, path), path);
       for (let i = 0; i < leaves.length; i += 20) {
         const query =
@@ -143,9 +164,7 @@ test('for every message of every root, the leaves are what the document holds un
       }
     }
   assert.deepEqual(wrong.slice(0, 10), []);
-  assert.ok(messages > 500, messages + ' messages');
-  // The widest message a mask can name sets the size of the read it makes (printed so that a change of the pinned version is seen).
-  assert.ok(widest < 400, widest + ' fields under one message');
+  assert.ok(messages > 300, messages + ' messages');
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -224,6 +243,8 @@ test('RMF M.98: a mask that names a message is read through the fields of the me
     }
   assert.deepEqual(problems.slice(0, 10), []);
   assert.ok(sizes.length > 150, sizes.length + ' messages');
+  // The widest message a mask of these resources can name is ad_group_ad.ad (220 fields in v25): the size of the read is the size of the message.
+  assert.ok(Math.max(...sizes) < 300, Math.max(...sizes) + ' fields under one message');
 });
 
 test('RMF M.98: the exact shape of the field report, and the other mask paths of the same read', () => {
@@ -280,8 +301,8 @@ test('RMF M.98: the exact shape of the field report, and the other mask paths of
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The static field lists AMCP selects: none names a message (the audit of M.98 found three).
-test('no field list a Google read of AMCP selects names a message of v25', () => {
+// The static field lists AMCP selects: the check, which has the rule, refuses none.
+test('no field list a Google read of AMCP selects names a message that Google refuses in SELECT', () => {
   const lists = [
     ['googleCampaignBidStrategyFields', 'bidding_strategy', googleCampaignBidStrategyFields],
     ...Object.entries(keywordPlanResources).map(([k, c]) => ['keywordPlanResources.' + k, c.resource, c.fields]),
@@ -291,22 +312,83 @@ test('no field list a Google read of AMCP selects names a message of v25', () =>
     ]),
   ];
   const problems = [];
+  const messages = new Set();
   let fields = 0;
   for (const [label, resource, list] of lists)
     for (const field of list) {
       fields++;
-      const kind = kindOf(resource, field);
-      if (kind === 'message') problems.push(label + ': ' + resource + '.' + field + ' is a message');
+      if (kindOf(resource, field) === 'message') messages.add(resource + '.' + field);
+      const found = issuesOf('SELECT ' + resource + '.' + field + ' FROM ' + resource);
+      if (found.length) problems.push(label + ': ' + resource + '.' + field + ' ' + found.join(' '));
     }
   assert.deepEqual(problems, []);
   assert.ok(lists.length > 40 && fields > 200, lists.length + ' lists, ' + fields + ' fields');
+  // The messages of these lists are the three the audit of M.98 asked about (below): they are read as they are.
+  assert.deepEqual([...messages].sort(), [
+    'audience.exclusion_dimension',
+    'bidding_strategy.enhanced_cpc',
+    'keyword_plan.forecast_period',
+  ]);
 });
 
-test('the pinned document has the three messages the audit found in field lists', () => {
-  assert.equal(kindOf('keyword_plan', 'forecast_period'), 'message');
-  assert.equal(kindOf('audience', 'exclusion_dimension'), 'message');
-  assert.equal(kindOf('bidding_strategy', 'enhanced_cpc'), 'message');
+test('the three field lists the audit of M.98 asked about hold messages that the public v23 tables list as selectable, and they are read as they are', () => {
+  const rows = officialRows();
+  for (const [resource, field] of [
+    ['keyword_plan', 'forecast_period'],
+    ['audience', 'exclusion_dimension'],
+    ['bidding_strategy', 'enhanced_cpc'],
+  ]) {
+    assert.equal(kindOf(resource, field), 'message', resource + '.' + field);
+    const row = rows.find(([r, path]) => r === resource && path === field);
+    assert.equal(row?.[2].selectable, true, resource + '.' + field + ' in the public table');
+    assert.deepEqual(issuesOf('SELECT ' + resource + '.' + field + ' FROM ' + resource), []);
+  }
+  assert.ok(keywordPlanResources.keywordPlans.fields.includes('forecast_period'));
+  assert.ok(googleConfigurationContracts.audiences.fields.includes('exclusion_dimension'));
+  assert.ok(googleCampaignBidStrategyFields.includes('enhanced_cpc'));
   assert.equal(kindOf('audience', 'dimensions'), 'list');
   assert.equal(kindOf('keyword_plan', 'name'), 'value');
   assert.equal(prefix, 'GoogleAdsGoogleadsV25');
+});
+
+test('the check agrees with the public v23 field tables of the repository: it refuses nothing they list as selectable, and every message that holds a value that they list a field of', () => {
+  const rows = officialRows(),
+    problems = [],
+    whole = new Set(),
+    under = new Set(),
+    holds = message => {
+      const [resource, ...path] = message.split('.');
+      return docHoldsValue(messageSchemaAt(resource, path.join('.')));
+    },
+    prohibited = query => issuesOf(query).filter(([rule]) => rule === PROHIBITED);
+  let selectable = 0,
+    refused = 0;
+  for (const [resource, path, flags] of rows) {
+    const kind = kindOf(resource, path);
+    if (kind === 'absent') continue; // a v23 field that the pinned v25 document lacks, or a field of a list
+    if (flags.selectable) {
+      selectable++;
+      if (kind === 'message') whole.add(resource + '.' + path);
+      if (prohibited('SELECT ' + resource + '.' + path + ' FROM ' + resource).length)
+        problems.push('refused, and the table lists it as selectable: ' + resource + '.' + path);
+    }
+    const parts = path.split('.');
+    for (let i = 1; i < parts.length; i++)
+      if (kindOf(resource, parts.slice(0, i).join('.')) === 'message')
+        under.add(resource + '.' + parts.slice(0, i).join('.'));
+  }
+  for (const message of under) {
+    if (whole.has(message) || !holds(message)) continue;
+    refused++;
+    if (!prohibited('SELECT ' + message + ' FROM ' + message.split('.')[0]).length)
+      problems.push('the table lists fields of it, and it is not refused: ' + message);
+  }
+  assert.deepEqual(problems, []);
+  // The messages that hold a value and that a table lists as themselves are the ones the generator lists, and no others.
+  assert.deepEqual([...whole].filter(holds).sort(), [...selectableMessages].sort());
+  assert.deepEqual(table.selectable_messages, selectableMessages);
+  assert.ok(
+    rows.length > 600 && selectable > 500 && refused > 80,
+    rows.length + ' rows, ' + selectable + ', ' + refused,
+  );
 });

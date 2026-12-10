@@ -8,7 +8,12 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * Google answers a wrong field with an HTTP 400 that costs a round trip, so `search` and `searchStream` are read here first.
  *
  * What it refuses: a field path the pinned Google Ads document definitively lacks, with the close names of that message
- * (`campaign.start_date` is `campaign.start_date_time`). The table is generated from the pinned Discovery document
+ * (`campaign.start_date` is `campaign.start_date_time`), and one message that holds a value in SELECT (`campaign.maximize_conversions`: Google
+ * answers PROHIBITED_FIELD_IN_SELECT_CLAUSE, field report RMF M.98, r25-google-rmf-fixes-2, 2026-12-10). The document says which field is one
+ * message and which a value, not which message Google refuses, so the rule is the one the public v23 field tables bear out (they list the
+ * values under every message that holds one, and never the message, except `keyword_plan.forecast_period`, which the table of the
+ * generator lists): a message with no field, or only lists, a list of messages, and a filter or an ordering on a message are left to
+ * Google. The table is generated from the pinned Discovery document
  * (tools/google-gaql-fields.mjs, generated/google-ads-gaql-fields.json), never read from `.mirror/` at run time. It lists every
  * field of every resource, `metrics` and `segments`, and a field is looked up in the schema of its own first name, so a
  * related resource's fields (`SELECT campaign.name FROM ad_group`) are legal. The table is a superset of what GAQL selects, so a
@@ -24,7 +29,10 @@ import type {CompiledRequest, JsonObject} from './types.js';
 interface FieldTable {
   api_version: string;
   roots: Record<string, number>;
+  /** Each message maps a field to the index of its message: 0 for a value, negative for a list of messages (see tools/google-gaql-fields.mjs). */
   messages: Record<string, number>[];
+  /** The messages that hold a value and that Google selects as they are (`keyword_plan.forecast_period`). */
+  selectable_messages: string[];
 }
 const fieldTable = () => pinnedJson<FieldTable>('generated/google-ads-gaql-fields.json');
 
@@ -116,14 +124,16 @@ function parse(query: string): Parsed | undefined {
 const plain = (name: string) => name.replace(/_(?=\d)/g, '');
 /** A name in lowercase and without underscores: two names that differ only in these are one spelling mistake apart. */
 const loose = (name: string) => name.toLowerCase().replaceAll('_', '');
-function child(message: Record<string, number>, name: string): number | undefined {
-  if (Object.hasOwn(message, name)) return message[name];
+/** The field of a message by a name, spelled as the table spells it, with the index of its message. */
+function child(message: Record<string, number>, name: string): {key: string; id: number} | undefined {
+  if (Object.hasOwn(message, name)) return {key: name, id: message[name]!};
   const wanted = plain(name);
-  for (const [key, id] of Object.entries(message)) if (plain(key) === wanted) return id;
+  for (const [key, id] of Object.entries(message)) if (plain(key) === wanted) return {key, id};
   return undefined;
 }
 type Walk =
-  | {kind: 'ok'}
+  /** `end` is the index the path ends at (0 a value, positive one message, negative a list of messages); `path` is the path as the table spells it. */
+  | {kind: 'ok'; end: number; path: string}
   | {kind: 'root'; name: string}
   | {kind: 'value'; at: string; name: string}
   | {kind: 'absent'; at: string; name: string; siblings: string[]};
@@ -133,17 +143,50 @@ function walk(path: string, table: FieldTable): Walk {
     first = parts[0]!;
   if (!Object.hasOwn(table.roots, first)) return {kind: 'root', name: first};
   let id = table.roots[first]!;
+  const spelled = [first];
   for (let i = 1; i < parts.length; i++) {
     const at = parts.slice(0, i).join('.'),
       name = parts[i]!;
     // A value (a string, a number, an enum, a list of those) has no fields: the table holds no free-form object.
     if (id === 0) return {kind: 'value', at, name};
-    const message = table.messages[id - 1]!,
+    const message = table.messages[Math.abs(id) - 1]!,
       next = child(message, name);
     if (next === undefined) return {kind: 'absent', at, name, siblings: Object.keys(message)};
-    id = next;
+    id = next.id;
+    spelled.push(next.key);
   }
-  return {kind: 'ok'};
+  return {kind: 'ok', end: id, path: spelled.join('.')};
+}
+/** Whether a value can be reached from a message through the messages it holds one of: a list of messages is no value, Google selects it as it is. A message that holds itself is entered once. */
+function holdsValue(table: FieldTable, id: number, held: number[] = [id]): boolean {
+  return Object.values(table.messages[id - 1]!).some(
+    next => next === 0 || (next > 0 && !held.includes(next) && holdsValue(table, next, [...held, next])),
+  );
+}
+/** Whether a SELECT path is one message that Google refuses: it holds a value of its own or in a message it holds, and the table does not list it as selectable. */
+const refusedMessage = (table: FieldTable, w: Extract<Walk, {kind: 'ok'}>) =>
+  w.end > 0 && !table.selectable_messages.includes(w.path) && holdsValue(table, w.end);
+/**
+ * The selectable fields under the message a path names (r25-google-rmf-fixes-2, RMF M.98, 2026-12-10): its values and its lists of messages, and the same
+ * inside each message it holds one of, so that a reader that has only a path (the mask of an update) can read it without selecting the message,
+ * which Google refuses. A message with no field of its own gives []. Undefined for a path that is no message to read through: a value, a list of messages
+ * (Google selects it as it is), a message the table lists as selectable (`keyword_plan.forecast_period`), a path the table lacks, or a bare resource.
+ * A message that holds itself is entered once.
+ * shortcut: a field the pinned text calls mutate-only or input-only (ImageAsset.data, MediaBundleAsset.data, YouTubeVideoUpload.video_title and
+ * video_description) is listed like any other, as the table cannot tell it apart; upgrade when a read names a message that holds one.
+ */
+export function gaqlMessageLeaves(path: string): string[] | undefined {
+  const table = fieldTable(),
+    w = path.includes('.') ? walk(path, table) : undefined;
+  if (w?.kind !== 'ok' || w.end <= 0 || table.selectable_messages.includes(w.path)) return undefined;
+  const out: string[] = [],
+    enter = (at: string, id: number, held: number[]) => {
+      for (const [name, next] of Object.entries(table.messages[id - 1]!))
+        if (next <= 0) out.push(at + '.' + name);
+        else if (!held.includes(next)) enter(at + '.' + name, next, [...held, next]);
+    };
+  enter(w.path, w.end, [w.end]);
+  return out;
 }
 
 const closeNames = (name: string, candidates: string[]) => nameCandidates(name, candidates).did_you_mean as string[];
@@ -188,6 +231,23 @@ function absent(clause: GaqlClause, path: string, w: Extract<Walk, {kind: 'absen
   };
 }
 
+/** One message that holds a value in SELECT: Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE (field report RMF M.98); its fields are what a query selects. */
+function selectedMessage(path: string, v: string): GaqlFinding {
+  const leaves = gaqlMessageLeaves(path) ?? [];
+  return {
+    severity: 'error',
+    rule: 'PROHIBITED_FIELD_IN_SELECT_CLAUSE',
+    clause: 'SELECT',
+    field: show(path),
+    message:
+      show(path) +
+      ' is a message of Google Ads ' +
+      v +
+      ', not a value, and Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE to a message in SELECT.',
+    fix: 'Select a field of it, such as ' + leaves.slice(0, 3).join(', ') + '.',
+  };
+}
+
 /** A date segment may filter a query without being selected (it narrows the range and splits no row). */
 const dateSegment = /^segments\.(?:date|week|month|quarter|year)$/;
 /**
@@ -223,6 +283,7 @@ export function checkGaql(query: string): GaqlCheck {
       const w = walk(path, table);
       if (w.kind === 'root') add(unmapped(w.name, clause, table));
       else if (w.kind === 'absent') add(absent(clause, path, w, v));
+      else if (w.kind === 'ok' && clause === 'SELECT' && refusedMessage(table, w)) add(selectedMessage(path, v));
       else if (w.kind === 'value')
         add({
           severity: 'error',
@@ -327,11 +388,15 @@ export function validateGoogleGaql(plan: CompiledRequest, input: JsonObject): vo
   const {issues, warnings} = checkGaql(query),
     first = issues[0];
   if (!first) return;
+  // A message in SELECT is a field Google Ads has and refuses to select: the sentence says which.
+  const missing = issues.every(issue => issue.rule === 'UNRECOGNIZED_FIELD');
   throw new MirrorError(
     'INVALID_ARGUMENT',
-    'The query names ' +
-      (issues.length === 1 ? 'a field' : issues.length + ' fields') +
-      ' that Google Ads does not have, so AMCP did not send it. ' +
+    'The query ' +
+      (missing
+        ? 'names ' + (issues.length === 1 ? 'a field' : issues.length + ' fields') + ' that Google Ads does not have'
+        : 'has ' + (issues.length === 1 ? 'a problem' : issues.length + ' problems') + ' that Google Ads refuses') +
+      ', so AMCP did not send it. ' +
       first.message +
       ' ' +
       first.fix,

@@ -16,6 +16,11 @@ import {pinnedGoogleAdsVersion} from './google-bid-fields.mjs';
  * string, a number, an enum, a list of those). Indexes start at 1: message n is `messages[n - 1]`. A GAQL path is valid
  * when it can be walked from its first name down this graph.
  *
+ * One message and a list of messages differ for a query (r25-google-rmf-fixes-2, RMF M.98, 2026-12-10): the document gives a
+ * field that is one message a `$ref` and a list of messages an array of a `$ref`, and Google refuses the first in SELECT when
+ * it holds a value (PROHIBITED_FIELD_IN_SELECT_CLAUSE) and selects the second (campaign.url_custom_parameters). The table keeps the
+ * difference: the index of a list of messages is negative (`-n` is a list of message n), so `Math.abs` is the message in both.
+ *
  * Names: Discovery spells a field in lowerCamelCase and GAQL in snake_case, so the table holds the snake_case of each name
  * (`startDateTime` is `start_date_time`). The protocol buffer name may or may not put an underscore before a digit
  * (`category_level1` has none), and the camelCase cannot say which; `underscoreBeforeDigit` lists the one field known to
@@ -32,6 +37,14 @@ const underscoreBeforeDigit = {google_analytics4_settings: 'google_analytics_4_s
 const resourceSpelling = {you_tube_video_upload: 'youtube_video_upload'};
 /** The roots that are not resources: no query selects FROM them. */
 export const sharedRoots = {metrics: 'Common__Metrics', segments: 'Common__Segments'};
+/**
+ * The messages that hold a value and that the public v23 field tables nevertheless list as selectable (r25-google-rmf-fixes-2, 2026-12-10).
+ * The document cannot say which message Google refuses in SELECT; the tables of tests/fixtures/google-*-fields-v23.json list every message
+ * that holds a value through its fields and never as a whole, except this one (its fields are not listed). The check refuses the others
+ * and leaves this one to Google; a message with no field, or only lists, is not refused either, as the tables list some of those whole.
+ * tests/google-gaql-messages.test.mjs derives this list from the tables again and compares it with this one.
+ */
+export const selectableMessages = ['keyword_plan.forecast_period'];
 
 /** The graph of every message reachable from the resources, metrics and segments of a Discovery `document`. */
 export function gaqlFieldTable(document, version) {
@@ -70,8 +83,7 @@ export function gaqlFieldTable(document, version) {
     named.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     for (const [field, property, key] of named) {
       if (Object.hasOwn(fields, field)) throw Error(name + ' names ' + field + ' twice (' + key + ').');
-      const ref = property.$ref ?? property.items?.$ref;
-      fields[field] = ref ? visit(ref) : 0;
+      fields[field] = property.$ref ? visit(property.$ref) : property.items?.$ref ? -visit(property.items.$ref) : 0;
     }
     return id;
   };
@@ -87,15 +99,23 @@ export function googleGaqlFieldsArtifact(root = '.') {
   const version = pinnedGoogleAdsVersion(root),
     source = '.mirror/VENDOR/google-ads-' + version + '.json',
     raw = fs.readFileSync(path.join(root, source), 'utf8'),
-    {roots, messages} = gaqlFieldTable(JSON.parse(raw).document, version),
-    header = {
-      generated_by: 'tools/google-gaql-fields.mjs',
-      api_version: version,
-      source,
-      source_sha256: createHash('sha256').update(raw).digest('hex'),
-      about:
-        'GAQL field table: roots maps a resource, metrics or segments to a message index; messages[n - 1] maps each snake_case field of message n to its message index, 0 for a value.',
-    };
+    {roots, messages} = gaqlFieldTable(JSON.parse(raw).document, version);
+  for (const field of selectableMessages) {
+    const [resource, ...names] = field.split('.');
+    let id = roots[resource];
+    for (const name of names) id = messages[id - 1]?.[name];
+    if (!(id > 0))
+      throw Error('selectableMessages names ' + field + ', which the document does not give as one message.');
+  }
+  const header = {
+    generated_by: 'tools/google-gaql-fields.mjs',
+    api_version: version,
+    source,
+    source_sha256: createHash('sha256').update(raw).digest('hex'),
+    about:
+      'GAQL field table: roots maps a resource, metrics or segments to a message index; messages[n - 1] maps each snake_case field of message n to its message index, negative for a list of messages, 0 for a value; selectable_messages lists the messages that hold a value and that Google selects as they are.',
+    selectable_messages: selectableMessages,
+  };
   // One message per line keeps the file small and its diffs reviewable.
   return (
     [
