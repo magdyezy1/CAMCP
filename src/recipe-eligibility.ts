@@ -223,7 +223,7 @@ export async function recipeEligibility(
                   ? 'Selected native dates describe the last reported conversion and tag detection in the account timezone. Missing dates stay unknown. A detected tag may have no attributable conversion; dates do not establish delivered values, recent volume, bidding eligibility or return.'
                   : 'The bounded current read checks enabled actions with explicit primary flags that match biddable goals. Missing optional flags stay unknown; event delivery and objective acceptance remain unverified.') +
             (unnamed
-              ? ' Rows whose category or origin this API version cannot name (UNKNOWN or unspecified) are listed as Google returned them and never joined by equality, so whether they serve a biddable goal or a primary action is UNVERIFIED.'
+              ? ' Rows whose category or origin this API version cannot name (UNKNOWN or unspecified) are listed as Google returned them and never joined by equality, so whether they serve a biddable goal or a primary action is UNVERIFIED. The link of each such row to bidding or reporting is UNVERIFIED too.'
               : ''),
         });
         if (status === 'blocked')

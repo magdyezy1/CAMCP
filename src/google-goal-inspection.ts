@@ -519,7 +519,7 @@ function completedInspection(
     meaning:
       'Complete bounded configuration reads matched on reinspection. Enabled explicit primary actions were joined to biddable account-default goals by category and origin. This does not prove event delivery, campaign acceptance, performance or a point-in-time snapshot. Settings can change after inspection; activation remains separately reviewed.' +
       (anyUnnamed
-        ? ' Rows whose category or origin this API version cannot name (UNKNOWN or unspecified) are listed as Google returned them and marked; they are never joined to another row by equality, so whether such a goal is served by an enabled primary action, or such an action serves a goal, is UNVERIFIED.'
+        ? ' Rows whose category or origin this API version cannot name (UNKNOWN or unspecified) are listed as Google returned them and marked; they are never joined to another row by equality, so whether such a goal is served by an enabled primary action, or such an action serves a goal, is UNVERIFIED. The link of each such row to bidding or reporting is UNVERIFIED too.'
         : ''),
   };
 }
