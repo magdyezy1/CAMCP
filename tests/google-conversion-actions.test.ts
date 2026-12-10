@@ -1878,3 +1878,155 @@ test('a conversion-action create through the generic googleAds:mutate build is r
     f.store.close();
   }
 });
+
+// Package r25-google-rmf-fixes-2, item 3 (2026-12-10). A conversion action row Google returned was run through `integer()`, the check of what a CALLER
+// may send, in `normalize`, `target`, `desired` and the read-back. An action whose click-through window, view-through window or call duration is outside
+// AMCP's qualification for a caller therefore refused the review of any change, though the request named no window and AMCP never changes the row: the
+// refusal said "The conversion window or call duration exceeds this qualified range", the words of a caller's mistake, with the 400 of one. The pinned v25
+// document gives a range for only one of the three ("phoneCallDurationSeconds ... must be between 0 and 10000, inclusive", the range AMCP has); for the
+// click-through and view-through windows it says only "The maximum number of days ...". A row keeps the value Google returned; a request that SETS a
+// window is still judged as caller input; every ID is synthetic.
+const beyond = [
+  ['a click-through window of 120 days', {clickThroughLookbackWindowDays: '120'}, '120'],
+  ['a view-through window of 45 days', {viewThroughLookbackWindowDays: '45'}, '45'],
+  ['a view-through window of 120 days', {viewThroughLookbackWindowDays: '120'}, '120'],
+  ['a call duration of 20000 seconds', {phoneCallDurationSeconds: '20000'}, '20000'],
+  ['a click-through window of 0 days', {clickThroughLookbackWindowDays: '0'}, '0'],
+  ['a window written with a leading zero', {clickThroughLookbackWindowDays: '030'}, '030'],
+  ['a window that is not a number', {viewThroughLookbackWindowDays: 'a few'}, 'a few'],
+  ['a window Google returned as null', {viewThroughLookbackWindowDays: null}, null],
+] as const;
+const field = (shape: JsonObject) => Object.keys(shape)[0]!;
+/** An enabled, client-owned conversion action beside the target, with a value Google returned. */
+function beside(f: ReturnType<typeof fixture>, shape: JsonObject, id = '903') {
+  const row = {
+    ...f.tables.conversion_action![0],
+    resourceName: rn('conversionActions', id),
+    id,
+    name: 'Beside the target ' + id,
+    ...shape,
+  };
+  f.tables.conversion_action!.push(row);
+  return row;
+}
+for (const [what, shape, shown] of beyond)
+  test('an action beside the target with ' + what + ' blocks no change that does not touch it', async () => {
+    const f = fixture();
+    try {
+      beside(f, shape);
+      const p = await roundtrip(f, [update({name: 'Renamed beside it'})]);
+      // The review shows the value as Google returned it (a whole number as the decimal it is), not a canonical guess.
+      assert.equal(p.data.before_state[0].conversionActions[rn('conversionActions', '903')][field(shape)], shown);
+      assert.equal(f.tables.conversion_action!.find(a => a.id === '903')![field(shape)], Object.values(shape)[0]);
+      assert.equal(f.writes(), 1);
+    } finally {
+      f.store.close();
+    }
+  });
+test('a hidden or system action with a window Google returned outside AMCP ranges blocks no change either', async () => {
+  const f = fixture();
+  try {
+    Object.assign(f.tables.conversion_action![2]!, {
+      clickThroughLookbackWindowDays: '365',
+      viewThroughLookbackWindowDays: '90',
+      phoneCallDurationSeconds: '30000',
+    });
+    await roundtrip(f, [{create: create({name: 'Plain create beside a system action'})}]);
+    await roundtrip(f, [update({name: 'Renamed beside a system action'})]);
+    assert.equal(f.tables.conversion_action![2]!.clickThroughLookbackWindowDays, '365');
+  } finally {
+    f.store.close();
+  }
+});
+for (const [what, shape, shown] of beyond)
+  test('a target with ' + what + ' is renamed, and removed, without the window being touched or refused', async () => {
+    for (const op of [update({name: 'Renamed target'}), {remove: actionId}] as JsonObject[]) {
+      const f = fixture();
+      try {
+        Object.assign(f.tables.conversion_action![0]!, shape);
+        const p = await roundtrip(f, [op]);
+        assert.equal(p.data.before_state[0].conversionActions[actionId][field(shape)], shown);
+        // The one thing the request changed is all it changed.
+        assert.equal(f.tables.conversion_action![0]![field(shape)], Object.values(shape)[0]);
+        assert.equal(f.tables.conversion_action![0]!.name, op.remove ? 'Existing 900' : 'Renamed target');
+        assert.equal(f.tables.conversion_action![0]!.status, op.remove ? 'REMOVED' : 'ENABLED');
+      } finally {
+        f.store.close();
+      }
+    }
+  });
+test('a call target whose duration Google returned above 10000 seconds is renamed without the duration being touched or refused', async () => {
+  const f = fixture(),
+    call = create({
+      type: 'AD_CALL',
+      name: 'Calls from ads',
+      phoneCallDurationSeconds: '60',
+      valueSettings: {defaultValue: 20, defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: true},
+    });
+  try {
+    delete (call as JsonObject).viewThroughLookbackWindowDays;
+    await roundtrip(f, [{create: call}]);
+    const target = f.tables.conversion_action!.at(-1)!,
+      id = target.resourceName as string;
+    Object.assign(target, {phoneCallDurationSeconds: '20000', clickThroughLookbackWindowDays: '120'});
+    const p = await roundtrip(f, [update({name: 'Calls from ads, renamed'}, id)]);
+    assert.equal(p.data.before_state[0].conversionActions[id].phoneCallDurationSeconds, '20000');
+    assert.deepEqual([target.phoneCallDurationSeconds, target.clickThroughLookbackWindowDays], ['20000', '120']);
+  } finally {
+    f.store.close();
+  }
+});
+test('a request that sets a window replaces a value Google returned outside AMCP ranges, and is judged as caller input', async () => {
+  const f = fixture();
+  try {
+    Object.assign(f.tables.conversion_action![0]!, {
+      clickThroughLookbackWindowDays: '120',
+      viewThroughLookbackWindowDays: '45',
+    });
+    await roundtrip(f, [update({clickThroughLookbackWindowDays: '20', viewThroughLookbackWindowDays: '10'})]);
+    assert.deepEqual(
+      [
+        f.tables.conversion_action![0]!.clickThroughLookbackWindowDays,
+        f.tables.conversion_action![0]!.viewThroughLookbackWindowDays,
+      ],
+      ['20', '10'],
+    );
+  } finally {
+    f.store.close();
+  }
+});
+test('a request that sets a window or a duration outside what AMCP qualifies is refused as caller input, whatever the target holds', async () => {
+  const bad: [JsonObject, RegExp][] = [
+    [{clickThroughLookbackWindowDays: '31'}, /exceeds this qualified range/],
+    [{clickThroughLookbackWindowDays: '61'}, /exceeds this qualified range/],
+    [{clickThroughLookbackWindowDays: '0'}, /exceeds this qualified range/],
+    [{clickThroughLookbackWindowDays: '030'}, /exact decimal integers/],
+    [{viewThroughLookbackWindowDays: '31'}, /exceeds this qualified range/],
+    [{viewThroughLookbackWindowDays: 0}, /exceeds this qualified range/],
+    [{phoneCallDurationSeconds: '60'}, /only qualified for AD_CALL and WEBSITE_CALL/],
+    [{phoneCallDurationSeconds: '10001'}, /exceeds this qualified range/],
+  ];
+  for (const held of [{}, {clickThroughLookbackWindowDays: '120', viewThroughLookbackWindowDays: '45'}])
+    for (const [fields, message] of bad) {
+      const f = fixture();
+      try {
+        Object.assign(f.tables.conversion_action![0]!, held);
+        const p = await f.prepare([update(fields)]);
+        assertRefused(p, 'INVALID_CONVERSION_ACTION', {writes: f.writes, message});
+      } finally {
+        f.store.close();
+      }
+    }
+});
+test('an action that has no state to read is still a refusal in the words of the state, not of a caller', async () => {
+  // The completeness rules of a target are rules of the state: they were never caller input and stay as they were.
+  for (const missing of ['clickThroughLookbackWindowDays', 'viewThroughLookbackWindowDays']) {
+    const f = fixture();
+    try {
+      delete f.tables.conversion_action![0]![missing];
+      assertRefused(await f.prepare([update()]), 'CONVERSION_ACTION_STATE_UNVERIFIED', {writes: f.writes});
+    } finally {
+      f.store.close();
+    }
+  }
+});
