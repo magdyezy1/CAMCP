@@ -9,7 +9,6 @@ import {csvField} from './csv-safety.js';
 import {auditCampaign, optimizationSuggestions, type CampaignAuditInput} from './campaign-audit.js';
 import {unavailableOperation} from './unavailable-operations.js';
 import {assetsWithinAccess} from './access-sets.js';
-import {gaqlMessageLeaves} from './google-gaql.js';
 
 /** Independently implemented workflow semantics. Captured action routes are evidence,
  * not evidence that these composite response envelopes match AMCP byte-for-byte. */
@@ -606,6 +605,44 @@ export function compileEntityMutation(operation: string, args: JsonObject): Nati
   );
 }
 
+/**
+ * What the creative read selects of the two responsive ad types: each type is one message, and Google refuses a message in SELECT
+ * (RMF M.98, r25-google-rmf-fixes-2, 2026-12-10), so the read selects the fields the message holds.
+ * shortcut: a copy of those fields, because this shared module may not import a provider module (tools/architecture-map.mjs);
+ * tests/google-gaql-messages.test.mjs pins it equal to the fields of the generated table, so a refreshed document fails there until this list is updated.
+ */
+const responsiveAdFields = [
+  ['responsive_search_ad', ['descriptions', 'headlines', 'path1', 'path2']],
+  [
+    'responsive_display_ad',
+    [
+      'accent_color',
+      'allow_flexible_color',
+      'business_name',
+      'call_to_action_text',
+      'control_spec.enable_asset_enhancements',
+      'control_spec.enable_autogen_video',
+      'descriptions',
+      'format_setting',
+      'headlines',
+      'logo_images',
+      'long_headline.asset_performance_label',
+      'long_headline.pinned_field',
+      'long_headline.policy_summary_info.approval_status',
+      'long_headline.policy_summary_info.policy_topic_entries',
+      'long_headline.policy_summary_info.review_status',
+      'long_headline.text',
+      'main_color',
+      'marketing_images',
+      'price_prefix',
+      'promo_text',
+      'square_logo_images',
+      'square_marketing_images',
+      'youtube_videos',
+    ],
+  ],
+] as const;
+
 export function compileEntityRead(operation: string, args: JsonObject): NativeStep {
   const p = platform(args.platform),
     acct = account(p, args.account_id ?? args.ad_account_id),
@@ -627,10 +664,7 @@ export function compileEntityRead(operation: string, args: JsonObject): NativeSt
           'ad_group_ad.ad.type',
           'ad_group_ad.ad.final_urls',
           ...(args.lightweight === false || operation.includes('creative')
-            ? // Each ad type is one message, and Google refuses a message in SELECT (RMF M.98, r25-google-rmf-fixes-2, 2026-12-10): the fields are read.
-              ['responsive_search_ad', 'responsive_display_ad'].flatMap(
-                type => gaqlMessageLeaves('ad_group_ad.ad.' + type) ?? [],
-              )
+            ? responsiveAdFields.flatMap(([type, fields]) => fields.map(field => `ad_group_ad.ad.${type}.${field}`))
             : []),
         ]
       : children

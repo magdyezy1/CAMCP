@@ -17,6 +17,7 @@ import {googleStateReads} from '../dist/src/google-state-reads.js';
 import {keywordPlanResources} from '../dist/src/google-keyword-plan-writes.js';
 import {googleConfigurationContracts} from '../dist/src/google-configuration-writes.js';
 import {googleCampaignBidStrategyFields} from '../dist/src/google-campaign-bid-modifiers.js';
+import {compileEntityRead} from '../dist/src/workflows.js';
 import {output as tablePath, selectableMessages} from '../tools/google-gaql-fields.mjs';
 import {
   docHoldsValue,
@@ -329,6 +330,42 @@ test('no field list a Google read of AMCP selects names a message that Google re
     'bidding_strategy.enhanced_cpc',
     'keyword_plan.forecast_period',
   ]);
+});
+
+// The legacy creative read (src/workflows.ts compileEntityRead) selected the two responsive ad types as messages, which Google refuses; it selects what each
+// type holds. Its list is a copy, because a shared module may not import a provider module (tools/architecture-map.mjs): this test pins it to the document.
+test('the legacy creative read selects the fields of the two responsive ad types, as the pinned document holds them, and never a type as a message', () => {
+  const read = (operation, args = {}) => {
+      const query = compileEntityRead(operation, {platform: 'google', account_id: '111', ...args}).input.payload.query;
+      return {query, fields: /^SELECT (.+?) FROM /.exec(query)[1].split(', ')};
+    },
+    types = ['responsive_search_ad', 'responsive_display_ad'],
+    leaves = types
+      .flatMap(type => docLeaves(messageSchemaAt('ad_group_ad', 'ad.' + type), 'ad_group_ad.ad.' + type))
+      .sort();
+  assert.ok(leaves.length >= 27, leaves.length + ' fields');
+  for (const [operation, args] of [
+    ['fetch_creatives', {}],
+    ['list_creatives', {}],
+    ['get_ads_with_creatives', {}],
+    ['fetch_ads', {lightweight: false}],
+  ]) {
+    const {query, fields} = read(operation, args);
+    assert.deepEqual(issuesOf(query), [], operation);
+    const selected = fields.filter(f => f.startsWith('ad_group_ad.ad.responsive_'));
+    assert.deepEqual([...selected].sort(), leaves, operation);
+    // Each is a value or a list in the document, never one message.
+    for (const field of selected)
+      assert.match(kindOf('ad_group_ad', field.slice('ad_group_ad.'.length)), /^(value|list)$/, field);
+    for (const type of types) assert.ok(!fields.includes('ad_group_ad.ad.' + type), operation + ' selects ' + type);
+  }
+  // The light read of ads selects neither type, and is clean as before.
+  const light = read('fetch_ads');
+  assert.deepEqual(issuesOf(light.query), []);
+  assert.deepEqual(
+    light.fields.filter(f => f.includes('responsive_')),
+    [],
+  );
 });
 
 test('the three field lists the audit of M.98 asked about hold messages that the public v23 tables list as selectable, and they are read as they are', () => {
