@@ -252,6 +252,8 @@ const update = (fields: JsonObject = {name: 'Renamed'}, id = actionId) => ({
     .join(','),
 });
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+/** How Google adds the standard goals of a new category and origin: the biddability it chooses, and the campaigns it adds a goal for. */
+type GoalWays = {biddable?: boolean; campaigns?: string[]};
 function fixture(file = ':memory:', allowWrites = true) {
   const store = new Store(file, Buffer.alloc(32, 39).toString('base64')),
     c: Connection = {
@@ -336,21 +338,26 @@ function fixture(file = ':memory:', allowWrites = true) {
     mode = 'success',
     // How Google answers a read of zero rows: without `results` (its REST shape, the field report of 2026-11-21) or with `results: []`.
     emptyShape = 'omitted',
-    afterRead: ((resource: string, query: string) => void) | undefined;
+    afterRead: ((resource: string, query: string) => void) | undefined,
+    // r25-google-rmf-fixes-3 (RMF C.65): what Google itself sets on a created definition (a field the request did not send), and how it
+    // adds the goals of a new category and origin: the biddability it chooses, and for which campaigns. Both are Google's choice.
+    fills: JsonObject = {},
+    goalWays: GoalWays = {};
   const calls: JsonObject[] = [];
   // Google creates the standard goals of a new category and origin, named by both (customerConversionGoals/{category}~{origin}).
-  function addGoals(row: JsonObject) {
+  function addGoals(row: JsonObject, ways: GoalWays = {}) {
     const goal = row.category + '~' + row.origin;
     if (!tables.customer_conversion_goal!.some(g => g.category === row.category && g.origin === row.origin))
       tables.customer_conversion_goal!.push({
         resourceName: rn('customerConversionGoals', goal),
         category: row.category,
         origin: row.origin,
-        biddable: true,
+        biddable: ways.biddable ?? true,
       });
     for (const campaign of tables.campaign!) {
       // Google keeps no campaign conversion goal for a Smart campaign (the field report of 2026-11-21, package r25-field2-google).
       if (campaign.advertisingChannelType === 'SMART') continue;
+      if (ways.campaigns && !ways.campaigns.includes(campaign.resourceName)) continue;
       if (
         tables.campaign_conversion_goal!.some(
           g => g.campaign === campaign.resourceName && g.category === row.category && g.origin === row.origin,
@@ -365,7 +372,7 @@ function fixture(file = ':memory:', allowWrites = true) {
         campaign: campaign.resourceName,
         category: row.category,
         origin: row.origin,
-        biddable,
+        biddable: ways.biddable ?? biddable,
       });
     }
   }
@@ -456,9 +463,10 @@ function fixture(file = ':memory:', allowWrites = true) {
               id,
               ownerCustomer: 'customers/123',
               origin: ['AD_CALL', 'UPLOAD_CALLS'].includes(op.create.type) ? 'CALL_FROM_ADS' : 'WEBSITE',
+              ...fills,
             };
             tables.conversion_action!.push(row);
-            if (mode !== 'ignore_goals') addGoals(row);
+            if (mode !== 'ignore_goals') addGoals(row, goalWays);
           } else {
             const row = tables.conversion_action!.find(a => a.resourceName === name)!;
             if (op.remove) row.status = 'REMOVED';
@@ -536,6 +544,12 @@ function fixture(file = ':memory:', allowWrites = true) {
     },
     onRead: (fn: typeof afterRead) => {
       afterRead = fn;
+    },
+    googleFills: (v: JsonObject) => {
+      fills = v;
+    },
+    googleGoals: (v: GoalWays) => {
+      goalWays = v;
     },
     writes: () => writes,
     addGoals,
@@ -2103,5 +2117,449 @@ test('an action that has no state to read is still a refusal in the words of the
     } finally {
       f.store.close();
     }
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Package r25-google-rmf-fixes-3, item 2 (2026-12-10; the owner's live run, RMF C.65). A WEBPAGE definition of the category SUBMIT_LEAD_FORM (not
+// primary, ONE_PER_CLICK, click-through window 30, view-through window 1, data-driven attribution, 10 EGP) was created (HTTP 200) on the account
+// whose eleven goals include UNKNOWN~GOOGLE_HOSTED, and the read-back was VERIFICATION_INCONCLUSIVE. Both reasons were Google's own doing and not
+// a difference in what the request set: Google returned a phoneCallDurationSeconds of 60 that the request did not send (a WEBPAGE definition has no
+// call duration to send), and it added the standard goals of the new category and origin, SUBMIT_LEAD_FORM~WEBSITE, with the biddability it chose.
+// On a create, a field the request did not set and Google returned is Google's value, reported and never a failure; the goals Google adds for the
+// one category and origin the create introduced are expected side effects, reported by resource. Every field the request set, every row of any
+// other category and origin, every other collection and every update stay exactly as strict as they were. Every ID is synthetic.
+const liveCreate = () =>
+  create({
+    name: 'Lead form submitted',
+    category: 'SUBMIT_LEAD_FORM',
+    primaryForGoal: false,
+    valueSettings: {defaultValue: 10, defaultCurrencyCode: 'EGP', alwaysUseDefaultValue: false},
+    attributionModelSettings: {attributionModel: 'GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN'},
+  });
+const leadAccountGoal = rn('customerConversionGoals', 'SUBMIT_LEAD_FORM~WEBSITE'),
+  leadCampaignGoal = (campaign: string) => rn('campaignConversionGoals', campaign + '~SUBMIT_LEAD_FORM~WEBSITE'),
+  bothCampaigns = [rn('campaigns', '100'), rn('campaigns', '101')];
+const checksOf = (v: JsonObject, scope: string): JsonObject[] =>
+  v.data.checks.filter((c: JsonObject) => c.verification_scope === scope);
+/** The live run up to the read-back: prepared, and executed once. */
+async function liveExecute(f: ReturnType<typeof fixture>, ops: JsonObject[] = [{create: liveCreate()}]) {
+  const p = await f.prepare(ops);
+  assert.equal(p.success, true, JSON.stringify(p.error));
+  assert.equal((await f.execute(p)).data.success, true);
+  return p;
+}
+for (const [what, fills, ways] of [
+  ['Google fills a call duration of 60 on the WEBPAGE definition', {phoneCallDurationSeconds: '60'}, {}],
+  ['Google adds the goals of the new category and origin as not biddable', {}, {biddable: false}],
+  ['Google adds the campaign goal for one of the two campaigns only', {}, {campaigns: [bothCampaigns[0]!]}],
+  [
+    'the live run: a call duration of 60 and goals that are not biddable',
+    {phoneCallDurationSeconds: '60'},
+    {biddable: false},
+  ],
+] as [string, JsonObject, GoalWays][])
+  test('RMF C.65: when ' + what + ', the verification is verified and reports what Google set', async () => {
+    const f = reportedAccount(fixture());
+    try {
+      f.googleFills(fills);
+      f.googleGoals(ways);
+      const p = await liveExecute(f);
+      // The category and origin is new: the account has no goal for it until Google adds one with the definition.
+      assert.equal(Object.hasOwn(p.data.before_state[0].goals.customerConversionGoals, leadAccountGoal), false);
+      const v = await f.verify(p);
+      assert.equal(v.data.status, 'verified', JSON.stringify(v));
+      assert.ok(
+        v.data.checks.every((c: JsonObject) => c.status === 'verified'),
+        JSON.stringify(v),
+      );
+      const [definition] = checksOf(v, 'conversion_definition');
+      assert.deepEqual(definition!.changed_fields, []);
+      assert.equal(definition!.expected_hash, definition!.actual_hash);
+      assert.deepEqual(definition!.google_filled, Object.keys(fills).length ? fills : undefined);
+      // The rows Google added for the pair, each by its resource, with the biddability Google chose.
+      const biddable = ways.biddable ?? true,
+        base = {category: 'SUBMIT_LEAD_FORM', origin: 'WEBSITE', biddable};
+      assert.deepEqual(
+        checksOf(v, 'automatic_goal_of_the_created_pair').map((c: JsonObject) => [c.resource_id, c.google_added]),
+        [
+          [leadAccountGoal, {kind: 'account_goal', ...base}],
+          ...(ways.campaigns ?? bothCampaigns).map(campaign => [
+            leadCampaignGoal(campaign.split('/').at(-1)!),
+            {kind: 'campaign_goal', campaign, ...base},
+          ]),
+        ],
+      );
+      assert.equal(f.writes(), 1);
+    } finally {
+      f.store.close();
+    }
+  });
+test('RMF C.65: the live run reports every row AMCP cannot name unchanged, goals and definition alike', async () => {
+  const f = reportedAccount(fixture());
+  try {
+    f.tables.conversion_action!.push(unnamedRow());
+    f.googleFills({phoneCallDurationSeconds: '60'});
+    f.googleGoals({biddable: false});
+    const v = await f.verify(await liveExecute(f));
+    assert.equal(v.data.status, 'verified', JSON.stringify(v));
+    const unchanged = checksOf(v, 'unrecognized_row_unchanged');
+    assert.deepEqual(
+      unchanged.map((c: JsonObject) => c.resource_id).sort(),
+      [
+        rn('campaignConversionGoals', '100~UNKNOWN~GOOGLE_HOSTED'),
+        rn('campaignConversionGoals', '101~UNKNOWN~GOOGLE_HOSTED'),
+        unknownGoal,
+        unnamed,
+      ].sort(),
+    );
+    assert.ok(unchanged.every((c: JsonObject) => c.status === 'verified' && c.changed_fields.length === 0));
+  } finally {
+    f.store.close();
+  }
+});
+test('a row AMCP cannot name that changes beside the create is reported by resource, and fails the verification', async () => {
+  const campaignUnknown = rn('campaignConversionGoals', '100~UNKNOWN~GOOGLE_HOSTED');
+  const changes: [string, string, (f: ReturnType<typeof fixture>) => void, string | undefined][] = [
+    [
+      'the account goal flipped',
+      unknownGoal,
+      f => {
+        f.tables.customer_conversion_goal!.find(g => g.resourceName === unknownGoal)!.biddable = false;
+      },
+      'biddable',
+    ],
+    [
+      'the account goal gone',
+      unknownGoal,
+      f => {
+        f.tables.customer_conversion_goal = f.tables.customer_conversion_goal!.filter(
+          g => g.resourceName !== unknownGoal,
+        );
+      },
+      undefined,
+    ],
+    [
+      'a campaign goal flipped',
+      campaignUnknown,
+      f => {
+        f.tables.campaign_conversion_goal!.find(g => g.resourceName === campaignUnknown)!.biddable = false;
+      },
+      'biddable',
+    ],
+    [
+      'the conversion action flipped',
+      unnamed,
+      f => {
+        f.tables.conversion_action!.find(a => a.resourceName === unnamed)!.primaryForGoal = false;
+      },
+      'primaryForGoal',
+    ],
+    [
+      'the conversion action gone',
+      unnamed,
+      f => {
+        f.tables.conversion_action = f.tables.conversion_action!.filter(a => a.resourceName !== unnamed);
+      },
+      undefined,
+    ],
+  ];
+  for (const [what, resourceName, change, field] of changes) {
+    const f = reportedAccount(fixture());
+    try {
+      f.tables.conversion_action!.push(unnamedRow());
+      f.googleGoals({biddable: false});
+      const p = await liveExecute(f);
+      change(f);
+      const v = await f.verify(p);
+      assert.equal(v.data.status, 'inconclusive', what + ' ' + JSON.stringify(v));
+      const rows = checksOf(v, 'unrecognized_row_unchanged'),
+        row = rows.find((c: JsonObject) => c.resource_id === resourceName);
+      assert.equal(row?.status, 'inconclusive', what);
+      if (field) assert.deepEqual(row!.changed_fields, [field], what);
+      else assert.ok(row!.changed_fields.length > 0, what);
+      // Every other row of this kind is still reported, unchanged.
+      assert.ok(
+        rows
+          .filter((c: JsonObject) => c.resource_id !== resourceName)
+          .every((c: JsonObject) => c.status === 'verified'),
+        what,
+      );
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a field the request set must still match exactly, whatever Google filled', async () => {
+  const changes: [string, string, (row: JsonObject) => void][] = [
+    [
+      'the name',
+      'name',
+      r => {
+        r.name = 'Another name';
+      },
+    ],
+    [
+      'the primary flag',
+      'primaryForGoal',
+      r => {
+        r.primaryForGoal = true;
+      },
+    ],
+    [
+      'the default value',
+      'valueSettings',
+      r => {
+        r.valueSettings = {...r.valueSettings, defaultValue: 11};
+      },
+    ],
+    [
+      'the counting type',
+      'countingType',
+      r => {
+        r.countingType = 'MANY_PER_CLICK';
+      },
+    ],
+    [
+      'the click-through window',
+      'clickThroughLookbackWindowDays',
+      r => {
+        r.clickThroughLookbackWindowDays = '31';
+      },
+    ],
+    [
+      'the view-through window',
+      'viewThroughLookbackWindowDays',
+      r => {
+        r.viewThroughLookbackWindowDays = '2';
+      },
+    ],
+    [
+      'the attribution model',
+      'attributionModelSettings',
+      r => {
+        r.attributionModelSettings = {attributionModel: 'GOOGLE_ADS_LAST_CLICK'};
+      },
+    ],
+  ];
+  for (const fills of [{}, {phoneCallDurationSeconds: '60'}])
+    for (const [what, field, change] of changes) {
+      const f = reportedAccount(fixture());
+      try {
+        f.googleFills(fills);
+        const p = await liveExecute(f);
+        change(f.tables.conversion_action!.at(-1)!);
+        const v = await f.verify(p);
+        assert.equal(v.data.status, 'inconclusive', what + ' ' + JSON.stringify(v));
+        const [definition] = checksOf(v, 'conversion_definition');
+        // Only what the request set and no longer matches is a difference: what Google filled is not.
+        assert.deepEqual(definition!.changed_fields, [field], what + ' ' + JSON.stringify(fills));
+        assert.deepEqual(definition!.google_filled, Object.keys(fills).length ? fills : undefined, what);
+      } finally {
+        f.store.close();
+      }
+    }
+});
+test('an update is not excused by a field Google added: only a create reports what Google filled', async () => {
+  const f = fixture();
+  try {
+    const p = await liveExecute(f, [update()]);
+    f.tables.conversion_action![0]!.phoneCallDurationSeconds = '60';
+    const v = await f.verify(p);
+    assert.equal(v.data.status, 'inconclusive', JSON.stringify(v));
+    const [definition] = checksOf(v, 'conversion_definition');
+    assert.deepEqual(definition!.changed_fields, ['phoneCallDurationSeconds']);
+    assert.equal(Object.hasOwn(definition!, 'google_filled'), false);
+  } finally {
+    f.store.close();
+  }
+  // One request that creates and updates: what Google filled on the create is reported, and the same field on the update still fails.
+  const g = reportedAccount(fixture());
+  try {
+    g.googleFills({phoneCallDurationSeconds: '60'});
+    const p = await liveExecute(g, [{create: liveCreate()}, update()]);
+    g.tables.conversion_action![0]!.phoneCallDurationSeconds = '60';
+    const v = await g.verify(p);
+    assert.equal(v.data.status, 'inconclusive', JSON.stringify(v));
+    const [created, updated] = checksOf(v, 'conversion_definition');
+    assert.equal(created!.status, 'verified');
+    assert.deepEqual(created!.google_filled, {phoneCallDurationSeconds: '60'});
+    assert.deepEqual(updated!.changed_fields, ['phoneCallDurationSeconds']);
+    assert.equal(Object.hasOwn(updated!, 'google_filled'), false);
+  } finally {
+    g.store.close();
+  }
+});
+test('the goals Google adds for the created pair excuse nothing else: another pair, another collection, the unnamed pair', async () => {
+  const changes: [string, string, string, (f: ReturnType<typeof fixture>) => void][] = [
+    [
+      'the biddability of the account goal of another pair',
+      'goal_graph',
+      'customerConversionGoals',
+      f => {
+        f.tables.customer_conversion_goal!.find(
+          g => g.resourceName === rn('customerConversionGoals', 'PURCHASE~WEBSITE'),
+        )!.biddable = false;
+      },
+    ],
+    [
+      'the biddability of a campaign goal of another pair',
+      'goal_graph',
+      'campaignConversionGoals',
+      f => {
+        f.tables.campaign_conversion_goal!.find(
+          g => g.resourceName === rn('campaignConversionGoals', '100~PURCHASE~WEBSITE'),
+        )!.biddable = false;
+      },
+    ],
+    [
+      'the biddability of the account goal AMCP cannot name',
+      'goal_graph',
+      'customerConversionGoals',
+      f => {
+        f.tables.customer_conversion_goal!.find(g => g.resourceName === unknownGoal)!.biddable = false;
+      },
+    ],
+    [
+      'an account goal of another origin of the same category',
+      'goal_graph',
+      'customerConversionGoals',
+      f => {
+        f.tables.customer_conversion_goal!.push({
+          resourceName: rn('customerConversionGoals', 'SUBMIT_LEAD_FORM~GOOGLE_HOSTED'),
+          category: 'SUBMIT_LEAD_FORM',
+          origin: 'GOOGLE_HOSTED',
+          biddable: true,
+        });
+      },
+    ],
+    [
+      'a campaign goal of another pair',
+      'goal_graph',
+      'campaignConversionGoals',
+      f => {
+        f.tables.campaign_conversion_goal!.push({
+          resourceName: rn('campaignConversionGoals', '100~ADD_TO_CART~GOOGLE_HOSTED'),
+          campaign: rn('campaigns', '100'),
+          category: 'ADD_TO_CART',
+          origin: 'GOOGLE_HOSTED',
+          biddable: true,
+        });
+      },
+    ],
+    [
+      'a goal configuration',
+      'goal_graph',
+      'conversionGoalCampaignConfigs',
+      f => {
+        f.tables.conversion_goal_campaign_config![0]!.goalConfigLevel = 'CAMPAIGN';
+      },
+    ],
+    [
+      'a custom goal',
+      'goal_graph',
+      'customConversionGoals',
+      f => {
+        f.tables.custom_conversion_goal!.push({
+          resourceName: rn('customConversionGoals', '500'),
+          id: '500',
+          name: 'Custom goal',
+          status: 'ENABLED',
+          conversionActions: [],
+        });
+      },
+    ],
+    [
+      'a campaign',
+      'campaigns',
+      rn('campaigns', '100'),
+      f => {
+        f.tables.campaign![0]!.name = 'Renamed campaign';
+      },
+    ],
+    [
+      'a budget',
+      'budgets',
+      budgetId,
+      f => {
+        f.tables.campaign_budget![0]!.amountMicros = '70000000';
+      },
+    ],
+    [
+      'another definition',
+      'other_definitions',
+      actionId,
+      f => {
+        f.tables.conversion_action![0]!.name = 'Renamed elsewhere';
+      },
+    ],
+  ];
+  for (const [what, id, field, change] of changes) {
+    const f = reportedAccount(fixture());
+    try {
+      f.googleFills({phoneCallDurationSeconds: '60'});
+      f.googleGoals({biddable: false});
+      const p = await liveExecute(f);
+      change(f);
+      const v = await f.verify(p);
+      assert.equal(v.data.status, 'inconclusive', what + ' ' + JSON.stringify(v));
+      const check = v.data.checks.find((c: JsonObject) => c.resource_id === id);
+      assert.equal(check?.status, 'inconclusive', what);
+      // The rows Google added for the created pair are not among what differs: only what changed beside them is.
+      assert.deepEqual(check!.changed_fields, [field], what);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('the account goal of the created pair is required: without it the verification is inconclusive, whatever else Google added', async () => {
+  for (const what of ['Google adds no goal at all', 'Google adds the campaign goals but not the account goal']) {
+    const f = reportedAccount(fixture());
+    try {
+      f.googleGoals({biddable: false});
+      const p = await f.prepare([{create: liveCreate()}]);
+      assert.equal(p.success, true, JSON.stringify(p.error));
+      if (what === 'Google adds no goal at all') f.mode('ignore_goals');
+      assert.equal((await f.execute(p)).data.success, true);
+      if (what !== 'Google adds no goal at all')
+        f.tables.customer_conversion_goal = f.tables.customer_conversion_goal!.filter(
+          g => g.resourceName !== leadAccountGoal,
+        );
+      const v = await f.verify(p);
+      assert.equal(v.data.status, 'inconclusive', what + ' ' + JSON.stringify(v));
+      assert.ok(
+        v.data.checks.some((c: JsonObject) => c.status === 'inconclusive' && c.changed_fields.length),
+        what,
+      );
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a create in a category and origin the account already has reports what Google filled and excuses no new goal', async () => {
+  const f = reportedAccount(fixture());
+  try {
+    f.googleFills({phoneCallDurationSeconds: '60'});
+    const p = await liveExecute(f, [{create: create({name: 'Second purchase definition', category: 'PURCHASE'})}]);
+    const v = await f.verify(p);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v));
+    assert.deepEqual(checksOf(v, 'conversion_definition')[0]!.google_filled, {phoneCallDurationSeconds: '60'});
+    assert.deepEqual(checksOf(v, 'automatic_goal_of_the_created_pair'), []);
+  } finally {
+    f.store.close();
+  }
+  // The goals of a category and origin this create did not introduce are not excused by it.
+  const g = reportedAccount(fixture());
+  try {
+    const p = await liveExecute(g, [{create: create({name: 'Second purchase definition', category: 'PURCHASE'})}]);
+    g.addGoals({category: 'SUBMIT_LEAD_FORM', origin: 'WEBSITE'});
+    const v = await g.verify(p);
+    assert.equal(v.data.status, 'inconclusive', JSON.stringify(v));
+    assert.deepEqual(v.data.checks.find((c: JsonObject) => c.resource_id === 'goal_graph').changed_fields.sort(), [
+      'campaignConversionGoals',
+      'customerConversionGoals',
+    ]);
+  } finally {
+    g.store.close();
   }
 });
