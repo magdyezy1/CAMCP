@@ -271,6 +271,66 @@ test('a patch-shaped and a mask-shaped update read the values the review read', 
   assert.deepEqual(mask.status, [{field: '/operations/0/update/status', from: 'ENABLED', to: 'PAUSED'}]);
 });
 
+// r25-google-rmf-fixes-3 (2026-12-10, the owner's live run): the line for a portfolio strategy update said "target_roas.target_roas 3 micros". A ROAS target is a
+// ratio (3 means 300%), a bid modifier is a multiplier: the platform's money unit (micros) is no unit of either, and a value that is neither money nor in that
+// unit is never said in it. The amount beside them, which is micros, keeps its unit.
+test('a ratio field (a ROAS target, a bid modifier) is not said in the money unit of its platform', t => {
+  const compile = compiler(t),
+    google = (action, update, update_mask) =>
+      compile('google_ads_native_action', {action, payload: {operations: [{update, update_mask}]}}),
+    strategy = google(
+      'UPDATE_BIDDING_STRATEGY',
+      {resource_name: 'customers/123/biddingStrategies/9', target_roas: {target_roas: 3}},
+      'target_roas.target_roas',
+    ),
+    campaign = google(
+      'UPDATE_CAMPAIGN',
+      {resource_name: 'customers/123/campaigns/5', maximize_conversion_value: {target_roas: 2.5}},
+      'maximize_conversion_value.target_roas',
+    ),
+    modifier = google(
+      'UPDATE_AD_GROUP_BID_MODIFIER',
+      {resource_name: 'customers/123/adGroupBidModifiers/5~6', bid_modifier: 1.2},
+      'bid_modifier',
+    ),
+    both = google(
+      'UPDATE_BIDDING_STRATEGY',
+      {
+        resource_name: 'customers/123/biddingStrategies/9',
+        target_roas: {target_roas: 3, cpc_bid_ceiling_micros: '5000000'},
+      },
+      'target_roas.target_roas,target_roas.cpc_bid_ceiling_micros',
+    );
+  assert.equal(
+    reviewSummary(strategy, []).text,
+    'Update 1 biddingStrategies in account 123: biddingStrategies (9): target_roas.target_roas 3.',
+  );
+  assert.equal(
+    reviewSummary(campaign, []).text,
+    'Update 1 campaign in account 123: campaign (5): maximize_conversion_value.target_roas 2.5.',
+  );
+  assert.equal(
+    reviewSummary(modifier, []).text,
+    'Update 1 adGroupBidModifiers in account 123: adGroupBidModifiers (5~6): bid_modifier 1.2.',
+  );
+  for (const plan of [strategy, campaign, modifier]) {
+    const s = reviewSummary(plan, []);
+    assert.ok(!/micros|account currency/.test(JSON.stringify(s)), 'a ratio has no money unit: ' + JSON.stringify(s));
+    assert.ok(
+      (s.money ?? []).every(m => m.native_unit === undefined && m.amount === undefined),
+      JSON.stringify(s.money),
+    );
+  }
+  // The amount of the same request keeps its unit and its conversion; the ratio beside it does not take them.
+  const mixed = reviewSummary(both, []);
+  assert.match(mixed.text, /target_roas\.cpc_bid_ceiling_micros 5\.00 in account currency \(5000000 micros\)/);
+  assert.match(mixed.text, /target_roas\.target_roas 3(?!\.| micros| in account)/);
+  assert.deepEqual(
+    mixed.money.map(m => [m.field.split('/').at(-1), m.native_unit]),
+    [['cpc_bid_ceiling_micros', 'micros']],
+  );
+});
+
 test('no secret and no person is in the line or its rows: a token, an email field and a customer list', t => {
   const compile = compiler(t),
     token = 'abcdefghijklmnopqrstuvwxyz0123456789',
