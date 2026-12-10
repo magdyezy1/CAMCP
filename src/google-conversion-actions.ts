@@ -89,6 +89,12 @@ const mutable = [
   ...Object.keys(nested),
 ];
 const calls = (type: string) => type === 'AD_CALL' || type === 'WEBSITE_CALL';
+/**
+ * What a CALLER may send: an exact decimal integer inside AMCP's qualified range (r25-google-rmf-fixes-2, 2026-12-10). A row Google returned is never
+ * judged by it: `returnedWhole` below. The pinned v25 document gives a range for only one of the three fields, phoneCallDurationSeconds ("The value
+ * must be between 0 and 10000, inclusive", the range AMCP has); for the click-through and view-through windows it says only "The maximum number of
+ * days ...", so 1-30 (1-60 for calls) is AMCP's qualification of what it will send, and not a rule of Google's that a returned row could break.
+ */
 function integer(v: unknown, min: number, max: number): string {
   if (!((typeof v === 'string' && /^(0|[1-9][0-9]*)$/.test(v)) || (typeof v === 'number' && Number.isSafeInteger(v))))
     fail('Use exact decimal integers for day windows and call duration.');
@@ -96,6 +102,16 @@ function integer(v: unknown, min: number, max: number): string {
   if (n < BigInt(min) || n > BigInt(max)) fail('The conversion window or call duration exceeds this qualified range.');
   return String(n);
 }
+/**
+ * A window or call duration of a row Google returned (r25-google-rmf-fixes-2, 2026-12-10): the value as Google returned it. A whole number is written
+ * as the decimal it is, as before, so what a caller sent as 20 and Google answers as "20" compare equal in the read-back; any other value, and any value
+ * outside the ranges AMCP qualifies for a caller, stays exactly as returned, because the review never changes it and `integer` judges what a caller
+ * may send, not what Google holds. A request that sets the field is judged as caller input, by `shape` and `typeRules`, as before.
+ */
+const returnedWhole = (v: unknown): unknown =>
+  (typeof v === 'string' && /^(0|[1-9][0-9]*)$/.test(v)) || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0)
+    ? String(BigInt(v as string | number))
+    : v;
 export function googleConversionActionKind(p: CompiledRequest): boolean {
   return (
     p.gateway === 'google_ads_native_action' &&
@@ -207,11 +223,15 @@ function shape(row: JsonObject, creating: boolean, set: RuleSet, at: string) {
             'Provide the complete business definition: primary/secondary, category, counting, attribution, windows, value/currency behavior and call duration where applicable.',
           );
       });
-    if (typed) typeRules(row, row.type, true, set, at, windows);
+    if (typed) typeRules(row, row.type, set, at, windows);
   }
 }
-/** The rules a type adds. With `set` each is judged on its own; `skip` names windows whose own rule already refused them. */
-function typeRules(row: JsonObject, type: string, input: boolean, set?: RuleSet, at = 'row', skip: string[] = []) {
+/**
+ * The rules a type adds to what a CALLER sends. With `set` each is judged on its own; `skip` names windows whose own rule already refused them. They
+ * judge a request's fields only (r25-google-rmf-fixes-2, 2026-12-10): a row Google returned is read as returned and compared with what the read-back
+ * returns, and a request that does not set a field is never refused for the value an existing action holds.
+ */
+function typeRules(row: JsonObject, type: string, set?: RuleSet, at = 'row', skip: string[] = []) {
   rule(set, at + '.type', () => {
     if (!googleConversionActionTypes.includes(type))
       fail('This definition type needs a separately qualified provider workflow.');
@@ -232,7 +252,7 @@ function typeRules(row: JsonObject, type: string, input: boolean, set?: RuleSet,
     });
   if (row.clickThroughLookbackWindowDays !== undefined && !skip.includes('clickThroughLookbackWindowDays'))
     rule(set, at + '.clickThroughLookbackWindowDays', () =>
-      integer(row.clickThroughLookbackWindowDays, 1, input ? (calls(type) ? 60 : 30) : 90),
+      integer(row.clickThroughLookbackWindowDays, 1, calls(type) ? 60 : 30),
     );
   if (row.viewThroughLookbackWindowDays !== undefined && !skip.includes('viewThroughLookbackWindowDays'))
     rule(set, at + '.viewThroughLookbackWindowDays', () => integer(row.viewThroughLookbackWindowDays, 1, 30));
@@ -341,8 +361,7 @@ function normalize(row: JsonObject): JsonObject {
   ])
     if (row[k] !== undefined) out[k] = row[k];
   for (const k of ['clickThroughLookbackWindowDays', 'viewThroughLookbackWindowDays', 'phoneCallDurationSeconds'])
-    if (row[k] !== undefined)
-      out[k] = integer(row[k], k === 'phoneCallDurationSeconds' ? 0 : 1, k === 'phoneCallDurationSeconds' ? 10000 : 90);
+    if (row[k] !== undefined) out[k] = returnedWhole(row[k]);
   for (const [k, fields] of Object.entries(nested))
     if (object(row[k]))
       out[k] = Object.fromEntries(fields.filter(f => row[k][f] !== undefined).map(f => [f, row[k][f]]));
@@ -384,7 +403,6 @@ function target(p: CompiledRequest, row: JsonObject | undefined): JsonObject {
     (calls(row!.type) ? row!.phoneCallDurationSeconds === undefined : row!.viewThroughLookbackWindowDays === undefined)
   )
     incomplete('The complete native conversion identity and business settings are required.');
-  typeRules(row!, row!.type, false);
   return normalize(row!);
 }
 const pair = (r: JsonObject) => r.category + '/' + r.origin;
@@ -404,13 +422,12 @@ function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]
       definitions[id] = {...old, status: 'REMOVED'};
     } else {
       const input = op.create ?? op.update;
-      if (op.update) typeRules(input, old!.type, true);
+      if (op.update) typeRules(input, old!.type);
       const row = {...old, ...input, resourceName: id};
       for (const k of Object.keys(nested)) if (input[k]) row[k] = {...old?.[k], ...input[k]};
       if (Object.entries(definitions).some(([key, value]: [string, any]) => key !== id && value.name === row.name))
         fail('Use a unique conversion name, including retained removed definitions.');
       if (op.update) {
-        typeRules(row, row.type, false);
         if (input.category !== undefined && input.category !== old!.category) {
           const wanted = pair(row);
           if (
@@ -618,7 +635,7 @@ export const googleConversionActionImpact = {
   review:
     'The complete client goal, campaign, budget, portfolio and definition graph is frozen. Business-setting changes require spend confirmation and obey the owner activation policy; removal also obeys deletion policy. Rename-only operations do not change optimization.',
   limits:
-    'Up to 25 atomic operations and 2000 definitions including removed history. Qualified manual types: WEBPAGE, CLICK_TO_CALL, AD_CALL, WEBSITE_CALL, UPLOAD_CLICKS and UPLOAD_CALLS. Own conversion customer with no current App campaigns; no manager sharing, imported GA4/app/system types, PII/event uploads, type changes or implicit masks. Qualified input click windows: 1–30 days, or 1–60 for AD_CALL/WEBSITE_CALL; view windows: 1–30. Provider eligibility and data-driven attribution approval remain native checks. A Smart campaign that has no campaign conversion goal and no goal configuration is outside the goal graph: it is listed in campaigns_outside_goal_graph, and no campaign goal is created or expected for it.',
+    'Up to 25 atomic operations and 2000 definitions including removed history. Qualified manual types: WEBPAGE, CLICK_TO_CALL, AD_CALL, WEBSITE_CALL, UPLOAD_CLICKS and UPLOAD_CALLS. Own conversion customer with no current App campaigns; no manager sharing, imported GA4/app/system types, PII/event uploads, type changes or implicit masks. Qualified input click windows: 1–30 days, or 1–60 for AD_CALL/WEBSITE_CALL; view windows: 1–30. A window or call duration an existing definition holds is read as Google returned it, whatever its value: a request that does not set it never changes it, and is never refused for it. Provider eligibility and data-driven attribution approval remain native checks. A Smart campaign that has no campaign conversion goal and no goal configuration is outside the goal graph: it is listed in campaigns_outside_goal_graph, and no campaign goal is created or expected for it.',
   verification:
     'Checks the exact native definition and automatic goal creation while preserving existing dependencies. This does not install website tags, link call assets, enable offline upload access, ingest conversions or establish tracking accuracy.',
   recovery:
