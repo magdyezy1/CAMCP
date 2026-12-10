@@ -8,6 +8,7 @@ import {
   goalGraphCampaigns,
   outsideGoalGraphDisclosure,
   unrecognizedRow,
+  unrecognizedRowChecks,
   unrecognizedRowsDisclosure,
   unnamedRowMessage,
 } from './google-conversion-goals.js';
@@ -543,11 +544,19 @@ export async function verifyGoogleConversionAction(
     actual = await readGoogleConversionGraph(p, send, true),
     {definitions, touched} = desired(p, prior, result.data.results),
     checks: JsonObject[] = [];
-  const add = (id: string, e: unknown, a: unknown, scope: string) => {
-    const expected = e ?? {},
-      observed = a ?? {},
+  /**
+   * One check: what the request set against what Google holds, by field; a check that differs in no field has one hash for both. On a CREATE
+   * (`created`), a field the request did not set and Google returned is Google's own value (r25-google-rmf-fixes-3, the owner's live run RMF
+   * C.65: Google fills phoneCallDurationSeconds 60 on a WEBPAGE definition): it is reported as `google_filled`, and is neither a difference nor
+   * part of the observed hash. Every field the request set must still match exactly, and an update is never excused.
+   */
+  const add = (id: string, e: unknown, a: unknown, scope: string, created = false, extra: JsonObject = {}) => {
+    const expected = (e ?? {}) as JsonObject,
+      returned = (a ?? {}) as JsonObject,
+      filled = created ? Object.entries(returned).filter(([k]) => !Object.hasOwn(expected, k)) : [],
+      observed = Object.fromEntries(Object.entries(returned).filter(([k]) => !filled.some(([f]) => f === k))),
       fields = [...new Set([...Object.keys(expected), ...Object.keys(observed)])].filter(
-        k => stable((expected as JsonObject)[k]) !== stable((observed as JsonObject)[k]),
+        k => stable(expected[k]) !== stable(observed[k]),
       );
     checks.push({
       resource_id: id,
@@ -556,9 +565,13 @@ export async function verifyGoogleConversionAction(
       changed_fields: fields,
       expected_hash: sha256(stable(expected)),
       actual_hash: sha256(stable(observed)),
+      ...(filled.length ? {google_filled: Object.fromEntries(filled)} : {}),
+      ...extra,
     });
   };
-  const goals = goalProjection(prior.goals);
+  const goals = goalProjection(prior.goals),
+    // The categories and origins this request introduces to the account: Google adds their standard goals itself.
+    introduced = new Map<string, JsonObject>();
   for (const [i, op] of (googleJson(p.body).operations as JsonObject[]).entries()) {
     const id = result.data.results[i].resourceName,
       expected = definitions[id],
@@ -580,26 +593,60 @@ export async function verifyGoogleConversionAction(
       if (!value || !['WEBSITE', 'CALL_FROM_ADS'].includes(value.origin)) expected.origin = 'UNVERIFIED_MANUAL_ORIGIN';
       else {
         const key = pair(expected);
-        goals.customerConversionGoals[key] ??= {category: expected.category, origin: expected.origin, biddable: true};
-        // Google creates no campaign goal for a campaign outside the goal graph, so none is expected for it; if Google adds one, the
-        // goal-graph check below differs and the verification is inconclusive, never a silent pass (lead's decision D2, 2026-11-21).
-        for (const campaign of goalGraphCampaigns(prior)) {
-          const keyFor = campaign + '/' + key;
-          if (!goals.campaignConversionGoals[keyFor])
-            goals.campaignConversionGoals[keyFor] = {
-              campaign,
-              category: expected.category,
-              origin: expected.origin,
-              biddable: !Object.values(goals.campaignConversionGoals).some(
-                (g: any) => g.campaign === campaign && g.category === expected.category && g.biddable === false,
-              ),
-            };
+        if (!Object.values(prior.goals.customerConversionGoals).some((g: any) => pair(g) === key)) {
+          // A category and origin the account has no goal for is new: Google adds its standard goals, with the biddability it chooses, and
+          // they are judged below as that create's side effects (r25-google-rmf-fixes-3).
+          introduced.set(key, {category: expected.category, origin: expected.origin});
+        } else {
+          // For one the account already has, the campaign goals it is missing are predicted as before. Google creates no campaign goal for a
+          // campaign outside the goal graph, so none is expected for it; if Google adds one, the goal-graph check below differs and the
+          // verification is inconclusive, never a silent pass (lead's decision D2, 2026-11-21).
+          for (const campaign of goalGraphCampaigns(prior)) {
+            const keyFor = campaign + '/' + key;
+            if (!goals.campaignConversionGoals[keyFor])
+              goals.campaignConversionGoals[keyFor] = {
+                campaign,
+                category: expected.category,
+                origin: expected.origin,
+                biddable: !Object.values(goals.campaignConversionGoals).some(
+                  (g: any) => g.campaign === campaign && g.category === expected.category && g.biddable === false,
+                ),
+              };
+          }
         }
       }
     }
-    add(id, expected, value, 'conversion_definition');
+    add(id, expected, value, 'conversion_definition', !!op.create);
   }
-  add('goal_graph', goals, goalProjection(actual.goals), 'automatic_standard_goals_and_existing_membership');
+  // The standard goals Google adds for a category and origin a create introduced (r25-google-rmf-fixes-3, the owner's live run RMF C.65): the
+  // account goal, and a campaign goal for the campaigns of the goal graph. They are that create's expected side effects, with the biddability
+  // Google chose: each is reported by its resource, and is only checked to belong to that pair, and the account goal must exist. A row of any
+  // other pair, a campaign goal of a campaign outside the goal graph and any other collection stay in the comparison below, which they fail.
+  const observedGoals = goalProjection(actual.goals),
+    customer = 'customers/' + account(p);
+  for (const [key, {category, origin}] of introduced) {
+    const report = (name: string, row: JsonObject | undefined, about: JsonObject) =>
+      add(
+        name,
+        {category, origin},
+        row && {category: row.category, origin: row.origin},
+        'automatic_goal_of_the_created_pair',
+        false,
+        row ? {google_added: {...about, category: row.category, origin: row.origin, biddable: row.biddable}} : {},
+      );
+    const accountName = customer + '/customerConversionGoals/' + category + '~' + origin,
+      accountGoal = actual.goals.customerConversionGoals[accountName];
+    report(accountName, accountGoal, {kind: 'account_goal'});
+    if (accountGoal) delete observedGoals.customerConversionGoals[key];
+    for (const campaign of goalGraphCampaigns(prior).sort()) {
+      const name = customer + '/campaignConversionGoals/' + campaign.split('/').at(-1) + '~' + category + '~' + origin,
+        row = actual.goals.campaignConversionGoals[name];
+      if (!row || Object.hasOwn(prior.goals.campaignConversionGoals, name)) continue;
+      delete observedGoals.campaignConversionGoals[campaign + '/' + key];
+      report(name, row, {kind: 'campaign_goal', campaign});
+    }
+  }
+  add('goal_graph', goals, observedGoals, 'automatic_standard_goals_and_existing_membership');
   for (const collection of ['customer', 'campaigns', 'budgets', 'strategies'] as const)
     add(collection, prior[collection], actual[collection], 'unchanged_bidding_dependencies');
   const untouched = (rows: JsonObject) =>
@@ -614,6 +661,8 @@ export async function verifyGoogleConversionAction(
     untouched(actual.conversionActions),
     'unchanged_conversion_definitions',
   );
+  // The rows AMCP cannot name are shown as they were read, by the code the goal family uses, and a row that changed or went is not a pass.
+  checks.push(...unrecognizedRowChecks(prior, actual, normalize));
   return {status: checks.every(c => c.status === 'verified') ? 'verified' : 'inconclusive', checks};
 }
 export function googleConversionActionServing(p: CompiledRequest): boolean {
@@ -630,7 +679,7 @@ export const googleConversionActionImpact = {
   scope: 'client_owned_conversion_definitions',
   may_affect_serving: true,
   effect:
-    'Changes counting, attribution and values used by reporting and bidding. A primary action may affect current and future campaigns immediately. Custom goals can bid on secondary actions. Creation automatically adds standard goals; new manual-origin customer goals are biddable, while campaign defaults also depend on existing goals for the same category.',
+    'Changes counting, attribution and values used by reporting and bidding. A primary action may affect current and future campaigns immediately. Custom goals can bid on secondary actions. Creation automatically adds the standard goals of a new category and origin, with the biddability Google chooses; campaign defaults also depend on existing goals for the same category.',
   units:
     'defaultValue uses the explicit conversion currency in whole currency units, not micros and not a campaign budget. Windows are days; call duration is seconds. No default business choices are inferred.',
   review:
@@ -638,7 +687,7 @@ export const googleConversionActionImpact = {
   limits:
     'Up to 25 atomic operations and 2000 definitions including removed history. Qualified manual types: WEBPAGE, CLICK_TO_CALL, AD_CALL, WEBSITE_CALL, UPLOAD_CLICKS and UPLOAD_CALLS. Own conversion customer with no current App campaigns; no manager sharing, imported GA4/app/system types, PII/event uploads, type changes or implicit masks. Qualified input windows: click-through 1–90 days for every qualified type (the check Google runs at prepare judges the limit of the conversion source: 30, 60 or 90); view-through 1–30. A window or call duration an existing definition holds is read as Google returned it, whatever its value: a request that does not set it never changes it, and is never refused for it. Provider eligibility and data-driven attribution approval remain native checks. A Smart campaign that has no campaign conversion goal and no goal configuration is outside the goal graph: it is listed in campaigns_outside_goal_graph, and no campaign goal is created or expected for it.',
   verification:
-    'Checks the exact native definition and automatic goal creation while preserving existing dependencies. This does not install website tags, link call assets, enable offline upload access, ingest conversions or establish tracking accuracy.',
+    'Checks the exact native definition and automatic goal creation while preserving existing dependencies. A field Google fills on a create that the request did not set is reported as google_filled, and the goals Google adds for a new category and origin are reported by resource with the biddability Google set. This does not install website tags, link call assets, enable offline upload access, ingest conversions or establish tracking accuracy.',
   recovery:
     'Keep the original review/key after partial, lost or inconclusive outcomes. Never automatically resubmit. Remove custom-goal membership before deletion; configure goal biddability in separately reviewed steps.',
 };

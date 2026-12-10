@@ -1001,15 +1001,29 @@ export async function verifyGoogleConversionGoal(
       actual_hash: sha256(stable(a)),
     });
   }
-  // A row AMCP cannot name is never changed by a review: the read-back shows each as it was read, and a row that changed or went is not a pass.
-  const prior = before[0] as JsonObject;
+  checks.push(...unrecognizedRowChecks(before[0] as JsonObject, actual));
+  return {status: checks.every(c => c.status === 'verified') ? 'verified' : 'inconclusive', checks};
+}
+/**
+ * The read-back of the rows AMCP cannot name (r25-google-rmf-fixes, 2026-12-10): a review never changes one, so each is shown as it was
+ * read, by its resource, and a row that changed or went is not a pass. The conversion-action family reports them through this same code
+ * (r25-google-rmf-fixes-3, 2026-12-10) and passes `shownAction`, the shape in which its state keeps a conversion action; the goal family
+ * keeps the rows as read.
+ */
+export function unrecognizedRowChecks(
+  prior: JsonObject,
+  actual: JsonObject,
+  shownAction: (row: JsonObject) => JsonObject = row => row,
+): JsonObject[] {
+  const checks: JsonObject[] = [];
   for (const [collection, rows, now] of [
     ...(Object.keys(resources) as Kind[]).map(k => [k, prior.goals[k], actual.goals[k]] as const),
     ['conversionActions', prior.conversionActions, actual.conversionActions] as const,
   ])
     for (const [name, row] of Object.entries(rows ?? {}) as [string, JsonObject][]) {
       if (!unrecognizedRow(collection, row)) continue;
-      const shown = (r: JsonObject) => (collection === 'conversionActions' ? r : projection(collection, r)),
+      const shown = (r: JsonObject) =>
+          collection === 'conversionActions' ? shownAction(r) : projection(collection, r),
         e = shown(row),
         a = now[name] ? shown(now[name]) : {},
         changed = [...new Set([...Object.keys(e), ...Object.keys(a)])].filter(k => stable(e[k]) !== stable(a[k]));
@@ -1022,7 +1036,7 @@ export async function verifyGoogleConversionGoal(
         actual_hash: sha256(stable(a)),
       });
     }
-  return {status: checks.every(c => c.status === 'verified') ? 'verified' : 'inconclusive', checks};
+  return checks;
 }
 export const googleConversionGoalImpact = {
   provider: 'google_ads',
