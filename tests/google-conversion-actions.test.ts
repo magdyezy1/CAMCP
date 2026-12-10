@@ -35,6 +35,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {removeTestDirectory} from './temp.js';
 import {assertRefused} from './helpers/assert-refused.js';
+import {gaqlRefusal} from './helpers/google-gaql-guard.js';
 import type {Connection, JsonObject} from '../src/types.js';
 
 test('workflow references validate the native result index and resource-name pointer before writes', async () => {
@@ -376,6 +377,9 @@ function fixture(file = ':memory:', allowWrites = true) {
       assert.equal(init?.method, 'POST');
       calls.push({path: u.pathname, body});
       if (u.pathname.endsWith('googleAds:search')) {
+        // Google refuses a query that names a field v25 does not have (r25-google-rmf-fixes, RMF M.96/M.97): so does this fake.
+        const invalid = gaqlRefusal(body.query);
+        if (invalid) return invalid;
         reads++;
         const entity = / FROM ([a-z_]+)/.exec(body.query)![1]!,
           all = structuredClone(tables[entity] ?? []);
@@ -1678,5 +1682,199 @@ test('a refusal of the goal-graph rules carries its own remedy, and a failed rea
     } finally {
       f.store.close();
     }
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Package r25-google-rmf-fixes (2026-12-10; the owner's field report RMF C.65). A plain create of a WEBPAGE conversion was refused as if
+// the caller had named a bad goal: "Use an exact customerConversionGoals resource ... (for example PURCHASE~WEBSITE)". The request named
+// no goal. The account's eleven goals included UNKNOWN~GOOGLE_HOSTED, and the pinned v25 document says of a goal's category "UNKNOWN: Used
+// for return value only. Represents value unknown in this version." and of its origin "UNKNOWN: The conversion origin is not known in
+// this version." Such a row is read as Google returned it and never changed; it refuses only a request that would change it. Every ID is
+// synthetic.
+const unknownGoal = rn('customerConversionGoals', 'UNKNOWN~GOOGLE_HOSTED'),
+  unnamed = rn('conversionActions', '903');
+/** The account of the report: eleven account goals, UNKNOWN~GOOGLE_HOSTED the last, each also a goal of both campaigns. */
+function reportedAccount(f: ReturnType<typeof fixture>) {
+  for (const [category, origin] of [
+    ['PAGE_VIEW', 'WEBSITE'],
+    ['PAGE_VIEW', 'GOOGLE_HOSTED'],
+    ['ADD_TO_CART', 'WEBSITE'],
+    ['BEGIN_CHECKOUT', 'WEBSITE'],
+    ['BOOK_APPOINTMENT', 'WEBSITE'],
+    ['GET_DIRECTIONS', 'GOOGLE_HOSTED'],
+    ['CONTACT', 'WEBSITE'],
+    ['CONTACT', 'GOOGLE_HOSTED'],
+    ['ENGAGEMENT', 'GOOGLE_HOSTED'],
+    ['UNKNOWN', 'GOOGLE_HOSTED'],
+  ])
+    f.addGoals({category, origin});
+  return f;
+}
+/** An action Google lists with a type, category or origin this API version cannot name. */
+const unnamedRow = (shape: JsonObject = {}) => ({
+  resourceName: unnamed,
+  id: '903',
+  name: 'Unnamed system conversion',
+  status: 'ENABLED',
+  type: 'UNKNOWN',
+  category: 'UNKNOWN',
+  origin: 'UNKNOWN',
+  ownerCustomer: 'customers/123',
+  primaryForGoal: true,
+  ...shape,
+});
+for (const [category, primaryForGoal] of [
+  ['SUBMIT_LEAD_FORM', true],
+  ['SUBMIT_LEAD_FORM', false],
+  ['CONTACT', true],
+  ['CONTACT', false],
+] as const)
+  test(
+    'RMF C.65: a plain WEBPAGE ' +
+      category +
+      ' create (primary ' +
+      primaryForGoal +
+      ') on the account whose goals include UNKNOWN~GOOGLE_HOSTED is reviewed, executed and verified',
+    async () => {
+      const f = reportedAccount(fixture());
+      try {
+        const p = await roundtrip(f, [{create: create({name: 'Lead form submitted', category, primaryForGoal})}]);
+        const goals = p.data.before_state[0].goals;
+        assert.equal(Object.keys(goals.customerConversionGoals).length, 11);
+        assert.equal(goals.customerConversionGoals[unknownGoal].category, 'UNKNOWN');
+        assert.deepEqual(
+          p.data.creative_impact.unrecognized_conversion_rows.map((r: JsonObject) => [r.kind, r.resource]),
+          [
+            ['campaign_goal', rn('campaignConversionGoals', '100~UNKNOWN~GOOGLE_HOSTED')],
+            ['campaign_goal', rn('campaignConversionGoals', '101~UNKNOWN~GOOGLE_HOSTED')],
+            ['account_goal', unknownGoal],
+          ],
+        );
+        assert.equal(f.writes(), 1);
+        // The row is still exactly what Google returned.
+        assert.deepEqual(
+          f.tables.customer_conversion_goal!.find(g => g.resourceName === unknownGoal),
+          {resourceName: unknownGoal, category: 'UNKNOWN', origin: 'GOOGLE_HOSTED', biddable: true},
+        );
+      } finally {
+        f.store.close();
+      }
+    },
+  );
+test('a goal Google returns as UNKNOWN still cannot be named by the caller, and a change to it after prepare is STATE_CHANGED', async () => {
+  const f = reportedAccount(fixture());
+  try {
+    const p = await f.prepare([{create: create({name: 'Contact form', category: 'CONTACT'})}]);
+    assert.equal(p.success, true, JSON.stringify(p.error));
+    f.tables.customer_conversion_goal!.find(g => g.resourceName === unknownGoal)!.biddable = false;
+    assertRefused(await f.execute(p), 'STATE_CHANGED', {writes: f.writes});
+  } finally {
+    f.store.close();
+  }
+});
+test('a conversion action AMCP cannot name is read as Google returned it and blocks no change that does not touch it', async () => {
+  let n = 0;
+  for (const shape of [
+    {},
+    {type: 'UNKNOWN', category: 'PURCHASE', origin: 'WEBSITE'},
+    {type: 'WEBPAGE', category: 'UNKNOWN', origin: 'WEBSITE'},
+    {type: 'WEBPAGE', category: 'PURCHASE', origin: 'UNKNOWN'},
+    {type: 'WEBPAGE', category: 'PURCHASE', origin: undefined},
+    {type: 'UNSPECIFIED', category: 'UNSPECIFIED', origin: 'UNSPECIFIED'},
+  ]) {
+    const f = reportedAccount(fixture()),
+      row = unnamedRow(shape);
+    try {
+      f.tables.conversion_action!.push(row);
+      const p = await roundtrip(f, [{create: create({name: 'Plain create ' + ++n, category: 'CONTACT'})}]);
+      assert.ok(Object.hasOwn(p.data.before_state[0].conversionActions, unnamed), JSON.stringify(shape));
+      assert.deepEqual(
+        p.data.creative_impact.unrecognized_conversion_rows.filter((r: JsonObject) => r.kind === 'conversion_action'),
+        [{resource: unnamed, kind: 'conversion_action', primary_for_goal: true}],
+      );
+      // The update of an ordinary definition beside it is reviewed, executed and verified as well.
+      await roundtrip(f, [update({name: 'Renamed beside it ' + n})]);
+      assert.equal(f.tables.conversion_action!.find(a => a.resourceName === unnamed)!.primaryForGoal, true);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a conversion action AMCP cannot name is refused as the target of an update or removal, naming it, and nothing is sent', async () => {
+  for (const op of [update({name: 'Renamed'}, unnamed), {remove: unnamed}]) {
+    const f = fixture();
+    try {
+      f.tables.conversion_action!.push(unnamedRow());
+      const p = await f.prepare([op]);
+      assertRefused(p, 'CONVERSION_ACTION_STATE_UNVERIFIED', {writes: f.writes, message: new RegExp(unnamed)});
+      assert.match(p.error.message, /type, category or origin this API version cannot name/);
+      assert.deepEqual([p.error.details.reason, p.error.details.resource], ['goal_graph_rule', unnamed]);
+      assert.match(p.error.next_action, /Retrying will not change it/);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('the name of a conversion action AMCP cannot name is still taken, and a change to it after prepare is STATE_CHANGED', async () => {
+  const f = fixture();
+  try {
+    f.tables.conversion_action!.push(unnamedRow());
+    assertRefused(
+      await f.prepare([{create: create({name: 'Unnamed system conversion'})}]),
+      'INVALID_CONVERSION_ACTION',
+      {
+        writes: f.writes,
+        message: /unique/,
+      },
+    );
+    const p = await f.prepare([update({name: 'Renamed'})]);
+    assert.equal(p.success, true, JSON.stringify(p.error));
+    f.tables.conversion_action!.find(a => a.resourceName === unnamed)!.primaryForGoal = false;
+    assertRefused(await f.execute(p), 'STATE_CHANGED', {writes: f.writes});
+  } finally {
+    f.store.close();
+  }
+});
+test('an account without rows AMCP cannot name keeps the impact and the state it always had', async () => {
+  const f = fixture();
+  try {
+    const p = await f.prepare();
+    assert.equal(p.success, true, JSON.stringify(p.error));
+    assert.equal(Object.hasOwn(p.data.creative_impact, 'unrecognized_conversion_rows'), false);
+    assert.equal(Object.hasOwn(p.data.creative_impact, 'unrecognized_conversion_rows_effect'), false);
+  } finally {
+    f.store.close();
+  }
+});
+// The field report said the same create through google_ads_v23_google_ads_mutate was "refused the same way". It is not: a build holds
+// the operations listed in its envelope check, and a conversion action is not among them, so the build refuses at the envelope with
+// INVALID_GOOGLE_BUILD before any read. The dedicated route above is the conversion-action path; this pins what the generic route says.
+test('a conversion-action create through the generic googleAds:mutate build is refused at its envelope, before any read', async () => {
+  const f = fixture();
+  try {
+    for (const payload of [
+      {
+        mutate_operations: [{conversion_action_operation: {create: create({category: 'CONTACT'})}}],
+        partial_failure: false,
+      },
+      {mutateOperations: [{conversionActionOperation: {create: create({category: 'CONTACT'})}}], partialFailure: false},
+    ]) {
+      const p = await f.service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway,
+          evidence: 'full',
+          arguments: {action: 'google_ads_v23_google_ads_mutate', account_id: '123', connection_id: f.c.id, payload},
+        },
+        actor,
+      );
+      assertRefused(p, 'INVALID_GOOGLE_BUILD', {writes: f.writes, message: /must be exactly one of/});
+      assert.equal(p.error.details.allowed.includes('conversion_action_operation'), false);
+    }
+    assert.equal(f.calls.length, 0);
+  } finally {
+    f.store.close();
   }
 });

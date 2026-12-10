@@ -10,6 +10,7 @@ import {MirrorService} from '../../dist/src/service.js';
 import {NativeTransport} from '../../dist/src/transport.js';
 import {ReportingOverview} from '../../dist/src/reporting-overview.js';
 import {ReportWorker} from '../../dist/src/worker.js';
+import {gaqlRefusal} from '../../dist/tests/helpers/google-gaql-guard.js';
 
 export const gateway = 'google_ads_native_action',
   account = '123',
@@ -213,6 +214,9 @@ export function googleReconcileFixture({tenant = 'google-reconcile', role = 'ope
     requests.push(method + ' ' + path);
     if (path.endsWith('/googleAds:search')) {
       queries.push(String(body.query));
+      // Google refuses a query that names a field v25 does not have (r25-google-rmf-fixes, RMF M.96/M.97): so does this fixture.
+      const invalid = gaqlRefusal(body.query);
+      if (invalid) return invalid;
       // A test may make the provider refuse the searches that match (a failure of the read of what already exists at prepare): a
       // pattern is refused with a 400, or `{match, status}` with that status (a 503 is a transient failure: its code is retryable).
       const refusal = state.refuse instanceof RegExp ? {match: state.refuse, status: 400} : state.refuse;

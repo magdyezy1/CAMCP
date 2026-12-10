@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readGoogleBiddingEventState} from '../src/google-bidding-events.js';
 import {readGooglePortfolioState} from '../src/google-portfolio-strategies.js';
 import type {CompiledRequest, JsonObject} from '../src/types.js';
+import {gaqlRefusalResult} from './helpers/google-gaql-guard.js';
 
 // Official v23 fields pages mark these RESOURCE_NAME fields non-sortable.
 // A permissive fixture used to accept invalid GAQL and conceal this defect.
@@ -35,7 +36,10 @@ for (const collection of ['biddingSeasonalityAdjustments', 'biddingDataExclusion
     let reads = 0;
     const result = await (isPortfolio ? readGooglePortfolioState : readGoogleBiddingEventState)(plan, async read => {
       reads++;
-      const q = String((read.body as JsonObject).query);
+      const q = String((read.body as JsonObject).query),
+        invalid = await gaqlRefusalResult(q);
+      // Every state read is also checked against the v25 field table, as Google checks it (r25-google-rmf-fixes, RMF M.96/M.97).
+      if (invalid) return invalid;
       if (/ORDER BY [a-z_]+\.resource_name/.test(q))
         return {
           status: 400,

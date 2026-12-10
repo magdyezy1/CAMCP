@@ -11,6 +11,7 @@ import {saveSpendPolicy} from '../src/spend-policy.js';
 import {googleJson} from '../src/google-contracts.js';
 import {googlePortfolioFields, readGooglePortfolioState} from '../src/google-portfolio-strategies.js';
 import evidence from './fixtures/google-portfolio-v25.json' with {type: 'json'};
+import {gaqlRefusal} from './helpers/google-gaql-guard.js';
 import {removeTestDirectory} from './temp.js';
 import type {Connection, JsonObject} from '../src/types.js';
 
@@ -53,6 +54,9 @@ function fixture(file = ':memory:') {
         body = googleJson(JSON.parse(String(init?.body)));
       calls.push({path, body});
       if (path.endsWith('/googleAds:search')) {
+        // r25-google-rmf-fixes (2026-12-10): Google refuses a field v25 does not have; this fake once answered such a query like any other.
+        const invalid = gaqlRefusal(body.query);
+        if (invalid) return invalid;
         reads++;
         const entity = / FROM ([a-z_]+)/.exec(body.query)![1]!;
         hook?.(entity);
@@ -214,8 +218,9 @@ function fixture(file = ':memory:') {
       biddingStrategyType: strategies.get(strategy)!.type,
       biddingStrategy: strategy,
       campaignBudget: budget,
-      startDate: '2026-09-01',
-      endDate: '2037-12-30',
+      // v25 names the dates startDateTime and endDateTime ("yyyy-MM-dd HH:mm:ss" in the customer's time zone).
+      startDateTime: '2026-09-01 00:00:00',
+      endDateTime: '2037-12-30 23:59:59',
     });
     budgets.set(budget, {
       resourceName: budget,
@@ -310,6 +315,54 @@ test('portfolio update merges untouched limits, exact masks and proto zero omiss
   }
 });
 
+// r25-google-rmf-fixes (2026-12-10; field report RMF M.96, M.97): an update of a portfolio a campaign uses was refused by Google
+// for two campaign fields v25 does not have (`campaign.start_date`, `campaign.end_date`); the fake answers such a query as Google does.
+const portfolioUpdates: Array<{label: string; seed: JsonObject; drop?: string; change: JsonObject}> = [
+  {
+    label: 'target CPA 50 to 65 million micros',
+    seed: {targetCpa: {targetCpaMicros: '50000000'}},
+    change: {
+      update: {resourceName: rn(), targetCpa: {targetCpaMicros: '65000000'}},
+      updateMask: 'target_cpa.target_cpa_micros',
+    },
+  },
+  {
+    label: 'target ROAS 2 to 3',
+    seed: {type: 'TARGET_ROAS', targetRoas: {targetRoas: 2}},
+    drop: 'targetCpa',
+    change: {update: {resourceName: rn(), targetRoas: {targetRoas: 3}}, updateMask: 'target_roas.target_roas'},
+  },
+];
+for (const shape of portfolioUpdates)
+  test('portfolio update ' + shape.label + ' reads its campaigns with the v25 date fields and verifies', async () => {
+    const f = fixture();
+    try {
+      f.seed('500', shape.seed);
+      if (shape.drop) delete f.strategies.get(rn())![shape.drop];
+      f.attach();
+      const r = await f.prepare([shape.change]);
+      assert.equal(r.success, true, JSON.stringify(r));
+      // The portfolio's campaigns are still read, by strategy and by shared budget, and now with the names v25 has.
+      const reads = f.calls.map(c => String(c.body.query)).filter(q => q.includes(' FROM campaign WHERE '));
+      assert.ok(
+        reads.some(q => q.includes('campaign.bidding_strategy IN (')),
+        JSON.stringify(reads),
+      );
+      assert.ok(
+        reads.some(q => q.includes('campaign.campaign_budget IN (')),
+        JSON.stringify(reads),
+      );
+      for (const q of reads) assert.match(q, /campaign\.start_date_time, campaign\.end_date_time FROM campaign /);
+      const row = r.data.before_state[0].campaigns[campaign];
+      assert.equal(row.startDateTime, '2026-09-01 00:00:00');
+      assert.equal(row.endDateTime, '2037-12-30 23:59:59');
+      assert.equal((await f.execute(r)).data.success, true);
+      assert.equal((await f.verify(r)).data.status, 'verified');
+    } finally {
+      f.store.close();
+    }
+  });
+
 test('portfolio invalid fields, oneofs, masks, units and cross-account IDs stop before egress', async () => {
   const f = fixture();
   try {
@@ -389,7 +442,7 @@ test('portfolio type changes, name collisions, associated removal and manager/al
 });
 
 test('portfolio comparison ignores telemetry/order/unrelated targets, detects real configuration and membership', async () => {
-  for (const changed of ['none', 'target', 'budget', 'campaign', 'membership', 'sharing']) {
+  for (const changed of ['none', 'target', 'budget', 'campaign', 'membership', 'sharing', 'dates']) {
     const f = fixture();
     try {
       f.seed();
@@ -407,6 +460,8 @@ test('portfolio comparison ignores telemetry/order/unrelated targets, detects re
       if (changed === 'target') f.strategies.get(rn())!.targetCpa.targetCpaMicros = '17000000';
       if (changed === 'budget') f.budgets.get(budget)!.amountMicros = '60000000';
       if (changed === 'campaign') f.campaigns.get(campaign)!.status = 'ENABLED';
+      // r25-google-rmf-fixes (2026-12-10): the campaign's v25 end date is part of what execute compares.
+      if (changed === 'dates') f.campaigns.get(campaign)!.endDateTime = '2038-01-31 23:59:59';
       if (changed === 'membership' || changed === 'sharing') {
         const other = rn('campaigns', '101');
         f.campaigns.set(other, {
@@ -430,7 +485,9 @@ test('portfolio comparison ignores telemetry/order/unrelated targets, detects re
                   ? 'amountMicros'
                   : changed === 'campaign'
                     ? 'status'
-                    : 'campaign',
+                    : changed === 'dates'
+                      ? 'endDateTime'
+                      : 'campaign',
             ),
           ),
           JSON.stringify(out),

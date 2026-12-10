@@ -12,6 +12,7 @@ import {
 } from '../src/google-conversion-goals.js';
 import {MirrorError, errorRemedy} from '../src/errors.js';
 import {assertRefused} from './helpers/assert-refused.js';
+import {gaqlRefusalResult} from './helpers/google-gaql-guard.js';
 import {stable} from '../src/security.js';
 import {googleJson} from '../src/google-contracts.js';
 import type {CompiledRequest, JsonObject} from '../src/types.js';
@@ -121,6 +122,9 @@ function backend() {
   const send = async (p: CompiledRequest): Promise<TransportResult> => {
     calls.push(structuredClone(p));
     if (p.path.endsWith('googleAds:search')) {
+      // Google refuses a query that names a field v25 does not have (r25-google-rmf-fixes, RMF M.96/M.97): so does this fake.
+      const invalid = await gaqlRefusalResult((p.body as JsonObject).query);
+      if (invalid) return invalid;
       count++;
       const b = p.body as JsonObject,
         resource = / FROM ([a-z_]+)/.exec(b.query)![1]!,
@@ -1556,4 +1560,388 @@ test('the disclosure of campaigns outside the goal graph attributes its reading 
   assert.deepEqual(outsideGoalGraphDisclosure([{campaigns: {}}]), {});
   assert.deepEqual(outsideGoalGraphDisclosure([{outsideGoalGraph: [], campaigns: {}}]), {});
   assert.deepEqual(outsideGoalGraphDisclosure([]), {});
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Package r25-google-rmf-fixes (2026-12-10; the owner's field report RMF C.65). Google returns some rows with a category, origin,
+// level, status or type that this API version cannot name. The pinned v25 document says of CustomerConversionGoal.category "UNKNOWN:
+// Used for return value only. Represents value unknown in this version." and "UNSPECIFIED: Not specified.", and of its origin
+// "UNKNOWN: The conversion origin is not known in this version." and "UNSPECIFIED: The conversion origin has not been specified."
+// The reported account listed UNKNOWN~GOOGLE_HOSTED among its eleven account goals, and every conversion-action review on it was
+// refused as if the caller had named a bad goal. Such a row is read as Google returned it and never changed; it refuses only a
+// request that would change it, or whose effect it makes undecidable. Every ID below is synthetic.
+const unknownGoal = rn('customerConversionGoals', 'UNKNOWN~GOOGLE_HOSTED'),
+  unknownGoal100 = rn('campaignConversionGoals', '100~UNKNOWN~GOOGLE_HOSTED'),
+  unknownGoal101 = rn('campaignConversionGoals', '101~UNKNOWN~GOOGLE_HOSTED'),
+  config101 = rn('conversionGoalCampaignConfigs', '101'),
+  action902 = rn('conversionActions', '902');
+/** The account of the report: the other ten account goals, UNKNOWN~GOOGLE_HOSTED the last, each also a goal of both campaigns. */
+function reportedAccount(b = backend()) {
+  for (const [category, origin] of [
+    ['PAGE_VIEW', 'WEBSITE'],
+    ['PAGE_VIEW', 'GOOGLE_HOSTED'],
+    ['ADD_TO_CART', 'WEBSITE'],
+    ['BEGIN_CHECKOUT', 'WEBSITE'],
+    ['BOOK_APPOINTMENT', 'WEBSITE'],
+    ['GET_DIRECTIONS', 'GOOGLE_HOSTED'],
+    ['CONTACT', 'WEBSITE'],
+    ['CONTACT', 'GOOGLE_HOSTED'],
+    ['ENGAGEMENT', 'GOOGLE_HOSTED'],
+    ['UNKNOWN', 'GOOGLE_HOSTED'],
+  ] as const) {
+    b.tables.customer_conversion_goal!.push({
+      resourceName: rn('customerConversionGoals', category + '~' + origin),
+      category,
+      origin,
+      biddable: true,
+    });
+    for (const campaign of ['100', '101'])
+      b.tables.campaign_conversion_goal!.push({
+        resourceName: rn('campaignConversionGoals', campaign + '~' + category + '~' + origin),
+        campaign: rn('campaigns', campaign),
+        category,
+        origin,
+        biddable: true,
+      });
+  }
+  return b;
+}
+/** An action Google lists with a type, category or origin this API version cannot name. */
+const unnamedAction = (shape: JsonObject) => ({
+  resourceName: action902,
+  name: 'System 902',
+  status: 'ENABLED',
+  type: 'WEBPAGE',
+  category: 'PURCHASE',
+  origin: 'WEBSITE',
+  ownerCustomer: 'customers/123',
+  primaryForGoal: false,
+  ...shape,
+});
+/** A refusal by a rule of the goal graph that names one row: its code, status, reason, remedy and the row. */
+const refusesRow = (e: any, row: string, message: RegExp) => {
+  assertRefused(e, 'CONVERSION_GOAL_STATE_UNVERIFIED', {status: 502, message});
+  assert.match(e.message, new RegExp(row));
+  assert.deepEqual([e.details.reason, e.details.resource], ['goal_graph_rule', row]);
+  assert.match(errorRemedy(e).action, /Retrying will not change it/);
+  return true;
+};
+const toDefault = () => edit('conversionGoalCampaignConfigs', config101, {goalConfigLevel: 'CUSTOMER'});
+
+test('goals Google returns as UNKNOWN~GOOGLE_HOSTED are read as they are; an edit that does not touch them is reviewed, executed and verified', async () => {
+  const b = reportedAccount(),
+    {before, check} = await lifecycle(edit(), b),
+    [state] = before as JsonObject[];
+  assert.equal(Object.keys(state!.goals.customerConversionGoals).length, 11);
+  assert.deepEqual(state!.goals.customerConversionGoals[unknownGoal], {
+    resourceName: unknownGoal,
+    category: 'UNKNOWN',
+    origin: 'GOOGLE_HOSTED',
+    biddable: true,
+  });
+  assert.equal(state!.goals.campaignConversionGoals[unknownGoal100].origin, 'GOOGLE_HOSTED');
+  // The edit changed the goal it names, and the rows AMCP cannot name are shown unchanged by the read-back.
+  assert.equal(b.tables.customer_conversion_goal!.find(g => g.resourceName === accountGoal)!.biddable, false);
+  assert.equal(b.tables.customer_conversion_goal!.find(g => g.resourceName === unknownGoal)!.biddable, true);
+  const unchanged = check.checks.filter(c => c.verification_scope === 'unrecognized_row_unchanged');
+  assert.deepEqual(unchanged.map(c => c.resource_id).sort(), [unknownGoal, unknownGoal100, unknownGoal101].sort());
+  assert.ok(unchanged.every(c => c.status === 'verified'));
+});
+test('the goal family discloses the rows AMCP cannot name, and the spend answer stays that of the edit', async () => {
+  const b = reportedAccount(),
+    f = fixture(':memory:', b);
+  try {
+    const r = await f.prepare();
+    assert.equal(r.success, true, JSON.stringify(r.error));
+    const impact = r.data.creative_impact;
+    assert.deepEqual(impact.unrecognized_conversion_rows, [
+      {resource: unknownGoal100, kind: 'campaign_goal', biddable: true},
+      {resource: unknownGoal101, kind: 'campaign_goal', biddable: true},
+      {resource: unknownGoal, kind: 'account_goal', biddable: true},
+    ]);
+    assert.match(impact.unrecognized_conversion_rows_effect, /cannot name/);
+    assert.match(impact.unrecognized_conversion_rows_effect, /UNVERIFIED/);
+    assert.equal(impact.may_affect_serving, true);
+    assert.ok(Object.hasOwn(r.data.before_state[0].goals.customerConversionGoals, unknownGoal));
+    assertRefused(await f.execute(r, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
+      writes: b.writes,
+    });
+    const out = await f.execute(r);
+    assert.equal(out.data.success, true, JSON.stringify(out));
+    assert.equal((await f.verify(r)).data.status, 'verified');
+    assert.equal(b.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+test('an account without rows AMCP cannot name keeps the impact it always had', async () => {
+  const f = fixture();
+  try {
+    const r = await f.prepare();
+    assert.equal(r.success, true, JSON.stringify(r.error));
+    assert.equal(Object.hasOwn(r.data.creative_impact, 'unrecognized_conversion_rows'), false);
+    assert.equal(Object.hasOwn(r.data.creative_impact, 'unrecognized_conversion_rows_effect'), false);
+  } finally {
+    f.store.close();
+  }
+});
+test('a request that names a goal Google returned as UNKNOWN or UNSPECIFIED is still refused as caller input', async () => {
+  for (const [kind, name] of [
+    ['customerConversionGoals', unknownGoal],
+    ['customerConversionGoals', rn('customerConversionGoals', 'UNSPECIFIED~WEBSITE')],
+    ['customerConversionGoals', rn('customerConversionGoals', 'PURCHASE~UNSPECIFIED')],
+    ['campaignConversionGoals', unknownGoal100],
+  ] as const)
+    assert.throws(
+      () => assertGoogleConversionGoal(edit(kind, name)),
+      (e: any) => assertRefused(e, 'INVALID_CONVERSION_GOAL', {message: new RegExp(kind)}),
+      name,
+    );
+  // On the account that has the row, the reviewed path refuses the request before it reads or sends anything to Google.
+  const b = reportedAccount(),
+    f = fixture(':memory:', b);
+  try {
+    for (const p of [
+      edit('customerConversionGoals', unknownGoal),
+      edit('campaignConversionGoals', unknownGoal100, {biddable: false}),
+    ])
+      assertRefused(await f.prepare(p), 'INVALID_CONVERSION_GOAL', {writes: b.writes});
+  } finally {
+    f.store.close();
+  }
+});
+test('a change to a goal AMCP cannot name, or one that appears, after prepare is STATE_CHANGED and nothing is sent', async () => {
+  for (const change of ['biddable', 'removed', 'added'] as const) {
+    const b = reportedAccount(),
+      f = fixture(':memory:', b);
+    try {
+      const r = await f.prepare();
+      assert.equal(r.success, true, JSON.stringify(r.error));
+      if (change === 'biddable')
+        b.tables.customer_conversion_goal!.find(g => g.resourceName === unknownGoal)!.biddable = false;
+      if (change === 'removed')
+        b.tables.campaign_conversion_goal = b.tables.campaign_conversion_goal!.filter(
+          g => g.resourceName !== unknownGoal101,
+        );
+      if (change === 'added')
+        b.tables.customer_conversion_goal!.push({
+          resourceName: rn('customerConversionGoals', 'UNSPECIFIED~WEBSITE'),
+          category: 'UNSPECIFIED',
+          origin: 'WEBSITE',
+        });
+      const out = await f.execute(r);
+      assertRefused(out, 'STATE_CHANGED', {writes: b.writes});
+      assert.ok(out.error.details.changed_fields.length, change);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a switch to the account default that would change a goal AMCP cannot name is refused naming it; one that leaves it as it is goes through', async () => {
+  // Campaign 101 keeps its own settings (level CAMPAIGN). The account default is copied to every goal of the campaign when it returns.
+  const differs = reportedAccount();
+  differs.tables.campaign_conversion_goal!.find(g => g.resourceName === unknownGoal101)!.biddable = false;
+  await assert.rejects(readGoogleConversionGoalState(toDefault(), differs.send), (e: any) =>
+    refusesRow(e, unknownGoal101, /would change/),
+  );
+  assert.equal(differs.writes(), 0);
+  // The same switch where that goal already agrees with the account's: nothing of it changes, and the read-back shows so.
+  const same = reportedAccount(),
+    {check} = await lifecycle(toDefault(), same);
+  assert.ok(
+    check.checks.some(
+      c =>
+        c.verification_scope === 'unrecognized_row_unchanged' &&
+        c.resource_id === unknownGoal101 &&
+        c.status === 'verified',
+    ),
+  );
+  // A goal edit that reaches campaign 100 alone is reviewed whatever campaign 101 holds.
+  await lifecycle(edit('campaignConversionGoals', campaignGoal, {biddable: false}), differs);
+});
+test('a switch to the account default that cannot be judged because a goal AMCP cannot name has no counterpart is refused naming it', async () => {
+  for (const [missing, named] of [
+    ['campaign goal', unknownGoal],
+    ['account goal', unknownGoal101],
+  ] as const) {
+    const b = reportedAccount();
+    if (missing === 'campaign goal')
+      b.tables.campaign_conversion_goal = b.tables.campaign_conversion_goal!.filter(
+        g => g.resourceName !== unknownGoal101,
+      );
+    else
+      b.tables.customer_conversion_goal = b.tables.customer_conversion_goal!.filter(
+        g => g.resourceName !== unknownGoal,
+      );
+    await assert.rejects(readGoogleConversionGoalState(toDefault(), b.send), (e: any) =>
+      refusesRow(e, named, /missing/),
+    );
+    // The edits that do not decide anything about that goal are reviewed all the same.
+    assert.equal((await readGoogleConversionGoalState(edit(), b.send)).length, 1, missing);
+  }
+});
+test('a goal configuration with a level AMCP cannot name is read, and refuses only the edits that reach it', async () => {
+  for (const level of ['UNKNOWN', 'UNSPECIFIED', undefined]) {
+    const b = reportedAccount(),
+      row = b.tables.conversion_goal_campaign_config!.find(c => c.resourceName === config101)!;
+    if (level) row.goalConfigLevel = level;
+    else delete row.goalConfigLevel;
+    for (const p of [
+      // The account edit reaches campaign 101, which has that goal and whose level decides whether the edit applies to it.
+      edit(),
+      toDefault(),
+      edit('campaignConversionGoals', rn('campaignConversionGoals', '101~PURCHASE~WEBSITE'), {biddable: true}),
+    ])
+      await assert.rejects(readGoogleConversionGoalState(p, b.send), (e: any) =>
+        refusesRow(e, config101, /level this API version cannot name/),
+      );
+    assert.equal(b.writes(), 0);
+    // An edit that reaches campaign 100 alone is reviewed, executed and verified.
+    await lifecycle(edit('conversionGoalCampaignConfigs', config, {customConversionGoal: custom}), b);
+  }
+});
+test('a custom goal with a status AMCP cannot name is read, and refuses only an edit of it or of a configuration that takes it', async () => {
+  const world = () => {
+    const b = reportedAccount();
+    b.tables.custom_conversion_goal![0]!.status = 'UNKNOWN';
+    return b;
+  };
+  for (const p of [
+    mutate('customConversionGoals', [{update: {resourceName: custom, name: 'Renamed'}, updateMask: 'name'}]),
+    mutate('customConversionGoals', [{remove: custom}]),
+    edit('conversionGoalCampaignConfigs', config, {customConversionGoal: custom}),
+  ])
+    await assert.rejects(readGoogleConversionGoalState(p, world().send), (e: any) =>
+      refusesRow(e, custom, /status this API version cannot name/),
+    );
+  await lifecycle(edit(), world());
+  // A configuration that already uses it is part of the graph that is read, not a refusal of every edit.
+  const used = world();
+  Object.assign(used.tables.conversion_goal_campaign_config![1]!, {
+    goalConfigLevel: 'CAMPAIGN',
+    customConversionGoal: custom,
+  });
+  await lifecycle(edit(), used);
+});
+test('conversion actions with a type, category or origin AMCP cannot name are read; a custom goal that would take one is refused naming it', async () => {
+  for (const shape of [
+    {type: 'UNKNOWN'},
+    {category: 'UNKNOWN'},
+    {origin: 'UNKNOWN'},
+    {origin: 'UNSPECIFIED'},
+    {origin: undefined},
+    {type: 'UNSPECIFIED', category: 'UNSPECIFIED', origin: 'UNSPECIFIED'},
+  ]) {
+    const b = reportedAccount(),
+      name = JSON.stringify(shape);
+    b.tables.conversion_action!.push(unnamedAction(shape));
+    const [state] = (await readGoogleConversionGoalState(edit(), b.send)) as JsonObject[];
+    assert.ok(Object.hasOwn(state!.conversionActions, action902), name);
+    await lifecycle(
+      mutate('customConversionGoals', [
+        {create: {name: 'Known actions', conversionActions: [rn('conversionActions', '900')]}},
+      ]),
+      b,
+    );
+    await assert.rejects(
+      readGoogleConversionGoalState(
+        mutate('customConversionGoals', [{create: {name: 'With it', conversionActions: [action902]}}]),
+        b.send,
+      ),
+      (e: any) => refusesRow(e, action902, /type, category or origin this API version cannot name/),
+      name,
+    );
+  }
+});
+test('a row Google returns under a name outside the selected customer or the documented form says so, and is never a caller-input refusal', async () => {
+  const tamper: [string, (b: ReturnType<typeof backend>) => void][] = [
+    [
+      'an account goal of another customer',
+      b => {
+        b.tables.customer_conversion_goal![0]!.resourceName = 'customers/999/customerConversionGoals/PURCHASE~WEBSITE';
+      },
+    ],
+    [
+      'an account goal named in lower case',
+      b => {
+        b.tables.customer_conversion_goal![0]!.resourceName = rn('customerConversionGoals', 'purchase~website');
+      },
+    ],
+    [
+      'a campaign goal without a campaign number',
+      b => {
+        b.tables.campaign_conversion_goal![0]!.resourceName = rn('campaignConversionGoals', 'x~PURCHASE~WEBSITE');
+      },
+    ],
+    [
+      'a campaign that is not numbered',
+      b => {
+        b.tables.campaign![0]!.resourceName = rn('campaigns', 'abc');
+      },
+    ],
+    [
+      'a campaign budget that is not numbered',
+      b => {
+        b.tables.campaign![0]!.campaignBudget = rn('campaignBudgets', 'abc');
+      },
+    ],
+    [
+      'a conversion action of another customer',
+      b => {
+        b.tables.conversion_action![0]!.resourceName = 'customers/999/conversionActions/900';
+      },
+    ],
+    [
+      'a custom-goal member that is not numbered',
+      b => {
+        b.tables.custom_conversion_goal![0]!.conversionActions = [rn('conversionActions', 'abc')];
+      },
+    ],
+  ];
+  for (const [what, change] of tamper) {
+    const b = backend();
+    change(b);
+    await assert.rejects(
+      readGoogleConversionGoalState(edit(), b.send),
+      (e: any) => {
+        assertRefused(e, 'CONVERSION_GOAL_STATE_UNVERIFIED', {status: 502, message: /^Google returned /});
+        assert.equal(e.details.reason, 'goal_graph_rule', what);
+        return true;
+      },
+      what,
+    );
+    assert.equal(b.writes(), 0, what);
+  }
+});
+test('the disclosure of rows AMCP cannot name lists each as Google returned it, calls their effect unverified, and the edit stays reviewable', async () => {
+  const b = reportedAccount();
+  b.tables.conversion_action!.push(unnamedAction({type: 'UNKNOWN', primaryForGoal: true}));
+  b.tables.custom_conversion_goal![0]!.status = 'UNSPECIFIED';
+  b.tables.conversion_goal_campaign_config![1]!.goalConfigLevel = 'UNKNOWN';
+  const f = fixture(':memory:', b);
+  try {
+    // The edit reaches campaign 100 alone: none of these rows is touched by it, and none decides it.
+    const r = await f.prepare(edit('campaignConversionGoals', campaignGoal, {biddable: false}));
+    assert.equal(r.success, true, JSON.stringify(r.error));
+    const impact = r.data.creative_impact;
+    assert.deepEqual(impact.unrecognized_conversion_rows, [
+      {resource: unknownGoal100, kind: 'campaign_goal', biddable: true},
+      {resource: unknownGoal101, kind: 'campaign_goal', biddable: true},
+      {resource: action902, kind: 'conversion_action', primary_for_goal: true},
+      {resource: config101, kind: 'campaign_config'},
+      {resource: custom, kind: 'custom_goal'},
+      {resource: unknownGoal, kind: 'account_goal', biddable: true},
+    ]);
+    assert.equal(
+      impact.unrecognized_conversion_rows_effect,
+      'AMCP reads these rows as Google returned them and never changes them. This API version cannot name their category, origin, type, level or status, so whether a biddable or primary one drives bidding or reporting is UNVERIFIED. A request that would change one, or whose effect one makes undecidable, is refused.',
+    );
+    // A biddable or primary row of this kind does not change the answer to "may this change spend": that stays the edit's own.
+    assert.equal(impact.may_affect_serving, true);
+    assert.equal((await f.execute(r)).data.success, true);
+    assert.equal((await f.verify(r)).data.status, 'verified');
+    assert.equal(b.writes(), 1);
+  } finally {
+    f.store.close();
+  }
 });

@@ -3,6 +3,7 @@ import {Store} from '../../src/store.js';
 import {MirrorService} from '../../src/service.js';
 import {NativeTransport} from '../../src/transport.js';
 import type {Actor, JsonObject} from '../../src/types.js';
+import {gaqlRefusal} from './google-gaql-guard.js';
 
 /**
  * A synthetic Google Ads for the tests of R2.5 M3 (targeting, child activation, the default provider check): a customer `123`
@@ -276,6 +277,9 @@ export function googleResponder(options: Pick<GoogleWorldOptions, 'world' | 'val
     const body = deep(JSON.parse(String(init?.body ?? '{}')), snake),
       path = new URL(String(url)).pathname;
     if (path.endsWith('googleAds:search')) {
+      // Google refuses a query that names a field v25 does not have (r25-google-rmf-fixes, RMF M.96/M.97): so does this fake.
+      const invalid = gaqlRefusal(body.query);
+      if (invalid) return invalid;
       log.push({kind: 'read', path, body});
       return Response.json(search(String(body.query)));
     }

@@ -3,6 +3,7 @@ import {Store} from '../../dist/src/store.js';
 import {Registry} from '../../dist/src/catalog.js';
 import {MirrorService} from '../../dist/src/service.js';
 import {NativeTransport} from '../../dist/src/transport.js';
+import {gaqlRefusal} from '../../dist/tests/helpers/google-gaql-guard.js';
 
 /** The Google ad group fixture of tests/google-batched-readback.test.mjs and tests/verification-batched.test.mjs (r25-m5-readbacks): synthetic, nothing contacts Google. */
 export const gateway = 'google_ads_native_action',
@@ -49,7 +50,10 @@ export function fixture(count = 25) {
       path = new URL(String(url)).pathname;
     if (path.endsWith('googleAds:search')) {
       const query = String(body.query),
-        names = [...query.matchAll(/'(customers\/[^']+)'/g)].map(m => m[1]);
+        names = [...query.matchAll(/'(customers\/[^']+)'/g)].map(m => m[1]),
+        // Google refuses a query that names a field v25 does not have (r25-google-rmf-fixes, RMF M.96/M.97): so does this fixture.
+        invalid = gaqlRefusal(query);
+      if (invalid) return invalid;
       if (/ FROM customer /.test(query + ' '))
         return Response.json({results: [{customer: {id: '123', currencyCode: 'USD', timeZone: 'UTC'}}]});
       if (!/ FROM ad_group /.test(query + ' ')) throw new Error('Unexpected query ' + query);
