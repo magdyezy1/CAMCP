@@ -7,13 +7,22 @@
 // with lists only, as selectable in some cases. The validator refuses a message that holds a value in SELECT and leaves the others to Google, and
 // `gaqlMessageLeaves` gives the selectable fields under a message for the one reader that has only a mask path (src/google-state-reads.ts).
 // Every expectation here is read from the pinned document and the public tables by tests/helpers/google-pinned-fields.mjs, never from the generated table.
+//
+// r25-google-rmf-fixes-3 (RMF M.98 again, the owner's showcase run on 057fa493, 2026-12-10): the document lists every field of a message, but Google lists a field
+// as selectable per resource. `campaign.maximize_conversions.cpc_bid_ceiling_micros` is selectable on bidding_strategy and not on campaign, so the state read of
+// `update_mask: maximize_conversions` was answered HTTP 400 PROHIBITED_FIELD_IN_SELECT_CLAUSE once more. A mask path that names a message is now read only through the
+// fields the repository holds Google's own list for (`evidence` below: the lead's table of the Google Ads v25 campaign field reference, fetched 2026-12-10; the code
+// pins it apart, in src/google-gaql.ts, so that a change of one is seen by the other). Any other message is read as its base fields alone, and the review says that its
+// before value is not read (the provider's `writes.snapshotNotices`).
 // Synthetic; nothing reaches Google.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as gaql from '../dist/src/google-gaql.js';
 import {checkGaql} from '../dist/src/google-gaql.js';
-import {googleStateReads} from '../dist/src/google-state-reads.js';
+import {campaignBiddingSchemes, googleStateReads} from '../dist/src/google-state-reads.js';
+import {providerHooks} from '../dist/src/provider-hooks.js';
+import {writeImpact} from '../dist/src/write-impact.js';
 import {keywordPlanResources} from '../dist/src/google-keyword-plan-writes.js';
 import {googleConfigurationContracts} from '../dist/src/google-configuration-writes.js';
 import {googleCampaignBidStrategyFields} from '../dist/src/google-campaign-bid-modifiers.js';
@@ -36,6 +45,47 @@ import {
 const PROHIBITED = 'PROHIBITED_FIELD_IN_SELECT_CLAUSE';
 const table = JSON.parse(fs.readFileSync(tablePath, 'utf8'));
 const issuesOf = query => checkGaql(query).issues.map(i => [i.rule, i.clause, i.field]);
+
+// The campaign fields Google lets a query select under the sixteen bidding schemes: the lead's table of the Google Ads API v25 campaign field reference
+// (https://developers.google.com/google-ads/api/fields/v25/campaign, fetched 2026-12-10), each field one "Selectable: True" line there. manual_cpm, manual_cpv,
+// manual_cpa and target_cpv are empty messages that the page marks selectable, so a read selects them whole. The four leaves of maximize_conversions and
+// maximize_conversion_value that no section of the page lists (cpc_bid_ceiling_micros and cpc_bid_floor_micros of each) are selectable on bidding_strategy only;
+// Google answered HTTP 400 PROHIBITED_FIELD_IN_SELECT_CLAUSE to the first two (the field report). Written out here, apart from the code that pins it.
+const evidence = {
+  maximize_conversions: ['target_cpa_micros'],
+  maximize_conversion_value: ['target_roas'],
+  target_cpa: ['target_cpa_micros', 'cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'],
+  target_roas: ['target_roas', 'cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'],
+  target_spend: ['target_spend_micros', 'cpc_bid_ceiling_micros'],
+  manual_cpc: ['enhanced_cpc_enabled'],
+  target_impression_share: ['location', 'location_fraction_micros', 'cpc_bid_ceiling_micros'],
+  commission: ['commission_rate_micros'],
+  percent_cpc: ['cpc_bid_ceiling_micros', 'enhanced_cpc_enabled'],
+  target_cpm: ['target_frequency_goal.target_count'],
+  fixed_cpm: ['goal'],
+  target_cpc: ['target_cpc_micros'],
+};
+const wholeSchemes = ['manual_cpm', 'manual_cpv', 'manual_cpa', 'target_cpv'];
+const refusedLeaves = [
+  'campaign.maximize_conversions.cpc_bid_ceiling_micros',
+  'campaign.maximize_conversions.cpc_bid_floor_micros',
+  'campaign.maximize_conversion_value.cpc_bid_ceiling_micros',
+  'campaign.maximize_conversion_value.cpc_bid_floor_micros',
+];
+/** What the page does not list under a scheme and the document holds: the fields of it that a read leaves out, by scheme. */
+const leftOut = {
+  maximize_conversions: ['cpc_bid_ceiling_micros', 'cpc_bid_floor_micros'],
+  maximize_conversion_value: ['cpc_bid_ceiling_micros', 'cpc_bid_floor_micros', 'target_roas_tolerance_percent_millis'],
+  target_roas: ['target_roas_tolerance_percent_millis'],
+  target_cpm: ['target_frequency_goal.time_unit'],
+  fixed_cpm: ['target_frequency_info.target_count', 'target_frequency_info.time_unit'],
+};
+const selectableOnCampaign = [
+  ...Object.entries(evidence).flatMap(([scheme, leaves]) => leaves.map(leaf => 'campaign.' + scheme + '.' + leaf)),
+  ...wholeSchemes.map(scheme => 'campaign.' + scheme),
+];
+/** The fields a read through a message path selects, by the evidence: the listed fields at or under the path, sorted. Nothing where nothing is listed. */
+const expectedRead = path => selectableOnCampaign.filter(p => p === path || p.startsWith(path + '.')).sort();
 
 test('the generated table says, for every field of every root, what the pinned document says: a message, a list of messages or a value', () => {
   const seen = new Set(),
@@ -78,7 +128,7 @@ test('a message that holds a value, in SELECT, is an issue of the rule Google an
     [PROHIBITED, 'SELECT', 'campaign.video_campaign_settings'],
   ]);
   for (const query of [
-    'SELECT campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversions.cpc_bid_ceiling_micros FROM campaign',
+    'SELECT campaign.maximize_conversions.target_cpa_micros, campaign.target_cpa.cpc_bid_ceiling_micros FROM campaign',
     // Lists of messages: AMCP selects these in its own reads, and Google returns them.
     'SELECT campaign.url_custom_parameters, campaign.frequency_caps FROM campaign',
     'SELECT ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions FROM ad_group_ad',
@@ -96,7 +146,7 @@ test('a message that holds a value, in SELECT, is an issue of the rule Google an
     assert.deepEqual(issuesOf(query), [], query);
 });
 
-test('the finding of a message in SELECT says what Google answers, and the fix names its fields', () => {
+test('the finding of a message in SELECT says what Google answers, and the fix names only fields Google lists as selectable on that resource, or none', () => {
   const [issue] = checkGaql('SELECT campaign.maximize_conversions FROM campaign').issues;
   assert.equal(issue.severity, 'error');
   assert.equal(issue.rule, PROHIBITED);
@@ -104,7 +154,23 @@ test('the finding of a message in SELECT says what Google answers, and the fix n
   assert.equal(issue.field, 'campaign.maximize_conversions');
   assert.match(issue.message, /^campaign\.maximize_conversions is a message of Google Ads v25, not a value/);
   assert.match(issue.message, /Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE/);
-  assert.match(issue.fix, /^Select a field of it, such as campaign\.maximize_conversions\.cpc_bid_ceiling_micros/);
+  // The one field of the message the campaign field reference lists as selectable; the two it does not list, the field report's, are not suggested again.
+  assert.equal(issue.fix, 'Select a field of it, such as campaign.maximize_conversions.target_cpa_micros.');
+  assert.doesNotMatch(issue.fix, /cpc_bid/);
+  const [three] = checkGaql('SELECT campaign.target_cpa FROM campaign').issues;
+  assert.equal(
+    three.fix,
+    'Select a field of it, such as campaign.target_cpa.cpc_bid_ceiling_micros, campaign.target_cpa.cpc_bid_floor_micros, campaign.target_cpa.target_cpa_micros.',
+  );
+  // Where nothing is listed for the message the fix names no field: a field of the document may be one Google refuses on that resource.
+  for (const query of [
+    'SELECT campaign.network_settings FROM campaign',
+    'SELECT ad_group_ad.ad.responsive_search_ad FROM ad_group_ad',
+  ]) {
+    const [none] = checkGaql(query).issues;
+    assert.equal(none.rule, PROHIBITED, query);
+    assert.equal(none.fix, 'Select a field of it, one the Google Ads v25 field reference lists as selectable.', query);
+  }
   // Only SELECT: a filter or an ordering on a message is left to Google, as before.
   assert.deepEqual(
     checkGaql('SELECT campaign.id FROM campaign WHERE campaign.maximize_conversions IS NOT NULL').issues,
@@ -112,24 +178,72 @@ test('the finding of a message in SELECT says what Google answers, and the fix n
   );
 });
 
-test('gaqlMessageLeaves: the selectable fields under one message, and nothing for a path that is not one', () => {
+test('RMF M.98 again: a campaign field Google does not list as selectable on campaign is refused in SELECT, as Google answered the field report; the same field of bidding_strategy is not', () => {
+  // The query of the field report's prepare, as AMCP's own state read built it.
+  const live =
+    "SELECT campaign.resource_name, campaign.name, campaign.maximize_conversions.cpc_bid_ceiling_micros, campaign.maximize_conversions.cpc_bid_floor_micros, campaign.maximize_conversions.target_cpa_micros, campaign.bidding_strategy_type FROM campaign WHERE campaign.resource_name IN ('customers/123/campaigns/1')";
+  assert.deepEqual(issuesOf(live), [
+    [PROHIBITED, 'SELECT', 'campaign.maximize_conversions.cpc_bid_ceiling_micros'],
+    [PROHIBITED, 'SELECT', 'campaign.maximize_conversions.cpc_bid_floor_micros'],
+  ]);
+  for (const leaf of refusedLeaves) {
+    const [issue, ...more] = checkGaql('SELECT campaign.id, ' + leaf + ' FROM campaign').issues;
+    assert.equal(more.length, 0, leaf);
+    assert.equal(issue.severity, 'error', leaf);
+    assert.equal(issue.rule, PROHIBITED, leaf);
+    assert.equal(issue.clause, 'SELECT', leaf);
+    assert.equal(issue.field, leaf);
+    assert.match(
+      issue.message,
+      new RegExp(
+        '^' + leaf.replaceAll('.', '\\.') + ' is not a field of Google Ads v25 that a query selects on campaign',
+      ),
+    );
+    assert.match(issue.message, /Google answers PROHIBITED_FIELD_IN_SELECT_CLAUSE/, leaf);
+    assert.match(issue.fix, /selectable on bidding_strategy, not on campaign/, leaf);
+    // The group of fields is the resource: a query FROM another resource that reaches the campaign is refused the same way.
+    assert.deepEqual(issuesOf('SELECT campaign.id, ' + leaf + ' FROM ad_group'), [[PROHIBITED, 'SELECT', leaf]], leaf);
+    // Only SELECT, as a message is: a filter or an ordering is left to Google.
+    assert.deepEqual(checkGaql('SELECT campaign.id FROM campaign WHERE ' + leaf + ' > 0').issues, [], leaf);
+    // Selectable on bidding_strategy, which the public v23 table of that resource lists.
+    const own = leaf.replace('campaign.', 'bidding_strategy.');
+    assert.deepEqual(issuesOf('SELECT ' + own + ' FROM bidding_strategy'), [], own);
+  }
+  // Every field the evidence lists is selectable: no finding, on campaign or from a query that reaches it.
+  for (const path of selectableOnCampaign) {
+    assert.deepEqual(issuesOf('SELECT ' + path + ' FROM campaign'), [], path);
+    assert.deepEqual(issuesOf('SELECT ' + path + ' FROM ad_group'), [], path);
+  }
+});
+
+test('gaqlMessageLeaves: the fields under one message that the evidence lists as selectable on its resource, and nothing for a path that is not one', () => {
+  // The field report's message: the one field the campaign field reference lists, not the two it does not.
   assert.deepEqual(gaql.gaqlMessageLeaves('campaign.maximize_conversions'), [
-    'campaign.maximize_conversions.cpc_bid_ceiling_micros',
-    'campaign.maximize_conversions.cpc_bid_floor_micros',
     'campaign.maximize_conversions.target_cpa_micros',
   ]);
-  assert.deepEqual(gaql.gaqlMessageLeaves('campaign.manual_cpm'), [], 'a message with no field of its own has no leaf');
+  assert.deepEqual(gaql.gaqlMessageLeaves('campaign.target_cpa'), [
+    'campaign.target_cpa.cpc_bid_ceiling_micros',
+    'campaign.target_cpa.cpc_bid_floor_micros',
+    'campaign.target_cpa.target_cpa_micros',
+  ]);
+  // A message with no field of its own that the reference lists as selectable is selected whole.
+  assert.deepEqual(gaql.gaqlMessageLeaves('campaign.manual_cpm'), ['campaign.manual_cpm']);
+  // A message inside a scheme is entered, and only the listed field of it is read.
+  assert.deepEqual(gaql.gaqlMessageLeaves('campaign.target_cpm.target_frequency_goal'), [
+    'campaign.target_cpm.target_frequency_goal.target_count',
+  ]);
+  // A message nothing is listed for is a message with no leaf: [], not undefined, so that a reader reads the base fields and no message.
+  assert.deepEqual(gaql.gaqlMessageLeaves('campaign.network_settings'), []);
+  assert.deepEqual(gaql.gaqlMessageLeaves('ad_group_ad.ad.responsive_search_ad'), []);
+  assert.deepEqual(gaql.gaqlMessageLeaves('ad_group.audience_setting'), []);
   // A message the table lists as selectable is read as it is (a reader that selects it gets what the public tables document).
   assert.equal(gaql.gaqlMessageLeaves('keyword_plan.forecast_period'), undefined);
   assert.equal(gaql.gaqlMessageLeaves('campaign.maximizeConversions'), undefined, 'AMCP names are snake_case');
-  // A message inside a message is entered; a list of messages is selectable as itself and is never entered.
-  const rsa = gaql.gaqlMessageLeaves('ad_group_ad.ad.responsive_search_ad');
-  assert.ok(rsa.includes('ad_group_ad.ad.responsive_search_ad.headlines'), rsa.join());
-  assert.ok(!rsa.some(path => path.startsWith('ad_group_ad.ad.responsive_search_ad.headlines.')));
   for (const path of [
     'campaign.name', // a value
     'campaign.url_custom_parameters', // a list of messages
     'campaign.maximize_conversions.target_cpa_micros', // a value inside a message
+    'campaign.maximize_conversions.cpc_bid_ceiling_micros', // a value Google refuses on campaign is no message either
     'campaign.no_such_field',
     'no_such_resource.name',
     'campaign', // a root is no field
@@ -138,11 +252,43 @@ test('gaqlMessageLeaves: the selectable fields under one message, and nothing fo
     assert.equal(gaql.gaqlMessageLeaves(path), undefined, path);
 });
 
-test('for every message of every root, the leaves are what the document holds under it, and Google can select each of them', () => {
-  let messages = 0;
+test('gaqlUnreadLeaves: what a read through a path leaves out, which is what the review says it does not read', () => {
+  // The two fields of the field report's message that the campaign field reference does not list.
+  assert.deepEqual(gaql.gaqlUnreadLeaves('campaign.maximize_conversions'), [
+    'campaign.maximize_conversions.cpc_bid_ceiling_micros',
+    'campaign.maximize_conversions.cpc_bid_floor_micros',
+  ]);
+  // A field Google refuses on its resource is left out itself.
+  assert.deepEqual(gaql.gaqlUnreadLeaves('campaign.maximize_conversions.cpc_bid_floor_micros'), [
+    'campaign.maximize_conversions.cpc_bid_floor_micros',
+  ]);
+  // A message nothing is listed for leaves out all it holds.
+  assert.deepEqual(
+    gaql.gaqlUnreadLeaves('campaign.network_settings'),
+    docLeaves(messageSchemaAt('campaign', 'network_settings'), 'campaign.network_settings'),
+  );
+  // Nothing is left out of a message the evidence covers whole, of a message selected whole, or of a field read as it is.
+  for (const path of [
+    'campaign.target_cpa',
+    'campaign.manual_cpm',
+    'campaign.maximize_conversions.target_cpa_micros',
+    'campaign.name',
+    'campaign.url_custom_parameters',
+    'keyword_plan.forecast_period',
+    'campaign.no_such_field',
+    'no_such_resource.name',
+    'campaign',
+    '',
+  ])
+    assert.deepEqual(gaql.gaqlUnreadLeaves(path), [], path);
+});
+
+test('for every message of every root, the leaves are the ones the evidence lists and Google can select each of them; no other message has a leaf', () => {
+  let messages = 0,
+    withLeaves = 0;
   const wrong = [];
   for (const root of Object.keys(table.roots))
-    for (const [name, schemaName] of messagesOf(root)) {
+    for (const [name] of messagesOf(root)) {
       const path = root + '.' + name,
         leaves = gaql.gaqlMessageLeaves(path);
       messages++;
@@ -154,22 +300,55 @@ test('for every message of every root, the leaves are what the document holds un
         wrong.push(path + ' has no leaves');
         continue;
       }
-      assert.deepEqual([...leaves].sort(), docLeaves(schemaName, path), path);
-      for (let i = 0; i < leaves.length; i += 20) {
-        const query =
-          'SELECT ' +
-          leaves.slice(i, i + 20).join(', ') +
-          ' FROM ' +
-          (/^(metrics|segments)$/.test(root) ? 'campaign' : root);
+      assert.deepEqual([...leaves].sort(), expectedRead(path), path);
+      if (leaves.length) withLeaves++;
+      for (const leaf of leaves) {
+        const query = 'SELECT ' + leaf + ' FROM ' + (/^(metrics|segments)$/.test(root) ? 'campaign' : root);
         if (checkGaql(query).issues.length) wrong.push(path + ': ' + issuesOf(query).join(' '));
       }
     }
   assert.deepEqual(wrong.slice(0, 10), []);
   assert.ok(messages > 300, messages + ' messages');
+  assert.equal(withLeaves, 16, 'only the sixteen bidding schemes of a campaign have a leaf');
+});
+
+test('RMF M.98 again: the evidence pinned for the bidding schemes covers each of the sixteen, and every field of it is a field of the pinned document', () => {
+  const covered = [...Object.keys(evidence), ...wholeSchemes].sort();
+  assert.deepEqual(
+    covered,
+    [...campaignBiddingSchemes].sort(),
+    'each scheme has a row of the evidence, and the evidence has no other',
+  );
+  const messages = Object.fromEntries(messagesOf('campaign'));
+  for (const scheme of campaignBiddingSchemes) {
+    const path = 'campaign.' + scheme;
+    assert.deepEqual([...gaql.gaqlMessageLeaves(path)].sort(), expectedRead(path), scheme);
+    // What the document holds under the scheme and the evidence does not list is what a read leaves out: exactly the table above.
+    assert.deepEqual(
+      [...gaql.gaqlUnreadLeaves(path)].sort(),
+      (leftOut[scheme] ?? []).map(leaf => path + '.' + leaf).sort(),
+      scheme,
+    );
+    assert.deepEqual(
+      docLeaves(messages[scheme], path),
+      [
+        ...expectedRead(path).filter(leaf => leaf !== path),
+        ...(leftOut[scheme] ?? []).map(leaf => path + '.' + leaf),
+      ].sort(),
+      scheme + ': the evidence and the left-out fields are every field the document holds under it',
+    );
+  }
+  for (const path of selectableOnCampaign)
+    assert.match(
+      kindOf('campaign', path.slice('campaign.'.length)),
+      wholeSchemes.some(s => path === 'campaign.' + s) ? /^message$/ : /^value$/,
+      path,
+    );
+  for (const path of refusedLeaves) assert.equal(kindOf('campaign', path.slice('campaign.'.length)), 'value', path);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The state read of a Google update (src/google-state-reads.ts): a mask path that names a message is read through its fields.
+// The state read of a Google update (src/google-state-reads.ts): a mask path that names a message is read through the fields the evidence lists, never the message.
 const kinds = {
   assets: 'asset',
   campaigns: 'campaign',
@@ -182,21 +361,21 @@ const kinds = {
   adGroupCriteria: 'ad_group_criterion',
 };
 const named = new Set(['asset', 'campaign', 'ad_group', 'campaign_budget', 'ad', 'asset_group']);
+const planOf = (kind, mask) => ({
+  gateway: 'google_ads_native_action',
+  action: 'synthetic',
+  accountId: '123',
+  method: 'POST',
+  path: '/v25/customers/123/' + kind + ':mutate',
+  query: {},
+  headers: {},
+  readOnly: false,
+  destructive: false,
+  requiresConfirmation: false,
+  body: {operations: [{update: {resource_name: 'customers/123/' + kind + '/1'}, update_mask: mask}]},
+});
 function read(kind, mask) {
-  const plan = {
-    gateway: 'google_ads_native_action',
-    action: 'synthetic',
-    accountId: '123',
-    method: 'POST',
-    path: '/v25/customers/123/' + kind + ':mutate',
-    query: {},
-    headers: {},
-    readOnly: false,
-    destructive: false,
-    requiresConfirmation: false,
-    body: {operations: [{update: {resource_name: 'customers/123/' + kind + '/1'}, update_mask: mask}]},
-  };
-  const [first] = googleStateReads(plan, (path, query, body) => ({path, query, body}));
+  const [first] = googleStateReads(planOf(kind, mask), (path, query, body) => ({path, query, body}));
   const query = first.body.query;
   return {query, fields: /^SELECT (.+) FROM /.exec(query)[1].split(', ')};
 }
@@ -228,47 +407,61 @@ test('the pinned campaign has sixteen bidding schemes: messages that are also me
   ]);
 });
 
-test('RMF M.98: a mask that names a message is read through the fields of the message, for every message of every resource the family updates', () => {
-  const sizes = [],
-    problems = [];
+test('RMF M.98: a mask that names a message is read through the fields the evidence lists and the base fields, for every message of every resource the family updates', () => {
+  let messages = 0,
+    selecting = 0;
+  const problems = [];
   for (const [kind, resource] of Object.entries(kinds))
-    for (const [name, schemaName] of messagesOf(resource)) {
+    for (const [name] of messagesOf(resource)) {
       const {query, fields} = read(kind, name),
-        leaves = docLeaves(schemaName, resource + '.' + name),
         scheme = resource === 'campaign' && schemes.includes(name),
-        expected = [...baseFields(resource), ...leaves, ...(scheme ? ['campaign.bidding_strategy_type'] : [])];
-      sizes.push(leaves.length);
+        expected = [
+          ...baseFields(resource),
+          ...(resource === 'campaign' ? expectedRead('campaign.' + name) : []),
+          ...(scheme ? ['campaign.bidding_strategy_type'] : []),
+        ];
+      messages++;
+      if (expected.length > baseFields(resource).length) selecting++;
       if (JSON.stringify([...new Set(expected)].sort()) !== JSON.stringify([...fields].sort()))
         problems.push(resource + ' ' + name + ' reads ' + fields.filter(f => !expected.includes(f)).join(',') + ' not');
       if (checkGaql(query).issues.length) problems.push(resource + '.' + name + ': ' + issuesOf(query).join(' '));
     }
   assert.deepEqual(problems.slice(0, 10), []);
-  assert.ok(sizes.length > 150, sizes.length + ' messages');
-  // The widest message a mask of these resources can name is ad_group_ad.ad (220 fields in v25): the size of the read is the size of the message.
-  assert.ok(Math.max(...sizes) < 300, Math.max(...sizes) + ' fields under one message');
+  assert.ok(messages > 150, messages + ' messages');
+  // Only the sixteen bidding schemes of a campaign are read through anything: every other message is read as its base fields.
+  assert.equal(selecting, 16);
 });
 
 test('RMF M.98: the exact shape of the field report, and the other mask paths of the same read', () => {
   const m98 = read('campaigns', 'maximize_conversions');
+  // The one field of the message the campaign field reference lists as selectable, and the discriminator: the two fields the field report's prepare was refused for are not selected.
   assert.deepEqual(m98.fields, [
     'campaign.resource_name',
     'campaign.name',
-    'campaign.maximize_conversions.cpc_bid_ceiling_micros',
-    'campaign.maximize_conversions.cpc_bid_floor_micros',
     'campaign.maximize_conversions.target_cpa_micros',
     'campaign.bidding_strategy_type',
   ]);
   assert.equal(
     m98.query,
-    "SELECT campaign.resource_name, campaign.name, campaign.maximize_conversions.cpc_bid_ceiling_micros, campaign.maximize_conversions.cpc_bid_floor_micros, campaign.maximize_conversions.target_cpa_micros, campaign.bidding_strategy_type FROM campaign WHERE campaign.resource_name IN ('customers/123/campaigns/1')",
+    "SELECT campaign.resource_name, campaign.name, campaign.maximize_conversions.target_cpa_micros, campaign.bidding_strategy_type FROM campaign WHERE campaign.resource_name IN ('customers/123/campaigns/1')",
   );
   // The camelCase spelling is the same read.
   assert.deepEqual(read('campaigns', 'maximizeConversions').fields, m98.fields);
-  // A scheme with no field of its own is read through its discriminator alone.
+  // A scheme with no field of its own is selected whole, as the field reference lists it, and read through its discriminator too.
   assert.deepEqual(read('campaigns', 'manual_cpm').fields, [
     'campaign.resource_name',
     'campaign.name',
+    'campaign.manual_cpm',
     'campaign.bidding_strategy_type',
+  ]);
+  // A message nothing is listed for is read as the base fields alone: no leaf is selected without evidence, and nor is the message.
+  assert.deepEqual(read('campaigns', 'network_settings').fields, ['campaign.resource_name', 'campaign.name']);
+  assert.deepEqual(read('adGroupAds', 'ad.responsive_search_ad').fields, ['ad_group_ad.resource_name']);
+  assert.deepEqual(read('adGroups', 'audience_setting').fields, ['ad_group.resource_name', 'ad_group.name']);
+  // A field Google refuses on campaign is not selected either, though the mask names it.
+  assert.deepEqual(read('campaigns', 'maximize_conversions.cpc_bid_ceiling_micros').fields, [
+    'campaign.resource_name',
+    'campaign.name',
   ]);
   // An ordinary mask reads as before: a value, a field inside a message, a list of messages, and a mask of several paths.
   assert.deepEqual(read('campaigns', 'name').fields, ['campaign.resource_name', 'campaign.name']);
@@ -291,14 +484,138 @@ test('RMF M.98: the exact shape of the field report, and the other mask paths of
   assert.deepEqual(read('campaigns', 'name,maximize_conversions,status').fields, [
     'campaign.resource_name',
     'campaign.name',
-    'campaign.maximize_conversions.cpc_bid_ceiling_micros',
-    'campaign.maximize_conversions.cpc_bid_floor_micros',
     'campaign.maximize_conversions.target_cpa_micros',
     'campaign.bidding_strategy_type',
     'campaign.status',
   ]);
+  // A scheme with fields is read through the ones the field reference lists, in the order of the document, and its discriminator.
+  assert.deepEqual(read('campaigns', 'target_roas').fields, [
+    'campaign.resource_name',
+    'campaign.name',
+    'campaign.target_roas.cpc_bid_ceiling_micros',
+    'campaign.target_roas.cpc_bid_floor_micros',
+    'campaign.target_roas.target_roas',
+    'campaign.bidding_strategy_type',
+  ]);
   // A mask that is no field name is still refused before any read, as before.
   assert.throws(() => read('campaigns', 'name; DROP'), /Invalid field mask/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the review says of the before values the read leaves out (the provider's `writes.snapshotNotices`, src/google-state-reads.ts).
+const notices = plan => providerHooks('google_ads_native_action').writes.snapshotNotices(plan);
+const BEFORE = 'before_value_not_read';
+
+test('the review says which before values the state read leaves out: the fields of a message the evidence does not list, or the message when nothing is listed', () => {
+  // The field report's mask: the two fields of the message that the campaign field reference does not list.
+  const [notice, ...more] = notices(planOf('campaigns', 'maximize_conversions'));
+  assert.equal(more.length, 0);
+  assert.equal(notice.effect, BEFORE);
+  assert.equal(
+    notice.reason,
+    'The review reads no before value for campaign.maximize_conversions.cpc_bid_ceiling_micros, campaign.maximize_conversions.cpc_bid_floor_micros: Google refuses a read that selects a field it does not list as selectable on that resource, and AMCP selects only fields it holds that evidence for (the bidding schemes of a campaign). The update is not held back.',
+  );
+  assert.equal(
+    notice.next_action,
+    'To see what the update replaces there, read the fields Google lists under it with a Google Ads search before approving.',
+  );
+  // A message nothing is listed for is named whole, not by the many fields it holds.
+  assert.match(
+    notices(planOf('campaigns', 'network_settings'))[0].reason,
+    /^The review reads no before value for campaign\.network_settings: /,
+  );
+  assert.match(
+    notices(planOf('adGroupAds', 'ad.responsive_search_ad'))[0].reason,
+    /^The review reads no before value for ad_group_ad\.ad\.responsive_search_ad: /,
+  );
+  // A field Google refuses on campaign, named by the mask itself.
+  assert.match(
+    notices(planOf('campaigns', 'maximize_conversion_value.cpc_bid_floor_micros'))[0].reason,
+    /^The review reads no before value for campaign\.maximize_conversion_value\.cpc_bid_floor_micros: /,
+  );
+  // Several paths and several operations: each name once, in the order they come.
+  const plan = planOf('campaigns', 'maximize_conversions,network_settings,name');
+  plan.body.operations.push({
+    update: {resource_name: 'customers/123/campaigns/2'},
+    update_mask: 'network_settings,maximize_conversions',
+  });
+  assert.match(
+    notices(plan)[0].reason,
+    /^The review reads no before value for campaign\.maximize_conversions\.cpc_bid_ceiling_micros, campaign\.maximize_conversions\.cpc_bid_floor_micros, campaign\.network_settings: /,
+  );
+  assert.equal(notices(plan).length, 1);
+});
+
+test('no notice where the read leaves nothing out, and none for a request that is no update of a state-read kind', () => {
+  for (const mask of [
+    'name',
+    'status',
+    'target_cpa',
+    'target_spend',
+    'manual_cpc',
+    'manual_cpm',
+    'manual_cpa',
+    'target_cpv',
+    'commission',
+    'maximize_conversions.target_cpa_micros',
+    'url_custom_parameters',
+    'network_settings.target_google_search',
+  ])
+    assert.equal(notices(planOf('campaigns', mask)), undefined, mask);
+  const removal = planOf('campaigns', 'name');
+  removal.body = {operations: [{remove: 'customers/123/campaigns/1'}]};
+  const create = planOf('campaigns', 'name');
+  create.body = {operations: [{create: {name: 'New', maximize_conversions: {}}}]};
+  const other = planOf('biddingStrategies', 'maximize_conversions');
+  const odd = planOf('campaigns', 'maximize_conversions');
+  odd.body = {operations: 'not a list'};
+  const unmasked = planOf('campaigns', 'maximize_conversions');
+  unmasked.body = {operations: [{update: {resource_name: 'customers/123/campaigns/1'}}, null, 7]};
+  const garbled = planOf('campaigns', 'name; DROP');
+  const build = planOf('googleAds', 'maximize_conversions');
+  for (const [label, plan] of Object.entries({removal, create, other, odd, unmasked, garbled, build}))
+    assert.equal(notices(plan), undefined, label);
+  assert.equal(notices({...planOf('campaigns', 'maximize_conversions'), body: undefined}), undefined);
+});
+
+test('the review says so for every message of every resource the family updates, by what the evidence leaves out of it', () => {
+  let said = 0,
+    quiet = 0;
+  const problems = [];
+  for (const [kind, resource] of Object.entries(kinds))
+    for (const [name, schemaName] of messagesOf(resource)) {
+      const path = resource + '.' + name,
+        held = docLeaves(schemaName, path),
+        read = resource === 'campaign' ? expectedRead(path) : [],
+        left = held.filter(leaf => !read.includes(leaf)),
+        names = read.length ? left : [path],
+        got = notices(planOf(kind, name));
+      if (!left.length) {
+        quiet++;
+        if (got !== undefined) problems.push(path + ' is read in full and has a notice');
+        continue;
+      }
+      said++;
+      if (got?.length !== 1 || got[0].effect !== BEFORE) problems.push(path + ' has no notice');
+      else if (!got[0].reason.startsWith('The review reads no before value for ' + names.join(', ') + ': '))
+        problems.push(path + ' says ' + got[0].reason.slice(0, 140));
+    }
+  assert.deepEqual(problems.slice(0, 10), []);
+  assert.ok(said > 100 && quiet >= 4, said + ' said, ' + quiet + ' quiet');
+});
+
+test('the review asks for the notice only where the provider’s own state read answered: a request a family reads the state of itself carries none', () => {
+  // A campaign update has no family: the generic read answers it, and the impact carries the notice.
+  const impact = writeImpact(planOf('campaigns', 'maximize_conversions'), [], false, 'login');
+  assert.equal(impact.provider, 'google');
+  assert.deepEqual(
+    impact.notices.map(n => n.effect),
+    [BEFORE],
+  );
+  // The targeting family reads the criteria of a campaign itself (its own snapshots), so what the generic read leaves out is not what its review leaves out.
+  const owned = planOf('campaignCriteria', 'location');
+  assert.equal(notices(owned)?.[0]?.effect, BEFORE, 'the hook alone would have said so');
+  assert.equal(writeImpact(owned, [], false, 'login'), undefined);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

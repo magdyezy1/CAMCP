@@ -108,6 +108,9 @@ test('each provider declares exactly the review hooks of the parts the review na
       // The spending policy's (r25-mf-caps, review F4): the amount of the budget a campaign is moved to and of the one it leaves.
       'referencedMoney',
       'rejectionIsNonApplied',
+      // r25-google-rmf-fixes-3 (RMF M.98 again): what the state read leaves out of a mask that names a message, said in the review (src/google-state-reads.ts); asked
+      // by src/write-impact.ts only where no family reads the state of its own.
+      'snapshotNotices',
       'snapshots',
     ],
     google_business_native_action: ['accessPolicy', 'operation', 'publishesLive', 'shownRequest'],
