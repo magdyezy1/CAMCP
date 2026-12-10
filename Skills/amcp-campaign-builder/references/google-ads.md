@@ -1536,8 +1536,9 @@ remains a provider check.
 
 A synthetic WEBPAGE example is maintained in `examples/contracts.json`.
 Real names must be unique, including retained removed definitions. Local name
-limit: 100 UTF-8 bytes. Input click windows are qualified at 1–30 days, or 1–60
-for AD_CALL/WEBSITE_CALL; view windows are 1–30 days. Call-duration types require
+limit: 100 UTF-8 bytes. Input click-through windows are qualified at 1–90 days
+for every type (Google's own check at prepare judges the limit of the conversion
+source: 30, 60 or 90); view windows are 1–30 days. Call-duration types require
 an explicit 0–10000 second threshold and `alwaysUseDefaultValue: true`, and cannot
 receive a view-through window. These are AMCP's qualified bounds; they do not
 claim every provider/type-specific range is implemented.

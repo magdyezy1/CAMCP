@@ -379,10 +379,10 @@
     },
     {
       "id": "M48-conversion-action-caller-click-window-range-widened",
-      "guards": "r25-google-rmf-fixes-2 (2026-12-10): a click-through window a request sets is still judged as caller input (1-30 days, 1-60 for call types)",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10), range widened by r25-google-rmf-fixes-3: a click-through window a request sets is still judged as caller input (1-90 days for every type, was 1-30 and 1-60 for call types)",
       "file": "src/google-conversion-actions.ts",
-      "find": "integer(row.clickThroughLookbackWindowDays, 1, calls(type) ? 60 : 30)",
-      "replace": "integer(row.clickThroughLookbackWindowDays, 1, 3000)",
+      "find": "field === 'clickThroughLookbackWindowDays' ? 90 : 30",
+      "replace": "field === 'clickThroughLookbackWindowDays' ? 3000 : 30",
       "tests": ["tests/google-conversion-actions.test.ts"]
     },
     {

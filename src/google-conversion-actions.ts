@@ -93,7 +93,11 @@ const calls = (type: string) => type === 'AD_CALL' || type === 'WEBSITE_CALL';
  * What a CALLER may send: an exact decimal integer inside AMCP's qualified range (r25-google-rmf-fixes-2, 2026-12-10). A row Google returned is never
  * judged by it: `returnedWhole` below. The pinned v25 document gives a range for only one of the three fields, phoneCallDurationSeconds ("The value
  * must be between 0 and 10000, inclusive", the range AMCP has); for the click-through and view-through windows it says only "The maximum number of
- * days ...", so 1-30 (1-60 for calls) is AMCP's qualification of what it will send, and not a rule of Google's that a returned row could break.
+ * days ...", so the ranges below are AMCP's qualification of what it will send, and not a rule of Google's that a returned row could break.
+ * The owner approved the click-through range on 2026-12-10 from Google Ads Help "About conversion windows" (https://support.google.com/google-ads/answer/3123169,
+ * read 2026-12-10): a click-through window is "anywhere from 1 to 30, 60, or 90 days ... depending on the conversion source" and a view-through window "1 to 30
+ * days". A caller's click-through window of 1 to 90 days is sent for every qualified type, and Google's validate-only check at prepare judges the limit of the
+ * source; the view-through window stays 1 to 30.
  */
 function integer(v: unknown, min: number, max: number): string {
   if (!((typeof v === 'string' && /^(0|[1-9][0-9]*)$/.test(v)) || (typeof v === 'number' && Number.isSafeInteger(v))))
@@ -153,7 +157,7 @@ function shape(row: JsonObject, creating: boolean, set: RuleSet, at: string) {
         integer(
           row[field],
           field === 'phoneCallDurationSeconds' ? 0 : 1,
-          field === 'phoneCallDurationSeconds' ? 10000 : field === 'clickThroughLookbackWindowDays' ? 60 : 30,
+          field === 'phoneCallDurationSeconds' ? 10000 : field === 'clickThroughLookbackWindowDays' ? 90 : 30,
         ),
       );
       if (!held) windows.push(field);
@@ -250,10 +254,7 @@ function typeRules(row: JsonObject, type: string, set?: RuleSet, at = 'row', ski
       if (row.phoneCallDurationSeconds !== undefined)
         fail('Call duration is only qualified for AD_CALL and WEBSITE_CALL.');
     });
-  if (row.clickThroughLookbackWindowDays !== undefined && !skip.includes('clickThroughLookbackWindowDays'))
-    rule(set, at + '.clickThroughLookbackWindowDays', () =>
-      integer(row.clickThroughLookbackWindowDays, 1, calls(type) ? 60 : 30),
-    );
+  // The click-through window has one range for every type (judged in `shape`), so a type adds no rule of its own to it.
   if (row.viewThroughLookbackWindowDays !== undefined && !skip.includes('viewThroughLookbackWindowDays'))
     rule(set, at + '.viewThroughLookbackWindowDays', () => integer(row.viewThroughLookbackWindowDays, 1, 30));
 }
@@ -635,7 +636,7 @@ export const googleConversionActionImpact = {
   review:
     'The complete client goal, campaign, budget, portfolio and definition graph is frozen. Business-setting changes require spend confirmation and obey the owner activation policy; removal also obeys deletion policy. Rename-only operations do not change optimization.',
   limits:
-    'Up to 25 atomic operations and 2000 definitions including removed history. Qualified manual types: WEBPAGE, CLICK_TO_CALL, AD_CALL, WEBSITE_CALL, UPLOAD_CLICKS and UPLOAD_CALLS. Own conversion customer with no current App campaigns; no manager sharing, imported GA4/app/system types, PII/event uploads, type changes or implicit masks. Qualified input click windows: 1–30 days, or 1–60 for AD_CALL/WEBSITE_CALL; view windows: 1–30. A window or call duration an existing definition holds is read as Google returned it, whatever its value: a request that does not set it never changes it, and is never refused for it. Provider eligibility and data-driven attribution approval remain native checks. A Smart campaign that has no campaign conversion goal and no goal configuration is outside the goal graph: it is listed in campaigns_outside_goal_graph, and no campaign goal is created or expected for it.',
+    'Up to 25 atomic operations and 2000 definitions including removed history. Qualified manual types: WEBPAGE, CLICK_TO_CALL, AD_CALL, WEBSITE_CALL, UPLOAD_CLICKS and UPLOAD_CALLS. Own conversion customer with no current App campaigns; no manager sharing, imported GA4/app/system types, PII/event uploads, type changes or implicit masks. Qualified input windows: click-through 1–90 days for every qualified type (the check Google runs at prepare judges the limit of the conversion source: 30, 60 or 90); view-through 1–30. A window or call duration an existing definition holds is read as Google returned it, whatever its value: a request that does not set it never changes it, and is never refused for it. Provider eligibility and data-driven attribution approval remain native checks. A Smart campaign that has no campaign conversion goal and no goal configuration is outside the goal graph: it is listed in campaigns_outside_goal_graph, and no campaign goal is created or expected for it.',
   verification:
     'Checks the exact native definition and automatic goal creation while preserving existing dependencies. This does not install website tags, link call assets, enable offline upload access, ingest conversions or establish tracking accuracy.',
   recovery:
