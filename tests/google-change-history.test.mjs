@@ -6,6 +6,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 
 const gateway = 'google_ads_native_action',
   actor = {tenantId: 'change-history', userId: 'reader', role: 'reader'},
@@ -193,4 +194,38 @@ test('a resource-type filter is sent exactly and a full page is labelled limit_r
   assert.equal(out.complete, false);
   f.respond(() => ({results: [event(3, {changeResourceType: 'AD_GROUP'})]}));
   refused(await f.read({resource_types: ['CAMPAIGN']}), 'CHANGE_HISTORY_INVALID');
+});
+
+// r25-google-rmf-fixes-2 (2026-12-10; the same fault as the goal inspection of RMF C.65): the pinned v25 document says of each of these enums "UNKNOWN: ... value
+// unknown in this version", and a change made by a client type or to a resource type newer than the pinned version came back as UNKNOWN and refused the
+// whole read. It is a row of the read, listed as Google returned it; a word outside the contract and a type the caller did not ask for are still refused.
+test('a change Google returns with an UNKNOWN resource type, operation or client type is listed as returned and does not refuse the read', async t => {
+  const f = fixture(t);
+  f.respond(() => ({
+    results: [
+      event(1),
+      event(2, {changeResourceType: 'UNKNOWN', resourceChangeOperation: 'UNKNOWN', clientType: 'UNKNOWN'}),
+      event(3, {clientType: 'UNKNOWN'}),
+    ],
+  }));
+  const out = ok(await f.read());
+  assert.equal(out.row_count, 3);
+  assert.equal(out.complete, true);
+  assert.deepEqual(
+    out.rows.map(r => [r.change_event, r.resource_type, r.operation, r.client_type]),
+    [
+      ['customers/123/changeEvents/3', 'CAMPAIGN', 'UPDATE', 'UNKNOWN'],
+      ['customers/123/changeEvents/2', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'],
+      ['customers/123/changeEvents/1', 'CAMPAIGN', 'UPDATE', 'GOOGLE_ADS_WEB_CLIENT'],
+    ],
+  );
+  assert.deepEqual(out.timeline.by_resource_type, {CAMPAIGN: 2, UNKNOWN: 1});
+  // The filter is the caller's input: UNKNOWN is no type to ask for, and a row of a type that was not asked for still refuses the read.
+  assertRefused(await f.read({resource_types: ['UNKNOWN']}), 'INVALID_ARGUMENT');
+  f.respond(() => ({results: [event(4, {changeResourceType: 'UNKNOWN'})]}));
+  assertRefused(await f.read({resource_types: ['CAMPAIGN']}), 'CHANGE_HISTORY_INVALID');
+  for (const bad of [{clientType: 'SOMETHING_NEW'}, {resourceChangeOperation: 5}, {changeResourceType: 'unknown'}]) {
+    f.respond(() => ({results: [event(5, bad)]}));
+    assertRefused(await f.read(), 'CHANGE_HISTORY_INVALID');
+  }
 });
