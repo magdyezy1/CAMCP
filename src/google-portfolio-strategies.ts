@@ -234,8 +234,10 @@ const campaignFields = [
   'bidding_strategy_type',
   'bidding_strategy',
   'campaign_budget',
-  'start_date',
-  'end_date',
+  // v25 has start_date_time and end_date_time only ("yyyy-MM-dd HH:mm:ss" in the customer's time zone); start_date and end_date made
+  // Google refuse every portfolio update with QUERY_ERROR UNRECOGNIZED_FIELD (the owner's field report RMF M.96 and M.97, 2026-12-10).
+  'start_date_time',
+  'end_date_time',
 ];
 const budgetFields = [
   'resource_name',
