@@ -287,6 +287,73 @@ test('en MSR-02 Google Ads conversion goals render complete and incomplete evide
   }
 });
 
+// r25-google-rmf-fixes-2 (2026-12-10): a goal Google returns as UNKNOWN~GOOGLE_HOSTED is a marked row, with no count of matching actions (none is joined to it by equality).
+test('en MSR-02 a goal row this API version cannot name renders as returned with its link UNVERIFIED', async () => {
+  const f = setup('en'),
+    row = {
+      resource_name: 'customers/001/customerConversionGoals/UNKNOWN~GOOGLE_HOSTED',
+      category: 'UNKNOWN',
+      origin: 'GOOGLE_HOSTED',
+      biddable: true,
+      unrecognized: true,
+      matching_primary_actions: null,
+    },
+    reply = () => ({
+      record_kind: 'measurement_google_goals',
+      scope: {gateway: 'google_ads_native_action', connection_id: 'google-login', account_id: '001', currency: 'SAR'},
+      requested_at: 1,
+      captured_at: 2,
+      provider_mutations: 0,
+      complete: true,
+      meaning: 'Current Google Ads conversion configuration from two matching bounded reads.',
+      dependency_statuses: {account_default_conversion_goals: 'ready', primary_conversion_actions: 'unknown'},
+      summary: {
+        goals: 2,
+        biddable_goals: 2,
+        actions: 1,
+        matching_primary_actions: 0,
+        unknown_primary_flags: 0,
+        unrecognized_goals: 1,
+        unrecognized_actions: 0,
+        unverified_primary_links: 1,
+      },
+      goals: [
+        {
+          resource_name: 'customers/001/customerConversionGoals/PURCHASE~WEBSITE',
+          category: 'PURCHASE',
+          origin: 'WEBSITE',
+          biddable: true,
+          matching_primary_actions: 0,
+        },
+        row,
+      ],
+      primary_actions: [],
+      display_omissions: {goals: 0, primary_actions: 0},
+    });
+  let current = reply();
+  f.respond(() => current);
+  await f.run('renderMeasurement()');
+  const form = f.node('#measurement-google-goals');
+  await f.bindings.get('#measurement-google-goals')(form);
+  const html = f.node('#measurement-google-goals-result').innerHTML;
+  assert.ok(html.includes('UNKNOWN~GOOGLE_HOSTED') || html.includes('UNKNOWN'));
+  assert.match(html, /<td>Unverified<\/td>/);
+  assert.match(html, /cannot name/);
+  assert.match(html, /UNVERIFIED/);
+  // A marked row has no count, and an unmarked row has one: the shapes the server does not send stay refused.
+  for (const change of [
+    g => (g.unrecognized = undefined),
+    g => (g.matching_primary_actions = 0),
+    g => (g.unrecognized = 'true'),
+  ]) {
+    current = reply();
+    change(current.goals[1]);
+    await assert.rejects(
+      f.bindings.get('#measurement-google-goals')(form),
+      /The conversion goal response is incomplete or belongs to a different selection. Read it again./,
+    );
+  }
+});
 test('en MSR-02 a late goals response cannot render after a scope change or identity change', async () => {
   const f = setup('en');
   let release;

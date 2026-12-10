@@ -556,6 +556,64 @@ test('goal display refuses altered scope, mutation evidence, impossible counts a
   }
 });
 
+// r25-google-rmf-fixes-2 (2026-12-10): a goal Google returns as UNKNOWN~GOOGLE_HOSTED (field report RMF C.65) is a marked row of the inspection, with no count of matching
+// actions because no row is joined to it by equality. The view shows it as returned, says its link is UNVERIFIED, and still refuses a row that is not marked or whose count is a guess.
+const unnamedGoalRow = () => ({
+  resource_name: 'customers/123/customerConversionGoals/UNKNOWN~GOOGLE_HOSTED',
+  category: 'UNKNOWN',
+  origin: 'GOOGLE_HOSTED',
+  biddable: true,
+  unrecognized: true,
+  matching_primary_actions: null,
+});
+test('a goal row this API version cannot name is listed as returned, with its link UNVERIFIED and no count', () => {
+  const f = fixture('en'),
+    out = conversionGoalView(),
+    p = out.conversion_goal_inspection;
+  p.summary = {
+    ...p.summary,
+    goals: 3,
+    biddable_goals: 2,
+    unrecognized_goals: 1,
+    unrecognized_actions: 0,
+    unverified_primary_links: 0,
+  };
+  p.goals.push(unnamedGoalRow());
+  f.context.out = out;
+  const html = f.run('conversionGoalInspectionView(out)');
+  assert.match(html, /customers\/123\/customerConversionGoals\/UNKNOWN~GOOGLE_HOSTED/);
+  assert.match(html, /<code dir="ltr">UNKNOWN<\/code>/);
+  assert.match(html, /<td>Unverified<\/td>/);
+  assert.match(html, /cannot name/);
+  assert.match(html, /UNVERIFIED/);
+  // The rows AMCP can name keep their counts.
+  assert.match(html, /<td>1<\/td>/);
+  // An account without such a row reads as before: no note, no new cell.
+  const plain = fixture('en');
+  plain.context.out = conversionGoalView();
+  const before = plain.run('conversionGoalInspectionView(out)');
+  assert.doesNotMatch(before, /Unverified|UNVERIFIED|cannot name/);
+});
+test('a goal row that is unmarked, or marked with a count, or marked with anything but true, is still refused', () => {
+  for (const change of [
+    g => (g.unrecognized = undefined),
+    g => (g.matching_primary_actions = 0),
+    g => (g.unrecognized = 'true'),
+    g => (g.unrecognized = false),
+    g => (g.category = null),
+  ]) {
+    const f = fixture('en'),
+      out = conversionGoalView(),
+      p = out.conversion_goal_inspection,
+      row = unnamedGoalRow();
+    change(row);
+    p.summary = {...p.summary, goals: 3, biddable_goals: 2};
+    p.goals.push(row);
+    f.context.out = out;
+    assert.equal(f.run('conversionGoalInspectionView(out)'), '', JSON.stringify(row));
+  }
+});
+
 test('workspace prerequisite blockers explain the current write control and retain its diagnostic code', () => {
   const f = fixture('en');
   f.context.out = {
