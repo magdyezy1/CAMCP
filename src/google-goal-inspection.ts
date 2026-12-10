@@ -268,10 +268,11 @@ function inspectedGoals({account}: Inspection, rows: JsonObject[]) {
         );
       names.add(row.resourceName);
       // This selected field is a non-optional proto3 bool; omitted false is distinct from an optional primary flag.
+      // A category or origin proto3 JSON leaves out is the enum's default, UNSPECIFIED: the word the goal's own resource name carries.
       return {
         resource_name: row.resourceName,
-        category: row.category ?? null,
-        origin: row.origin ?? null,
+        category: row.category ?? 'UNSPECIFIED',
+        origin: row.origin ?? 'UNSPECIFIED',
         biddable: row.biddable ?? false,
         ...(unrecognizedRow('customerConversionGoals', row) ? {unrecognized: true} : {}),
       };
@@ -336,8 +337,8 @@ function inspectedActions({account, withValueSettings}: Inspection, rows: JsonOb
         resource_name: row.resourceName,
         name: row.name,
         status: row.status,
-        category: row.category ?? null,
-        origin: row.origin ?? null,
+        category: row.category ?? 'UNSPECIFIED',
+        origin: row.origin ?? 'UNSPECIFIED',
         owner_customer: row.ownerCustomer ?? null,
         primary_for_goal: row.primaryForGoal ?? null,
         ...(withValueSettings ? {value_settings: actionValues(row.valueSettings)} : {}),

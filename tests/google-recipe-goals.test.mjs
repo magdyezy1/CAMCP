@@ -605,7 +605,7 @@ test('a goal Google returns as UNKNOWN~GOOGLE_HOSTED is listed as returned and m
   assert.equal(p.source_references.length, 6);
 });
 
-test('a goal or action whose category or origin Google leaves out is listed the same way, with null for what it did not return', async t => {
+test('a goal or action whose category or origin Google leaves out is listed the same way, as UNSPECIFIED, the default proto3 JSON leaves out', async t => {
   const noCategory = goalOf(undefined, 'WEBSITE', true),
     action = d.action('9', 'PURCHASE', true),
     f = fixture(t, {
@@ -619,7 +619,7 @@ test('a goal or action whose category or origin Google leaves out is listed the 
     p.goals.find(g => g.resource_name === noCategory.resourceName),
     {
       resource_name: noCategory.resourceName,
-      category: null,
+      category: 'UNSPECIFIED',
       origin: 'WEBSITE',
       biddable: true,
       unrecognized: true,
@@ -635,7 +635,7 @@ test('a goal or action whose category or origin Google leaves out is listed the 
       a.primary_for_goal,
       a.unrecognized,
     ]),
-    [[action.resourceName, null, 'WEBSITE', 'ENABLED', true, true]],
+    [[action.resourceName, 'UNSPECIFIED', 'WEBSITE', 'ENABLED', true, true]],
   );
   // The one action AMCP can name is the only primary action: the other cannot be joined to a goal by a category it does not have.
   assert.deepEqual(
