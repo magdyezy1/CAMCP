@@ -1,5 +1,5 @@
 import type {CompiledRequest, JsonObject} from './types.js';
-import {budgetUnits, exactAmount, readableAmount} from './budget-units.js';
+import {budgetUnits, exactAmount, ratioField, readableAmount} from './budget-units.js';
 import {changeRank, clip, clipRow, nameLimit, showRow} from './plan-approval.js';
 import {isAmount, requestChanges, targetKeys, type ChangeValue, type RequestChange} from './request-changes.js';
 import {accountRecord, declaredOperation, listedIds, targetRecord} from './write-effects.js';
@@ -277,7 +277,7 @@ function rowText(r: RequestChange, gateway: string, currency: string | undefined
   }
   // An amount the platform counts in a documented unit that the line cannot convert (a field not named for its unit: Reddit's goal_value, in
   // microcurrency) keeps that unit, as the line always said it.
-  const unit = money && isAmount(r.new) ? budgetUnits[gateway]?.unit : undefined;
+  const unit = money && !ratioField(leaf) && isAmount(r.new) ? budgetUnits[gateway]?.unit : undefined;
   return (
     r.field +
     ' ' +
@@ -331,7 +331,7 @@ export function reviewSummary(
           amounts.push({
             field: path + '/' + k,
             native: x,
-            ...(unit || converted ? {native_unit: (unit ?? converted)!.unit} : {}),
+            ...((unit && !ratioField(k)) || converted ? {native_unit: (unit ?? converted)!.unit} : {}),
             ...(converted
               ? {amount: converted.amount, ...(converted.currency ? {currency: converted.currency} : {})}
               : {}),

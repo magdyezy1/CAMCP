@@ -224,6 +224,15 @@ export function exactAmount(native: unknown, perUnit: number, places = 2): strin
   return (m[1] ?? '') + whole.replace(/^0+(?=\d)/, '') + (decimals ? '.' + decimals : '');
 }
 /**
+ * A field that is a ratio, a fraction or a percentage though its name holds a word of money (r25-google-rmf-fixes-3, the owner's live run 2026-12-10: "target_roas.target_roas
+ * 3 micros"): a ROAS target is 3 for 300%, a bid modifier is a multiplier. The platform's money unit is no unit of such a value, so no line of a review says it in that unit
+ * or converts it to the account currency. Read as words of the snake_case name (so `bidModifier` is `bid_modifier`).
+ */
+export const ratioField = (field: string): boolean =>
+  /(?:^|_)(?:roas|ratio|fraction|share|percent|percentage|multiplier|modifier|scaling)(?:_|$)/.test(
+    field.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase(),
+  );
+/**
  * A native amount of a money field as an exact decimal in the account's currency, for a person to read (R2.5 r25-approval-fields; the owner's
  * friction report B6: Google's "203.04 in account currency" for an account known to be in USD, and Meta's 456050). Only where the platform's unit is
  * documented and the field is an amount of it: a field named micro for a platform that counts micros, any field of a platform that counts the account
@@ -237,7 +246,12 @@ export function readableAmount(
   currency?: string,
 ): {amount: string; unit: string; currency?: string} | undefined {
   const unit = budgetUnits[gateway] ?? policyNativeUnit(gateway, currency);
-  if (!unit || !(unit.perCurrencyUnit === 1 || /micro/i.test(field) || countsCurrencyOffset(gateway))) return undefined;
+  if (
+    !unit ||
+    ratioField(field) ||
+    !(unit.perCurrencyUnit === 1 || /micro/i.test(field) || countsCurrencyOffset(gateway))
+  )
+    return undefined;
   const amount = exactAmount(native, unit.perCurrencyUnit, currencyMinorDigits(currency) ?? 2);
   return amount === undefined ? undefined : {amount, unit: unit.unit, ...(currency ? {currency} : {})};
 }
