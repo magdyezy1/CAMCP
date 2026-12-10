@@ -1,6 +1,6 @@
 import {googleAdsContract, googleAdsCustomers, googleAdsVersion} from './google-version.js';
 import {assertGoogleAdsScope} from './google-contracts.js';
-import {googleConversionGoalFields} from './google-conversion-goals.js';
+import {googleConversionGoalFields, unrecognizedRow} from './google-conversion-goals.js';
 import {pinnedJson} from './pinned-json.js';
 import {nativeAuthority} from './native-authority.js';
 import {ScopeGuard, normalizeAccount} from './scope.js';
@@ -50,10 +50,18 @@ const schema = (resource: string) =>
   pinnedJson('.mirror/VENDOR/' + googleAdsContract + '.json').document.schemas[
     'GoogleAdsGoogleads' + googleAdsVersion.toUpperCase() + 'Resources__' + resource
   ];
-const enumValue = (resource: string, field: string, value: unknown): value is string =>
-  typeof value === 'string' &&
-  !['UNSPECIFIED', 'UNKNOWN'].includes(value) &&
-  schema(resource).properties[field].enum.includes(value);
+/**
+ * A category or origin of a goal or action row as Google returned it (r25-google-rmf-fixes-2, 2026-12-10; field report RMF C.65): a word of the pinned
+ * contract, UNKNOWN and UNSPECIFIED among them (the document's own "this API version cannot name it"), or nothing, as proto3 JSON leaves a default out.
+ * Anything else is no value this version can return, and refuses the read as before.
+ */
+const returnedEnum = (resource: string, field: string, value: unknown): boolean =>
+  value === undefined ||
+  (typeof value === 'string' && (schema(resource).properties[field].enum as string[]).includes(value));
+/** An action row this API version cannot name. The read selects no type, which the shared rule also asks of an action, and a type is not what the inspection joins on. */
+const unnamedAction = (row: JsonObject) => unrecognizedRow('conversionActions', {...row, type: 'WEBPAGE'});
+/** A category or origin of a row, as a name this API version knows. */
+const named = (value: unknown) => typeof value === 'string' && value !== 'UNKNOWN' && value !== 'UNSPECIFIED';
 const only = (row: JsonObject, allowed: string[]) => {
   if (Object.keys(row).some(k => !allowed.includes(k)))
     invalid('Unselected conversion configuration fields were returned.');
@@ -245,21 +253,27 @@ function inspectedGoals({account}: Inspection, rows: JsonObject[]) {
   return rows
     .map(row => {
       only(row, ['resourceName', 'category', 'origin', 'biddable']);
+      // A goal this API version cannot name (UNKNOWN~GOOGLE_HOSTED) is Google's data, not a malformed row: it is read, named by its own words and
+      // marked. A value outside the contract, a name that is not its own, another customer's or a repeated one still refuses the read.
       if (
-        !enumValue('CustomerConversionGoal', 'category', row.category) ||
-        !enumValue('CustomerConversionGoal', 'origin', row.origin) ||
-        row.resourceName !== `customers/${account}/customerConversionGoals/${row.category}~${row.origin}` ||
+        !returnedEnum('CustomerConversionGoal', 'category', row.category) ||
+        !returnedEnum('CustomerConversionGoal', 'origin', row.origin) ||
+        row.resourceName !==
+          `customers/${account}/customerConversionGoals/${row.category ?? 'UNSPECIFIED'}~${row.origin ?? 'UNSPECIFIED'}` ||
         names.has(row.resourceName) ||
         (row.biddable !== undefined && typeof row.biddable !== 'boolean')
       )
-        invalid('A conversion goal has an unknown enum, duplicate identity, scope mismatch or malformed biddability.');
+        invalid(
+          'A conversion goal has a value outside the contract, duplicate identity, scope mismatch or malformed biddability.',
+        );
       names.add(row.resourceName);
       // This selected field is a non-optional proto3 bool; omitted false is distinct from an optional primary flag.
       return {
         resource_name: row.resourceName,
-        category: row.category,
-        origin: row.origin,
+        category: row.category ?? null,
+        origin: row.origin ?? null,
         biddable: row.biddable ?? false,
+        ...(unrecognizedRow('customerConversionGoals', row) ? {unrecognized: true} : {}),
       };
     })
     .sort((a, b) => a.resource_name.localeCompare(b.resource_name));
@@ -311,8 +325,8 @@ function inspectedActions({account, withValueSettings}: Inspection, rows: JsonOb
         names.has(row.resourceName) ||
         !text(row.name) ||
         !['ENABLED', 'HIDDEN'].includes(row.status) ||
-        !enumValue('ConversionAction', 'category', row.category) ||
-        !enumValue('ConversionAction', 'origin', row.origin) ||
+        !returnedEnum('ConversionAction', 'category', row.category) ||
+        !returnedEnum('ConversionAction', 'origin', row.origin) ||
         (row.ownerCustomer != null && row.ownerCustomer !== 'customers/' + account) ||
         (row.primaryForGoal != null && typeof row.primaryForGoal !== 'boolean')
       )
@@ -322,11 +336,12 @@ function inspectedActions({account, withValueSettings}: Inspection, rows: JsonOb
         resource_name: row.resourceName,
         name: row.name,
         status: row.status,
-        category: row.category,
-        origin: row.origin,
+        category: row.category ?? null,
+        origin: row.origin ?? null,
         owner_customer: row.ownerCustomer ?? null,
         primary_for_goal: row.primaryForGoal ?? null,
         ...(withValueSettings ? {value_settings: actionValues(row.valueSettings)} : {}),
+        ...(unnamedAction(row) ? {unrecognized: true} : {}),
       };
     })
     .sort((a, b) => a.resource_name.localeCompare(b.resource_name));
@@ -392,10 +407,27 @@ function completedInspection(
   firstActions: JsonObject[],
   firstActivity: JsonObject[],
 ): JsonObject {
+  // A row AMCP cannot name (an UNKNOWN or UNSPECIFIED category or origin; `unrecognized`) is listed and counted but never joined by equality: an UNKNOWN is
+  // not known to be another UNKNOWN (r25-google-rmf-fixes-2, 2026-12-10). The rows it could link are `unverified`: an enabled action that is not secondary and
+  // a biddable goal, each with a category and an origin that are unnamed on both sides or the same name on both. A name this version knows is never an
+  // UNKNOWN, so the rest are no link, and a status of 'blocked' still means that no enabled primary action can serve a biddable goal.
   const selected = firstGoals.filter(g => g.biddable),
-    matches = (a: JsonObject) => selected.some(g => g.category === a.category && g.origin === a.origin),
+    verified = selected.filter(g => !g.unrecognized),
+    matches = (a: JsonObject) =>
+      !a.unrecognized && verified.some(g => g.category === a.category && g.origin === a.origin),
     primary = firstActions.filter(a => a.status === 'ENABLED' && a.primary_for_goal === true && matches(a)),
     unknown = firstActions.filter(a => a.status === 'ENABLED' && a.primary_for_goal === null && matches(a)),
+    same = (a: unknown, b: unknown) => named(a) === named(b) && (!named(a) || a === b),
+    unverified = firstActions.filter(
+      a =>
+        a.unrecognized &&
+        a.status === 'ENABLED' &&
+        a.primary_for_goal !== false &&
+        selected.some(g => g.unrecognized && same(a.category, g.category) && same(a.origin, g.origin)),
+    ),
+    unnamedGoals = firstGoals.filter(g => g.unrecognized),
+    unnamedActions = firstActions.filter(a => a.unrecognized),
+    anyUnnamed = unnamedGoals.length + unnamedActions.length > 0,
     knownValues = primary.filter(
       a => a.value_settings && Object.values(a.value_settings).every(v => v !== null),
     ).length,
@@ -419,17 +451,27 @@ function completedInspection(
     }),
     dependency_statuses: {
       account_default_conversion_goals: selected.length ? 'ready' : 'blocked',
-      primary_conversion_actions: primary.length ? 'ready' : unknown.length ? 'unknown' : 'blocked',
+      primary_conversion_actions: primary.length
+        ? 'ready'
+        : unknown.length || unverified.length
+          ? 'unknown'
+          : 'blocked',
       ...(withValueSettings
         ? {
             conversion_value_configuration:
-              primary.length && !unknown.length && knownValues === primary.length ? 'ready' : 'unknown',
+              primary.length && !unknown.length && !unverified.length && knownValues === primary.length
+                ? 'ready'
+                : 'unknown',
           }
         : {}),
       ...(withActivity
         ? {
             reported_conversion_activity:
-              primary.length && !unknown.length && lastConversions === primary.length && lastTags === primary.length
+              primary.length &&
+              !unknown.length &&
+              !unverified.length &&
+              lastConversions === primary.length &&
+              lastTags === primary.length
                 ? 'ready'
                 : 'unknown',
           }
@@ -441,6 +483,13 @@ function completedInspection(
       actions: firstActions.length,
       matching_primary_actions: primary.length,
       unknown_primary_flags: unknown.length,
+      ...(anyUnnamed
+        ? {
+            unrecognized_goals: unnamedGoals.length,
+            unrecognized_actions: unnamedActions.length,
+            unverified_primary_links: unverified.length,
+          }
+        : {}),
       ...(withValueSettings
         ? {primary_value_settings_known: knownValues, primary_value_settings_unknown: primary.length - knownValues}
         : {}),
@@ -448,7 +497,10 @@ function completedInspection(
     },
     goals: firstGoals.slice(0, 20).map(g => ({
       ...g,
-      matching_primary_actions: primary.filter(a => a.category === g.category && a.origin === g.origin).length,
+      // A goal AMCP cannot name has no match by equality to count: whether an action serves it is UNVERIFIED.
+      matching_primary_actions: g.unrecognized
+        ? null
+        : primary.filter(a => a.category === g.category && a.origin === g.origin).length,
     })),
     primary_actions: primary.slice(0, 20).map(a => ({
       ...a,
@@ -456,13 +508,18 @@ function completedInspection(
         ? {activity: activity.get(a.resource_name) ?? {last_conversion_date: null, last_tag_received_time: null}}
         : {}),
     })),
+    ...(unnamedActions.length ? {unrecognized_actions: unnamedActions.slice(0, 20)} : {}),
     display_omissions: {
       goals: Math.max(0, firstGoals.length - 20),
       primary_actions: Math.max(0, primary.length - 20),
+      ...(unnamedActions.length ? {unrecognized_actions: Math.max(0, unnamedActions.length - 20)} : {}),
     },
     source_references: references,
     meaning:
-      'Complete bounded configuration reads matched on reinspection. Enabled explicit primary actions were joined to biddable account-default goals by category and origin. This does not prove event delivery, campaign acceptance, performance or a point-in-time snapshot. Settings can change after inspection; activation remains separately reviewed.',
+      'Complete bounded configuration reads matched on reinspection. Enabled explicit primary actions were joined to biddable account-default goals by category and origin. This does not prove event delivery, campaign acceptance, performance or a point-in-time snapshot. Settings can change after inspection; activation remains separately reviewed.' +
+      (anyUnnamed
+        ? ' Rows whose category or origin this API version cannot name (UNKNOWN or unspecified) are listed as Google returned them and marked; they are never joined to another row by equality, so whether such a goal is served by an enabled primary action, or such an action serves a goal, is UNVERIFIED.'
+        : ''),
   };
 }
 

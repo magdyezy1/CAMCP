@@ -199,7 +199,11 @@ export async function recipeEligibility(
         ].includes(id) &&
         conversionGoals
       ) {
-        const status = conversionGoals.dependency_statuses?.[id] ?? 'unknown';
+        const status = conversionGoals.dependency_statuses?.[id] ?? 'unknown',
+          // A goal or action row this API version cannot name is never joined by equality (r25-google-rmf-fixes-2, 2026-12-10): the review says so in words.
+          unnamed =
+            (conversionGoals.summary?.unrecognized_goals ?? 0) + (conversionGoals.summary?.unrecognized_actions ?? 0) >
+            0;
         Object.assign(out, {
           status,
           evidence: {
@@ -211,13 +215,16 @@ export async function recipeEligibility(
             ...(conversionGoals.error ? {error: conversionGoals.error} : {}),
           },
           meaning:
-            id === 'account_default_conversion_goals'
+            (id === 'account_default_conversion_goals'
               ? 'The bounded current read checks account-default goal biddability only. It does not prove event delivery or objective acceptance.'
               : id === 'conversion_value_configuration'
                 ? 'Current selected fields describe primary-action defaults and event-value overrides. Missing optional settings stay unknown; configured defaults do not prove delivered values, history or return.'
                 : id === 'reported_conversion_activity'
                   ? 'Selected native dates describe the last reported conversion and tag detection in the account timezone. Missing dates stay unknown. A detected tag may have no attributable conversion; dates do not establish delivered values, recent volume, bidding eligibility or return.'
-                  : 'The bounded current read checks enabled actions with explicit primary flags that match biddable goals. Missing optional flags stay unknown; event delivery and objective acceptance remain unverified.',
+                  : 'The bounded current read checks enabled actions with explicit primary flags that match biddable goals. Missing optional flags stay unknown; event delivery and objective acceptance remain unverified.') +
+            (unnamed
+              ? ' Rows whose category or origin this API version cannot name (UNKNOWN or unspecified) are listed as Google returned them and never joined by equality, so whether they serve a biddable goal or a primary action is UNVERIFIED.'
+              : ''),
         });
         if (status === 'blocked')
           blockers.push({
