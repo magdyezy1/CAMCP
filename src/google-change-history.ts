@@ -210,12 +210,15 @@ export async function googleChangeHistory(store: Store, call: ToolCall, actor: A
         const type = enumOrNull('changeResourceType', e.changeResourceType);
         if (type === null || (types && !types.includes(type)))
           invalid('Google Ads returned a change of a resource type outside the request.');
-        const changed = e.changedFields;
+        const changed = e.changedFields,
+          // proto3 JSON writes the FieldMask of a change that names no field (a create, a remove) as "": no paths, not one empty path
+          // (r25-google-rmf-fixes-3, the owner's live run 2026-12-10). A list with an empty part among others is still malformed.
+          paths = typeof changed === 'string' && changed !== '' ? changed.split(',') : [];
         if (
           changed !== undefined &&
           (typeof changed !== 'string' ||
             changed.length > 8192 ||
-            changed.split(',').some((p: string) => !/^[A-Za-z0-9_.]{1,256}$/.test(p)))
+            paths.some((p: string) => !/^[A-Za-z0-9_.]{1,256}$/.test(p)))
         )
           invalid('Google Ads returned malformed changed field paths.');
         return {
@@ -224,7 +227,7 @@ export async function googleChangeHistory(store: Store, call: ToolCall, actor: A
           operation: enumOrNull('resourceChangeOperation', e.resourceChangeOperation),
           client_type: enumOrNull('clientType', e.clientType),
           resource_name: resource(e.changeResourceName),
-          changed_fields: changed ? (changed as string).split(',') : [],
+          changed_fields: paths,
           campaign: resource(e.campaign, 'campaigns'),
           ad_group: resource(e.adGroup, 'adGroups'),
           asset: resource(e.asset, 'assets'),
