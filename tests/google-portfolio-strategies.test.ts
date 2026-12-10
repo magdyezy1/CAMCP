@@ -12,6 +12,7 @@ import {googleJson} from '../src/google-contracts.js';
 import {googlePortfolioFields, readGooglePortfolioState} from '../src/google-portfolio-strategies.js';
 import evidence from './fixtures/google-portfolio-v25.json' with {type: 'json'};
 import {gaqlRefusal} from './helpers/google-gaql-guard.js';
+import {assertRefused} from './helpers/assert-refused.js';
 import {removeTestDirectory} from './temp.js';
 import type {Connection, JsonObject} from '../src/types.js';
 
@@ -774,6 +775,88 @@ test('portfolio legacy create/update/remove follow the same reviewed native cont
     assert.equal((await f.execute(remove, {spend_change_confirmed: false})).data.success, true);
     assert.equal((await f.verify(remove)).data.status, 'verified');
     assert.equal(f.writes(), 3);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-google-rmf-fixes-2 (2026-12-10; found by the sweep of item 3, a row Google returned judged by the rule for what a CALLER may send): the inventory of the
+// customer's enabled portfolio strategies, which every review takes to keep names unique, ran the caller's name rule ("an already-trimmed portfolio name of 1-255
+// UTF-8 bytes", INVALID_PORTFOLIO_STRATEGY) on the name Google returned for every strategy of the account, so one strategy with a space at an end, or with more than
+// 255 bytes in UTF-8 (a 130-letter Arabic name is 260 bytes), refused every change of every other strategy, and of itself. A name Google returned is text and is kept
+// as returned; the name a request sends is still judged. Every ID is synthetic.
+const oddNames = [
+  ['spaces at its ends', ' Padded name '],
+  ['130 two-byte letters (260 UTF-8 bytes)', '\u0633'.repeat(130)],
+  ['a tab inside', 'Tabbed\tname'],
+] as const;
+const retarget = (id: string, micros: string) => [
+  {
+    update: {resourceName: rn('biddingStrategies', id), targetCpa: {targetCpaMicros: micros}},
+    updateMask: 'target_cpa.target_cpa_micros',
+  },
+];
+for (const [what, held] of oddNames)
+  test(
+    'a portfolio strategy named with ' + what + ' blocks no change to another strategy, and none to itself',
+    async () => {
+      const f = fixture();
+      try {
+        f.seed('500', {targetCpa: {targetCpaMicros: '15000000'}});
+        f.seed('501', {name: held, targetCpa: {targetCpaMicros: '20000000'}});
+        f.attach();
+        for (const id of ['500', '501']) {
+          const r = await f.prepare(retarget(id, '25000000'));
+          assert.equal(r.success, true, id + ' ' + JSON.stringify(r.error));
+          assert.equal((await f.execute(r)).data.success, true, id);
+          assert.equal((await f.verify(r)).data.status, 'verified', id);
+        }
+        assert.equal(f.strategies.get(rn('biddingStrategies', '501'))!.name, held);
+        assert.equal(f.strategies.get(rn('biddingStrategies', '501'))!.targetCpa.targetCpaMicros, '25000000');
+      } finally {
+        f.store.close();
+      }
+    },
+  );
+test('a portfolio strategy Google returned without a name is a refusal of the state, not of the caller', async () => {
+  for (const held of [undefined, 5, '']) {
+    const f = fixture();
+    try {
+      f.seed('500');
+      f.seed('501', {name: held});
+      f.attach();
+      assertRefused(await f.prepare(retarget('500', '25000000')), 'PORTFOLIO_STATE_UNVERIFIED', {
+        writes: f.writes,
+        message: /name/,
+      });
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('the name a request sends is still judged as caller input, whatever other strategies are named', async () => {
+  const f = fixture();
+  try {
+    f.seed('500');
+    f.seed('501', {name: ' Padded name '});
+    f.attach();
+    for (const name of [' Padded name ', '', 'x'.repeat(256), 'Tabbed\tname'])
+      assertRefused(
+        await f.prepare([{update: {resourceName: rn(), name}, updateMask: 'name'}]),
+        'INVALID_PORTFOLIO_STRATEGY',
+        {writes: f.writes},
+      );
+    assertRefused(
+      await f.prepare([{create: {name: ' Padded name ', targetCpa: {targetCpaMicros: '15000000'}}}]),
+      'INVALID_PORTFOLIO_STRATEGY',
+      {writes: f.writes},
+    );
+    // A name another strategy holds is still taken, as returned.
+    assertRefused(
+      await f.prepare([{update: {resourceName: rn(), name: 'Client CPA'}, updateMask: 'name'}]),
+      'INVALID_PORTFOLIO_STRATEGY',
+      {writes: f.writes, message: /unique/},
+    );
   } finally {
     f.store.close();
   }
