@@ -1,12 +1,15 @@
 import {assertNoMethodOverride} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
-import {defineFamily, familyErrors, type ReasonFirstRefusal} from './family-kit.js';
+import {defineFamily, familyErrors, fail as kitFail, type ReasonFirstRefusal} from './family-kit.js';
 import {googleJson, assertGoogleAdsScope} from './google-contracts.js';
 import {
   readGoogleConversionGraph,
   googleConversionGoalSnapshots,
   goalGraphCampaigns,
   outsideGoalGraphDisclosure,
+  unrecognizedRow,
+  unrecognizedRowsDisclosure,
+  unnamedRowMessage,
 } from './google-conversion-goals.js';
 import {stable, sha256} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
@@ -346,6 +349,15 @@ function normalize(row: JsonObject): JsonObject {
   return out;
 }
 function target(p: CompiledRequest, row: JsonObject | undefined): JsonObject {
+  // A row Google returned with a type, category or origin this API version cannot name is never a target (r25-google-rmf-fixes,
+  // 2026-12-10): a rule of the goal graph that names it, with its own remedy, and not a manual definition that is missing a field.
+  if (row && unrecognizedRow('conversionActions', row))
+    kitFail(
+      'CONVERSION_ACTION_STATE_UNVERIFIED',
+      unnamedRowMessage('conversionActions', row, 'a request that would edit or remove it is refused.'),
+      {resource: row.resourceName, reason: 'goal_graph_rule'},
+      502,
+    );
   if (
     !row ||
     row.ownerCustomer !== 'customers/' + account(p) ||
@@ -434,7 +446,9 @@ export async function readGoogleConversionActionState(p: CompiledRequest, send: 
     if (
       row.status === 'ENABLED' &&
       row.ownerCustomer === 'customers/' + account(p) &&
-      googleConversionActionTypes.includes(row.type)
+      googleConversionActionTypes.includes(row.type) &&
+      // An action AMCP cannot name is not asked for the automatic goals of a category and origin it cannot name.
+      !unrecognizedRow('conversionActions', row)
     ) {
       if (
         !Object.values(state.goals.customerConversionGoals).some((g: any) => pair(g) === pair(row)) ||
@@ -635,6 +649,7 @@ export const googleConversionActionFamily: ReviewedFamily = defineFamily({
     ...googleConversionActionImpact,
     may_affect_serving: googleConversionActionServing(plan),
     ...outsideGoalGraphDisclosure(state),
+    ...unrecognizedRowsDisclosure(state),
   }),
   outcome: googleConversionActionOutcome,
   verify: (plan, v) =>

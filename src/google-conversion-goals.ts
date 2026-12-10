@@ -70,8 +70,67 @@ const rn = (p: CompiledRequest, v: unknown, collection: string) => {
     );
   return v as string;
 };
+/**
+ * The name in a row Google returned (r25-google-rmf-fixes, 2026-12-10): the documented forms of `rn`, but with any enum word where `rn`
+ * names the values this contract can target, so a goal this API version cannot name still has a name. A name outside the selected
+ * customer or the forms is Google's answer and not a caller's input: it is a rule of the goal graph, never the caller-input refusal.
+ */
+const stateName = (p: CompiledRequest, v: unknown, collection: string) => {
+  const word = '[A-Z][A-Z0-9_]*',
+    id =
+      collection === 'customerConversionGoals'
+        ? word + '~' + word
+        : collection === 'campaignConversionGoals'
+          ? '[1-9][0-9]*~' + word + '~' + word
+          : '[1-9][0-9]*';
+  if (typeof v !== 'string' || !new RegExp('^customers/' + account(p) + '/' + collection + '/' + id + '$').test(v))
+    graphRule(
+      'Google returned a ' +
+        collection +
+        ' resource name that is not in the selected customer or not in its documented form.',
+    );
+  return v as string;
+};
+/**
+ * A row Google returns that this API version cannot name (r25-google-rmf-fixes, 2026-12-10; the owner's field report RMF C.65: the
+ * account's goals included UNKNOWN~GOOGLE_HOSTED, and every conversion-action review on it was refused as if the caller had named a bad
+ * goal). The pinned v25 document says of a goal's category "UNKNOWN: Used for return value only. Represents value unknown in this
+ * version." and "UNSPECIFIED: Not specified.", and of its origin "UNKNOWN: The conversion origin is not known in this version." and
+ * "UNSPECIFIED: The conversion origin has not been specified."; a goal configuration's level, a custom goal's status and a conversion
+ * action's type, category and origin follow the same convention, and proto3 JSON leaves a default value (UNSPECIFIED) out of a row.
+ * Such a row is Google's data, not a caller's input. It is read and kept as returned, it is never a target (`rn` stays as strict, and a
+ * request that names one is still refused as caller input), and AMCP never changes it. A request that would change one, or whose effect
+ * one makes undecidable, is refused by a rule of the goal graph that names the row (`unnamedRefusal`); a request that does not touch
+ * one is not refused because of it. The review lists them (`unrecognizedRowsDisclosure`) and the read-back shows them unchanged.
+ */
+export function unrecognizedRow(collection: Kind | 'conversionActions', row: JsonObject): boolean {
+  if (collection === 'customerConversionGoals' || collection === 'campaignConversionGoals')
+    return !goalValues('category').includes(row.category) || !goalValues('origin').includes(row.origin);
+  if (collection === 'conversionGoalCampaignConfigs') return !['CUSTOMER', 'CAMPAIGN'].includes(row.goalConfigLevel);
+  if (collection === 'customConversionGoals') return !['ENABLED', 'REMOVED'].includes(row.status);
+  return [row.type, row.category, row.origin].some(v => v === undefined || v === 'UNKNOWN' || v === 'UNSPECIFIED');
+}
+const unnamedKinds: Record<Kind | 'conversionActions', [string, string]> = {
+  customerConversionGoals: ['account goal', 'category or origin'],
+  campaignConversionGoals: ['campaign goal', 'category or origin'],
+  conversionGoalCampaignConfigs: ['goal configuration', 'level'],
+  customConversionGoals: ['custom goal', 'status'],
+  conversionActions: ['conversion action', 'type, category or origin'],
+};
+/** What a refusal says of a request that would change a row AMCP cannot name, or whose effect such a row makes undecidable: it names the row. */
+export const unnamedRowMessage = (collection: Kind | 'conversionActions', row: JsonObject, effect: string): string =>
+  'The ' +
+  unnamedKinds[collection][0] +
+  ' ' +
+  row.resourceName +
+  ' has a ' +
+  unnamedKinds[collection][1] +
+  ' this API version cannot name. AMCP reads it as Google returned it and never changes it, so ' +
+  effect;
+const unnamedRefusal = (collection: Kind | 'conversionActions', row: JsonObject, effect: string): never =>
+  graphRule(unnamedRowMessage(collection, row, effect), {resource: row.resourceName});
 const campaignFor = (p: CompiledRequest, name: string) =>
-  rn(p, 'customers/' + account(p) + '/campaigns/' + name.split('/').at(-1)!.split('~')[0], 'campaigns');
+  stateName(p, 'customers/' + account(p) + '/campaigns/' + name.split('/').at(-1)!.split('~')[0], 'campaigns');
 const camel = (v: string) => v.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 export const googleConversionGoalFields: Record<Kind, string[]> = {
   customerConversionGoals: ['resource_name', 'category', 'origin', 'biddable'],
@@ -330,40 +389,44 @@ function reader(p: CompiledRequest, send: Send) {
   };
 }
 function goal(p: CompiledRequest, kind: Kind, row: JsonObject): JsonObject {
-  const name = rn(p, row.resourceName, kind),
+  // A row of Google's, read with the state-row name check: `rn` stays the check of a caller's input (r25-google-rmf-fixes, 2026-12-10).
+  const name = stateName(p, row.resourceName, kind),
     out = {...row};
   if (kind === 'customerConversionGoals' || kind === 'campaignConversionGoals') {
+    // proto3 JSON leaves UNSPECIFIED out of a row; UNSPECIFIED and UNKNOWN are rows AMCP cannot name (`unrecognizedRow`), not a refusal.
+    out.category = row.category ?? 'UNSPECIFIED';
+    out.origin = row.origin ?? 'UNSPECIFIED';
     if (
-      !text(row.category, 64) ||
-      !text(row.origin, 64) ||
-      ['UNSPECIFIED', 'UNKNOWN'].includes(row.category) ||
-      ['UNSPECIFIED', 'UNKNOWN'].includes(row.origin) ||
+      !text(out.category, 64) ||
+      !text(out.origin, 64) ||
       (row.biddable !== undefined && typeof row.biddable !== 'boolean')
     )
-      graphRule('Goal category, origin or biddability is unknown.');
-    // The name repeats the category and origin; a row whose name says otherwise is not a goal AMCP can target.
+      graphRule('Goal category, origin or biddability is malformed.');
+    // The name repeats the category and origin; a row whose name says otherwise is not a goal AMCP can read.
     const key = name.split('/').at(-1)!.split('~');
-    if (key.slice(kind === 'campaignConversionGoals' ? 1 : 0).join('~') !== row.category + '~' + row.origin)
+    if (key.slice(kind === 'campaignConversionGoals' ? 1 : 0).join('~') !== out.category + '~' + out.origin)
       graphRule('The goal resource name and its category or origin disagree.');
     out.biddable ??= false;
   }
   if (kind === 'campaignConversionGoals' || kind === 'conversionGoalCampaignConfigs')
     if (row.campaign !== campaignFor(p, name)) graphRule('The goal/config resource and campaign identities disagree.');
   if (kind === 'conversionGoalCampaignConfigs') {
-    if (!['CUSTOMER', 'CAMPAIGN'].includes(row.goalConfigLevel))
-      graphRule('The campaign goal configuration level is unknown.');
-    if (row.customConversionGoal) rn(p, row.customConversionGoal, 'customConversionGoals');
+    // A level other than CUSTOMER or CAMPAIGN is a configuration AMCP cannot name; only a malformed level refuses the graph.
+    out.goalConfigLevel = row.goalConfigLevel ?? 'UNSPECIFIED';
+    if (!text(out.goalConfigLevel, 64)) graphRule('The campaign goal configuration level is malformed.');
+    if (row.customConversionGoal) stateName(p, row.customConversionGoal, 'customConversionGoals');
     out.customConversionGoal ??= '';
   }
   if (kind === 'customConversionGoals') {
-    if (row.id !== name.split('/').at(-1) || !text(row.name) || !['ENABLED', 'REMOVED'].includes(row.status))
+    out.status = row.status ?? 'UNSPECIFIED';
+    if (row.id !== name.split('/').at(-1) || !text(row.name) || !text(out.status, 64))
       graphRule('The custom goal identity, name or status is incomplete.');
     if (!Array.isArray(row.conversionActions) && row.conversionActions !== undefined)
       graphRule('Custom-goal members must be a native array.');
     const a = row.conversionActions ?? [];
     if (a.length > 100 || new Set(a).size !== a.length)
       graphRule('The custom-goal membership is duplicate or exceeds this contract.');
-    for (const n of a) rn(p, n, 'conversionActions');
+    for (const n of a) stateName(p, n, 'conversionActions');
     out.conversionActions = [...a].sort();
   }
   return out;
@@ -427,7 +490,7 @@ export async function readGoogleConversionGraph(p: CompiledRequest, send: Send, 
     strategies: JsonObject = {},
     conversionActions: JsonObject = {};
   for (const c of await fetch('campaign', campaignFields, liveCampaigns)) {
-    const name = rn(p, c.resourceName, 'campaigns');
+    const name = stateName(p, c.resourceName, 'campaigns');
     if (
       Object.hasOwn(campaigns, name) ||
       !text(c.name) ||
@@ -437,8 +500,8 @@ export async function readGoogleConversionGraph(p: CompiledRequest, send: Send, 
       !text(c.biddingStrategyType, 64)
     )
       graphRule('A campaign is duplicate, ineligible or incompletely described.');
-    rn(p, c.campaignBudget, 'campaignBudgets');
-    if (c.biddingStrategy) rn(p, c.biddingStrategy, 'biddingStrategies');
+    stateName(p, c.campaignBudget, 'campaignBudgets');
+    if (c.biddingStrategy) stateName(p, c.biddingStrategy, 'biddingStrategies');
     campaigns[name] = c;
   }
   if (Object.keys(campaigns).length > 2000) graphRule('At most 2000 current non-App campaigns can be reviewed.');
@@ -508,17 +571,15 @@ export async function readGoogleConversionGraph(p: CompiledRequest, send: Send, 
   const collectActions = async () => {
     const found: JsonObject = {};
     for (const a of await fetch('conversion_action', conversionFields, conversionWhere)) {
-      const name = rn(p, a.resourceName, 'conversionActions');
+      const name = stateName(p, a.resourceName, 'conversionActions');
       if (
         Object.hasOwn(found, name) ||
         !text(a.name) ||
         !(actionManagement ? ['ENABLED', 'HIDDEN', 'REMOVED'] : ['ENABLED', 'HIDDEN']).includes(a.status) ||
         (a.ownerCustomer != null &&
           (typeof a.ownerCustomer !== 'string' || !/^customers\/[1-9][0-9]*$/.test(a.ownerCustomer))) ||
-        !text(a.type, 64) ||
-        !text(a.category, 64) ||
-        !text(a.origin, 64) ||
-        [a.type, a.category, a.origin].some(v => ['UNKNOWN', 'UNSPECIFIED'].includes(v)) ||
+        // An absent, UNKNOWN or UNSPECIFIED type, category or origin is an action AMCP cannot name (`unrecognizedRow`), read as returned.
+        [a.type, a.category, a.origin].some(v => v !== undefined && !text(v, 64)) ||
         (a.primaryForGoal !== undefined && typeof a.primaryForGoal !== 'boolean')
       )
         graphRule('Conversion-action identity, owner or configuration is incomplete.');
@@ -558,15 +619,17 @@ export async function readGoogleConversionGraph(p: CompiledRequest, send: Send, 
     stateFail('The conversion customer changed during discovery.');
   for (const g of Object.values(goals.campaignConversionGoals) as JsonObject[])
     if (!campaigns[g.campaign]) graphRule('A campaign goal is outside the complete campaign collection.');
-  for (const c of Object.values(goals.conversionGoalCampaignConfigs) as JsonObject[])
+  for (const c of Object.values(goals.conversionGoalCampaignConfigs) as JsonObject[]) {
+    // A custom goal whose status AMCP cannot name is not shown to be inactive: it is read as returned, and never selected or changed.
+    const parent = goals.customConversionGoals[c.customConversionGoal];
     if (
       !campaigns[c.campaign] ||
       (c.goalConfigLevel === 'CAMPAIGN' &&
         c.customConversionGoal &&
-        (!goals.customConversionGoals[c.customConversionGoal] ||
-          goals.customConversionGoals[c.customConversionGoal].status !== 'ENABLED'))
+        (!parent || (parent.status !== 'ENABLED' && !unrecognizedRow('customConversionGoals', parent))))
     )
       graphRule('A campaign config references a missing parent or active custom goal.');
+  }
   // A Smart campaign has no campaign conversion goal and no goal configuration (the owner's field report of 2026-11-21: both reads
   // are empty for the account whose only campaign is a paused Smart campaign bidding TARGET_SPEND). It is outside this goal graph:
   // listed in the state, never edited, and neither created nor expected to have a goal. Lead's decision D1 (2026-11-21): only that
@@ -634,6 +697,41 @@ export function outsideGoalGraphDisclosure(state: unknown[]): JsonObject {
         : 'AMCP does not read how their bidding strategy uses conversions; whether their bidding or reporting uses this change is UNVERIFIED.'),
   };
 }
+/**
+ * What a review says of the rows AMCP cannot name (r25-google-rmf-fixes, 2026-12-10): each, sorted by resource name, with the one value
+ * that bears on bidding or reporting (a goal's biddable, an action's primary_for_goal), and that their effect is UNVERIFIED. It changes
+ * neither the spend answer nor the activation answer, which stay the request's own: a biddable or primary row of this kind is not
+ * guessed to be a spend change, and a request that would change one is refused instead. Nothing for an account that has none, so the
+ * review of such an account reads as it always did.
+ */
+export function unrecognizedRowsDisclosure(state: unknown[]): JsonObject {
+  const graph = state[0] as JsonObject | undefined,
+    rows: JsonObject[] = [];
+  if (!graph || !object(graph.goals)) return {};
+  const shown: [Kind | 'conversionActions', JsonObject, string, string?][] = [
+    ['customerConversionGoals', graph.goals.customerConversionGoals, 'account_goal', 'biddable'],
+    ['campaignConversionGoals', graph.goals.campaignConversionGoals, 'campaign_goal', 'biddable'],
+    ['conversionGoalCampaignConfigs', graph.goals.conversionGoalCampaignConfigs, 'campaign_config'],
+    ['customConversionGoals', graph.goals.customConversionGoals, 'custom_goal'],
+    ['conversionActions', graph.conversionActions, 'conversion_action', 'primary_for_goal'],
+  ];
+  for (const [collection, found, kind, value] of shown)
+    for (const row of Object.values(found ?? {}) as JsonObject[])
+      if (unrecognizedRow(collection, row))
+        rows.push({
+          resource: row.resourceName,
+          kind,
+          ...(value
+            ? {[value]: (collection === 'conversionActions' ? row.primaryForGoal : row.biddable) === true}
+            : {}),
+        });
+  if (!rows.length) return {};
+  return {
+    unrecognized_conversion_rows: rows.sort((a, b) => (a.resource < b.resource ? -1 : 1)),
+    unrecognized_conversion_rows_effect:
+      'AMCP reads these rows as Google returned them and never changes them. This API version cannot name their category, origin, type, level or status, so whether a biddable or primary one drives bidding or reporting is UNVERIFIED. A request that would change one, or whose effect one makes undecidable, is refused.',
+  };
+}
 function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]) {
   const kind = googleConversionGoalKind(p)!,
     goals = structuredClone(before.goals) as Record<Kind, JsonObject>,
@@ -660,8 +758,16 @@ function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]
     }
     return row;
   };
+  // A request that would set the level of a configuration AMCP cannot name, or whose effect depends on its level, is refused naming it.
+  const levelKnown = (c: JsonObject, effect: string) => {
+    if (unrecognizedRow('conversionGoalCampaignConfigs', c)) unnamedRefusal('conversionGoalCampaignConfigs', c, effect);
+    return c;
+  };
   const setCampaignLevel = (campaign: string, level: string) => {
-    const c = need('conversionGoalCampaignConfigs', configName(p, campaign));
+    const c = levelKnown(
+      need('conversionGoalCampaignConfigs', configName(p, campaign)),
+      'a request that would set its level, as this one would for ' + campaign + ', is refused.',
+    );
     c.goalConfigLevel = level;
     touched.add('conversionGoalCampaignConfigs|' + c.resourceName);
     if (level === 'CUSTOMER') {
@@ -670,12 +776,45 @@ function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]
           !Object.values(goals.campaignConversionGoals).some(
             (g: any) => g.campaign === campaign && pair(g) === pair(source),
           )
-        )
+        ) {
+          if (unrecognizedRow('customerConversionGoals', source))
+            unnamedRefusal(
+              'customerConversionGoals',
+              source,
+              'whether switching ' +
+                campaign +
+                ' to the account default would change it cannot be decided: the campaign goal for it is missing, so the request is refused.',
+            );
           stateFail('A campaign goal needed for account-default inheritance is missing.');
+        }
       for (const g of Object.values(goals.campaignConversionGoals) as JsonObject[])
         if (g.campaign === campaign) {
           const source = Object.values(goals.customerConversionGoals).find((v: any) => pair(v) === pair(g)) as
             JsonObject | undefined;
+          if (unrecognizedRow('campaignConversionGoals', g)) {
+            // Its own value is kept: a switch that leaves it as it is changes nothing of it, and one that would change it is refused.
+            if (!source)
+              unnamedRefusal(
+                'campaignConversionGoals',
+                g,
+                'whether switching ' +
+                  campaign +
+                  ' to the account default would change it cannot be decided: the account default for it is missing, so the request is refused.',
+              );
+            if (g.biddable !== source!.biddable)
+              unnamedRefusal(
+                'campaignConversionGoals',
+                g,
+                'switching ' +
+                  campaign +
+                  ' to the account default, which would change it from biddable ' +
+                  g.biddable +
+                  ' to biddable ' +
+                  source!.biddable +
+                  ', is refused.',
+              );
+            continue;
+          }
           if (!source) stateFail('The account default for a campaign goal is missing.');
           g.biddable = source!.biddable;
           touched.add('campaignConversionGoals|' + g.resourceName);
@@ -685,9 +824,26 @@ function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]
   for (const [i, op] of ops.entries()) {
     const name = op.remove ?? op.update?.resourceName ?? receipts?.[i]?.resourceName ?? 'new:' + i,
       old = op.create ? undefined : need(kind, name);
+    // The request's own name passed `rn`, so only a row Google returned in a form this API version cannot name gets here.
+    if (old && unrecognizedRow(kind, old))
+      unnamedRefusal(kind, old, 'a request that would edit or remove it is refused.');
     if (old?.status === 'REMOVED') stateFail('The selected custom goal is removed.');
     if (kind === 'customConversionGoals') {
       if (op.remove) {
+        // A configuration whose level AMCP cannot name may be using this goal: removing it has an effect that cannot be decided.
+        const holder = (Object.values(goals.conversionGoalCampaignConfigs) as JsonObject[]).find(
+          c => unrecognizedRow('conversionGoalCampaignConfigs', c) && c.customConversionGoal === name,
+        );
+        if (holder)
+          unnamedRefusal(
+            'conversionGoalCampaignConfigs',
+            holder,
+            'whether removing the custom goal ' +
+              name +
+              ', which it names, would change ' +
+              holder.campaign +
+              ' cannot be decided, so the request is refused.',
+          );
         if (
           Object.values(goals.conversionGoalCampaignConfigs).some(
             (c: any) => c.goalConfigLevel === 'CAMPAIGN' && c.customConversionGoal === name,
@@ -705,12 +861,24 @@ function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]
           fail('Use a unique active custom-goal name.');
         actions(p, value.conversionActions);
         value.conversionActions = [...value.conversionActions].sort();
-        for (const n of value.conversionActions)
+        for (const n of value.conversionActions) {
+          // A member the goal already has stays as it is; one the request adds must be an action AMCP can name.
+          if (
+            !(old?.conversionActions ?? []).includes(n) &&
+            before.conversionActions[n] &&
+            unrecognizedRow('conversionActions', before.conversionActions[n])
+          )
+            unnamedRefusal(
+              'conversionActions',
+              before.conversionActions[n],
+              'whether adding it to a custom goal would change bidding or reporting cannot be decided, so the request is refused.',
+            );
           if (
             before.conversionActions[n]?.status !== 'ENABLED' ||
             before.conversionActions[n]?.ownerCustomer !== 'customers/' + account(p)
           )
             fail('Every selected custom-goal action must be currently enabled and owned by this conversion customer.');
+        }
         goals[kind][name] = value;
       }
     } else if (kind === 'customerConversionGoals') {
@@ -724,19 +892,33 @@ function desired(p: CompiledRequest, before: JsonObject, receipts?: JsonObject[]
         )
           stateFail('A customer-default campaign is missing the goal required for propagation.');
       for (const g of Object.values(goals.campaignConversionGoals) as JsonObject[])
-        if (
-          pair(g) === pair(value) &&
-          need('conversionGoalCampaignConfigs', configName(p, g.campaign)).goalConfigLevel === 'CUSTOMER'
-        ) {
-          g.biddable = value.biddable;
-          touched.add('campaignConversionGoals|' + g.resourceName);
+        if (pair(g) === pair(value)) {
+          // The level of the campaign's configuration decides whether the account default reaches it; a level AMCP cannot name decides nothing.
+          const level = levelKnown(
+            need('conversionGoalCampaignConfigs', configName(p, g.campaign)),
+            'whether the account default would reach ' + g.campaign + ' cannot be decided, so the request is refused.',
+          ).goalConfigLevel;
+          if (level === 'CUSTOMER') {
+            g.biddable = value.biddable;
+            touched.add('campaignConversionGoals|' + g.resourceName);
+          }
         }
     } else if (kind === 'campaignConversionGoals') {
       goals[kind][name] = {...old, ...op.update};
       setCampaignLevel(old!.campaign, 'CAMPAIGN');
     } else {
       const next = (goals[kind][name] = {...old, ...op.update});
-      const level = op.update.goalConfigLevel ?? (op.update.customConversionGoal ? 'CAMPAIGN' : old!.goalConfigLevel);
+      const level = op.update.goalConfigLevel ?? (op.update.customConversionGoal ? 'CAMPAIGN' : old!.goalConfigLevel),
+        chosen =
+          level === 'CAMPAIGN' && next.customConversionGoal
+            ? goals.customConversionGoals[next.customConversionGoal]
+            : undefined;
+      if (chosen && unrecognizedRow('customConversionGoals', chosen))
+        unnamedRefusal(
+          'customConversionGoals',
+          chosen,
+          'a request that would select it, as this one would for ' + old!.campaign + ', is refused.',
+        );
       if (
         level === 'CAMPAIGN' &&
         next.customConversionGoal &&
@@ -819,6 +1001,27 @@ export async function verifyGoogleConversionGoal(
       actual_hash: sha256(stable(a)),
     });
   }
+  // A row AMCP cannot name is never changed by a review: the read-back shows each as it was read, and a row that changed or went is not a pass.
+  const prior = before[0] as JsonObject;
+  for (const [collection, rows, now] of [
+    ...(Object.keys(resources) as Kind[]).map(k => [k, prior.goals[k], actual.goals[k]] as const),
+    ['conversionActions', prior.conversionActions, actual.conversionActions] as const,
+  ])
+    for (const [name, row] of Object.entries(rows ?? {}) as [string, JsonObject][]) {
+      if (!unrecognizedRow(collection, row)) continue;
+      const shown = (r: JsonObject) => (collection === 'conversionActions' ? r : projection(collection, r)),
+        e = shown(row),
+        a = now[name] ? shown(now[name]) : {},
+        changed = [...new Set([...Object.keys(e), ...Object.keys(a)])].filter(k => stable(e[k]) !== stable(a[k]));
+      checks.push({
+        resource_id: name,
+        status: changed.length ? 'inconclusive' : 'verified',
+        verification_scope: 'unrecognized_row_unchanged',
+        changed_fields: changed,
+        expected_hash: sha256(stable(e)),
+        actual_hash: sha256(stable(a)),
+      });
+    }
   return {status: checks.every(c => c.status === 'verified') ? 'verified' : 'inconclusive', checks};
 }
 export const googleConversionGoalImpact = {
@@ -859,6 +1062,7 @@ export const googleConversionGoalFamily: ReviewedFamily = defineFamily({
     may_affect_serving: googleConversionGoalServing(plan),
     creation_effect: 'New custom goals remain unattached until a separate campaign configuration update.',
     ...outsideGoalGraphDisclosure(state),
+    ...unrecognizedRowsDisclosure(state),
   }),
   outcome: googleConversionGoalOutcome,
   verify: (plan, v) =>
