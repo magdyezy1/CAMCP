@@ -686,7 +686,7 @@ test('invalid business definitions and mutation envelopes stop before provider r
       {create: create({appId: 'app'})},
       {create: create({phoneCallDurationSeconds: '60'})},
       {create: create({type: 'AD_CALL', phoneCallDurationSeconds: '60'})},
-      {create: create({clickThroughLookbackWindowDays: '31'})},
+      {create: create({clickThroughLookbackWindowDays: '91'})},
       {create: create({viewThroughLookbackWindowDays: 0})},
       {create: create({valueSettings: {defaultValue: 1}})},
       {create: create({valueSettings: {defaultValue: -1, defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: true}})},
@@ -1997,8 +1997,7 @@ test('a request that sets a window replaces a value Google returned outside AMCP
 });
 test('a request that sets a window or a duration outside what AMCP qualifies is refused as caller input, whatever the target holds', async () => {
   const bad: [JsonObject, RegExp][] = [
-    [{clickThroughLookbackWindowDays: '31'}, /exceeds this qualified range/],
-    [{clickThroughLookbackWindowDays: '61'}, /exceeds this qualified range/],
+    [{clickThroughLookbackWindowDays: '91'}, /exceeds this qualified range/],
     [{clickThroughLookbackWindowDays: '0'}, /exceeds this qualified range/],
     [{clickThroughLookbackWindowDays: '030'}, /exact decimal integers/],
     [{viewThroughLookbackWindowDays: '31'}, /exceeds this qualified range/],
@@ -2017,6 +2016,82 @@ test('a request that sets a window or a duration outside what AMCP qualifies is 
         f.store.close();
       }
     }
+});
+// r25-google-rmf-fixes-3 (2026-12-10, owner approved): Google Ads Help "About conversion windows" (https://support.google.com/google-ads/answer/3123169, read 2026-12-10) says
+// a click-through window runs "anywhere from 1 to 30, 60, or 90 days ... depending on the conversion source" and a view-through window "1 to 30 days". AMCP no longer
+// holds back a window Google allows (it was 1-30 days, 1-60 for the call types): any click-through window of 1 to 90 days goes to Google's own validate-only check at
+// prepare, which judges the limit of the source. The view-through window stays 1 to 30.
+test('a click-through window of 1 to 90 days is accepted for every qualified type, 91 is refused as caller input, and the view-through window stays 1 to 30', async () => {
+  const typed = (type: string, extra: JsonObject = {}) => {
+    const call = ['AD_CALL', 'WEBSITE_CALL'].includes(type),
+      row = create({
+        type,
+        name: 'Window ' + type,
+        primaryForGoal: true,
+        ...(call
+          ? {
+              phoneCallDurationSeconds: '60',
+              valueSettings: {defaultValue: 12.5, defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: true},
+            }
+          : {}),
+        ...extra,
+      });
+    if (call) delete (row as JsonObject).viewThroughLookbackWindowDays;
+    return row;
+  };
+  for (const type of googleConversionActionTypes) {
+    const f = fixture();
+    try {
+      await roundtrip(f, [{create: typed(type, {clickThroughLookbackWindowDays: '90'})}]);
+      assert.equal(f.tables.conversion_action!.at(-1)!.clickThroughLookbackWindowDays, '90', type);
+    } finally {
+      f.store.close();
+    }
+    const g = fixture();
+    try {
+      assertRefused(
+        await g.prepare([{create: typed(type, {clickThroughLookbackWindowDays: '91'})}]),
+        'INVALID_CONVERSION_ACTION',
+        {writes: g.writes, message: /exceeds this qualified range/},
+      );
+    } finally {
+      g.store.close();
+    }
+  }
+  // The two old ceilings are no ceilings: 31 and 60 days for a type with a 30-day range, 31 to 90 for a call type, and an update of an action that exists.
+  for (const [type, days] of [
+    ['WEBPAGE', '31'],
+    ['WEBPAGE', '60'],
+    ['AD_CALL', '61'],
+    ['WEBSITE_CALL', '90'],
+  ] as const) {
+    const f = fixture();
+    try {
+      const p = await f.prepare([{create: typed(type, {clickThroughLookbackWindowDays: days})}]);
+      assert.equal(p.success, true, type + ' ' + days + ': ' + JSON.stringify(p));
+    } finally {
+      f.store.close();
+    }
+  }
+  const u = fixture();
+  try {
+    await roundtrip(u, [update({clickThroughLookbackWindowDays: '90'})]);
+    assert.equal(u.tables.conversion_action![0]!.clickThroughLookbackWindowDays, '90');
+  } finally {
+    u.store.close();
+  }
+  // Not widened: a view-through window over 30 days, and a click-through window of none.
+  for (const extra of [{viewThroughLookbackWindowDays: '31'}, {clickThroughLookbackWindowDays: '0'}]) {
+    const f = fixture();
+    try {
+      assertRefused(await f.prepare([{create: typed('WEBPAGE', extra)}]), 'INVALID_CONVERSION_ACTION', {
+        writes: f.writes,
+        message: /exceeds this qualified range/,
+      });
+    } finally {
+      f.store.close();
+    }
+  }
 });
 test('an action that has no state to read is still a refusal in the words of the state, not of a caller', async () => {
   // The completeness rules of a target are rules of the state: they were never caller input and stay as they were.
