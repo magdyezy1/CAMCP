@@ -586,6 +586,8 @@ test('a goal row this API version cannot name is listed as returned, with its li
   assert.match(html, /<td>Unverified<\/td>/);
   assert.match(html, /cannot name/);
   assert.match(html, /UNVERIFIED/);
+  // r25-google-rmf-fixes-3: the note says, with no action involved, that the row's link to bidding or reporting is UNVERIFIED.
+  assert.match(html, /link of each such row to bidding or reporting is UNVERIFIED/);
   // The rows AMCP can name keep their counts.
   assert.match(html, /<td>1<\/td>/);
   // An account without such a row reads as before: no note, no new cell.

@@ -601,6 +601,17 @@ test('a goal Google returns as UNKNOWN~GOOGLE_HOSTED is listed as returned and m
   assert.equal(rows[purchaseGoal].matching_primary_actions, 1);
   assert.equal(Object.hasOwn(rows[purchaseGoal], 'unrecognized'), false, 'a row AMCP can name is unmarked, as before');
   assert.match(p.meaning, /UNVERIFIED/);
+  // r25-google-rmf-fixes-3 (2026-12-10): a row this API version cannot name is said in words to have its link to bidding or reporting UNVERIFIED, with no
+  // action involved at all: here the only such row is a biddable goal and no primary link is unverified (the count above is 0).
+  const bidding = /link of each such row to bidding or reporting is UNVERIFIED/;
+  assert.match(p.meaning, bidding);
+  for (const id of [
+    'account_default_conversion_goals',
+    'primary_conversion_actions',
+    'conversion_value_configuration',
+    'reported_conversion_activity',
+  ])
+    if (dependency(out, id)) assert.match(dependency(out, id).meaning, bidding, id);
   assert.equal(p.provider_mutations, 0);
   assert.equal(p.source_references.length, 6);
 });

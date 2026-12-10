@@ -340,6 +340,8 @@ test('en MSR-02 a goal row this API version cannot name renders as returned with
   assert.match(html, /<td>Unverified<\/td>/);
   assert.match(html, /cannot name/);
   assert.match(html, /UNVERIFIED/);
+  // r25-google-rmf-fixes-3: the note says that the row's link to bidding or reporting is UNVERIFIED too.
+  assert.match(html, /link of each such row to bidding or reporting is UNVERIFIED/);
   // A marked row has no count, and an unmarked row has one: the shapes the server does not send stay refused.
   for (const change of [
     g => (g.unrecognized = undefined),
