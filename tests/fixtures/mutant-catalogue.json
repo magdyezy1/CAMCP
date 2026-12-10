@@ -374,7 +374,7 @@
       "guards": "r25-google-rmf-fixes-2 (2026-12-10): a window or call duration Google returned is kept as returned and never judged by the caller-input range check",
       "file": "src/google-conversion-actions.ts",
       "find": "out[k] = returnedWhole(row[k]);",
-      "replace": "out[k] = integer(row[k], 1, 90);",
+      "replace": "out[k] = integer(row[k], k === 'phoneCallDurationSeconds' ? 0 : 1, k === 'phoneCallDurationSeconds' ? 10000 : 90);",
       "tests": ["tests/google-conversion-actions.test.ts"]
     },
     {
