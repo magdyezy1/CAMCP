@@ -400,6 +400,14 @@
       "find": "inventory[rn] = { name: returnedName(row.name) };",
       "replace": "inventory[rn] = { name: name(row.name) };",
       "tests": ["tests/google-portfolio-strategies.test.ts"]
+    },
+    {
+      "id": "M51-legacy-creative-read-selects-the-ad-types-as-messages",
+      "guards": "r25-google-rmf-fixes-2 (2026-12-10): RMF M.98: the legacy creative read selects the fields of a responsive ad type, never the type as the one message Google refuses in SELECT",
+      "file": "src/workflows.ts",
+      "find": "responsiveAdFields.flatMap(([type, fields]) => fields.map(field => `ad_group_ad.ad.${type}.${field}`))",
+      "replace": "['ad_group_ad.ad.responsive_search_ad', 'ad_group_ad.ad.responsive_display_ad']",
+      "tests": ["tests/google-gaql-messages.test.mjs"]
     }
   ]
 }
