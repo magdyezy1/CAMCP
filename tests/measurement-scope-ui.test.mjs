@@ -290,14 +290,14 @@ test('en MSR-02 Google Ads conversion goals render complete and incomplete evide
 // r25-google-rmf-fixes-2 (2026-12-10): a goal Google returns as UNKNOWN~GOOGLE_HOSTED is a marked row, with no count of matching actions (none is joined to it by equality).
 test('en MSR-02 a goal row this API version cannot name renders as returned with its link UNVERIFIED', async () => {
   const f = setup('en'),
-    row = {
+    row = () => ({
       resource_name: 'customers/001/customerConversionGoals/UNKNOWN~GOOGLE_HOSTED',
       category: 'UNKNOWN',
       origin: 'GOOGLE_HOSTED',
       biddable: true,
       unrecognized: true,
       matching_primary_actions: null,
-    },
+    }),
     reply = () => ({
       record_kind: 'measurement_google_goals',
       scope: {gateway: 'google_ads_native_action', connection_id: 'google-login', account_id: '001', currency: 'SAR'},
@@ -325,7 +325,7 @@ test('en MSR-02 a goal row this API version cannot name renders as returned with
           biddable: true,
           matching_primary_actions: 0,
         },
-        row,
+        row(),
       ],
       primary_actions: [],
       display_omissions: {goals: 0, primary_actions: 0},

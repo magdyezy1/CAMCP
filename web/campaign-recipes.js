@@ -918,6 +918,9 @@ function conversionGoalInspectionView(out) {
     !['goals', 'biddable_goals', 'actions', 'matching_primary_actions', 'unknown_primary_flags'].every(k =>
       count(s[k]),
     ) ||
+    ['unrecognized_goals', 'unrecognized_actions', 'unverified_primary_links'].some(
+      k => s[k] !== undefined && !count(s[k]),
+    ) ||
     s.biddable_goals > s.goals ||
     s.matching_primary_actions > s.actions ||
     s.unknown_primary_flags > s.actions ||
@@ -931,7 +934,10 @@ function conversionGoalInspectionView(out) {
         typeof g.origin === 'string' &&
         typeof g.biddable === 'boolean' &&
         g.resource_name === `customers/${p.scope.account_id}/customerConversionGoals/${g.category}~${g.origin}` &&
-        count(g.matching_primary_actions),
+        // A goal row this API version cannot name carries the mark and no count (none is joined to it by equality); any other row has a count.
+        (g.unrecognized === undefined
+          ? count(g.matching_primary_actions)
+          : g.unrecognized === true && g.matching_primary_actions === null),
     ) ||
     !p.primary_actions.every(
       a =>
@@ -946,11 +952,11 @@ function conversionGoalInspectionView(out) {
   const rows = p.goals
       .map(
         g =>
-          `<tr><td><code dir="ltr">${esc(g.category)}</code></td><td><code dir="ltr">${esc(g.origin)}</code></td><td>${esc(uiText(g.biddable ? 'Yes' : 'No'))}</td><td>${esc(g.matching_primary_actions)}</td><td><details><summary aria-label="${esc(uiText('View resource for {category} from {origin}', {category: g.category, origin: g.origin}))}">${esc(uiText('View resource'))}</summary><code dir="ltr" class="goal-resource">${esc(g.resource_name)}</code></details></td></tr>`,
+          `<tr><td><code dir="ltr">${esc(g.category)}</code></td><td><code dir="ltr">${esc(g.origin)}</code></td><td>${esc(uiText(g.biddable ? 'Yes' : 'No'))}</td><td>${esc(g.unrecognized === true ? uiText('Unverified') : g.matching_primary_actions)}</td><td><details><summary aria-label="${esc(uiText('View resource for {category} from {origin}', {category: g.category, origin: g.origin}))}">${esc(uiText('View resource'))}</summary><code dir="ltr" class="goal-resource">${esc(g.resource_name)}</code></details></td></tr>`,
       )
       .join(''),
     omitted = p.display_omissions ?? {};
-  return `<section class="conversion-goal-inspection">${heading}<p>${esc(uiText('Read {date} · Goals: {goals} · Biddable: {biddable} · Matching primary actions: {primary} · Unknown primary flags: {unknown}.', {date: date(p.captured_at), goals: s.goals, biddable: s.biddable_goals, primary: s.matching_primary_actions, unknown: s.unknown_primary_flags}))}</p>${limits}${rows ? `<div class="data-scroll" role="region" tabindex="0" aria-label="${esc(uiText('Current account-default goal settings'))}"><table class="review-table"><caption>${esc(uiText('Current account-default goal settings'))}</caption><thead><tr>${['Category', 'Origin', 'Biddable now', 'Matching enabled primary actions', 'Native goal resource'].map(label => `<th scope="col">${esc(uiText(label))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` : `<p>${esc(uiText('No account-default goals were returned by the complete inspection.'))}</p>`}<details><summary>${esc(uiText('Matching primary actions'))}</summary>${p.primary_actions.length ? `<ul>${p.primary_actions.map(a => `<li><bdi dir="auto">${esc(a.name)}</bdi> · <code dir="ltr" class="goal-resource">${esc(a.resource_name)}</code></li>`).join('')}</ul>` : `<p>${esc(uiText('No enabled explicit primary action matched a biddable default goal.'))}</p>`}</details>${omitted.goals || omitted.primary_actions ? `<p>${esc(uiText('Display omits {goals} goal rows and {primary} primary-action rows; counts and state hash cover the complete inspected collections.', {goals: omitted.goals ?? 0, primary: omitted.primary_actions ?? 0}))}</p>` : ''}</section>`;
+  return `<section class="conversion-goal-inspection">${heading}${s.unrecognized_goals || s.unrecognized_actions ? `<p class="notice">${esc(uiText('Some rows have a category or origin this API version cannot name (UNKNOWN or not specified). They are listed as Google returned them and are never matched to another row by name, so whether they serve a goal or a primary action is UNVERIFIED.'))}</p>` : ''}<p>${esc(uiText('Read {date} · Goals: {goals} · Biddable: {biddable} · Matching primary actions: {primary} · Unknown primary flags: {unknown}.', {date: date(p.captured_at), goals: s.goals, biddable: s.biddable_goals, primary: s.matching_primary_actions, unknown: s.unknown_primary_flags}))}</p>${limits}${rows ? `<div class="data-scroll" role="region" tabindex="0" aria-label="${esc(uiText('Current account-default goal settings'))}"><table class="review-table"><caption>${esc(uiText('Current account-default goal settings'))}</caption><thead><tr>${['Category', 'Origin', 'Biddable now', 'Matching enabled primary actions', 'Native goal resource'].map(label => `<th scope="col">${esc(uiText(label))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` : `<p>${esc(uiText('No account-default goals were returned by the complete inspection.'))}</p>`}<details><summary>${esc(uiText('Matching primary actions'))}</summary>${p.primary_actions.length ? `<ul>${p.primary_actions.map(a => `<li><bdi dir="auto">${esc(a.name)}</bdi> · <code dir="ltr" class="goal-resource">${esc(a.resource_name)}</code></li>`).join('')}</ul>` : `<p>${esc(uiText('No enabled explicit primary action matched a biddable default goal.'))}</p>`}</details>${omitted.goals || omitted.primary_actions ? `<p>${esc(uiText('Display omits {goals} goal rows and {primary} primary-action rows; counts and state hash cover the complete inspected collections.', {goals: omitted.goals ?? 0, primary: omitted.primary_actions ?? 0}))}</p>` : ''}</section>`;
 }
 const recipePrerequisiteLabels = {
   connection_disabled: 'Connection is disabled',
